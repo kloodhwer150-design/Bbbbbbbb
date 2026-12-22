@@ -124,11 +124,26 @@
   </style>
 </head>
 <body>
+  <!-- بوابة تسجيل الدخول التلقائي -->
   <section id="loginGate" class="gate">
     <div class="panel">
       <div class="badge">✦ ORINA BOT ✦</div>
       <h1>لوحة تحكم أورينا</h1>
       <p>سجّل دخولك عبر ديسكورد مباشرة؛ إذا كان حسابك المالك (<code>@xn_9o</code> أو <code>1306531127242129462</code>) ستظهر لك صلاحيات المالك تلقائيًا.</p>
+      <div class="section-box" style="text-align:right; margin-bottom:10px;">
+        <label class="small" style="color:var(--gold); font-weight:700;">وضع تسجيل الدخول (حل Invalid Redirect URI)</label>
+        <select id="oauthMode" onchange="saveState()">
+          <option value="server" selected>عبر السيرفر /auth/discord/login (الأنسب)</option>
+          <option value="implicit">مباشر من المتصفح (Implicit Token)</option>
+        </select>
+        <label class="small" style="margin-top:8px;">Redirect URI المطابق في بوابة ديسكورد</label>
+        <div class="row" style="gap:6px;">
+          <input id="customRedirectUri" style="flex:1; margin:0;" placeholder="https://your-domain/auth/discord/callback" />
+          <button class="ghost" style="width:auto; margin:0; padding:10px 12px;" type="button" onclick="copyRedirectUri()">نسخ</button>
+          <button class="gold" style="width:auto; margin:0; padding:10px 12px;" type="button" onclick="saveCustomRedirectUri()">حفظ</button>
+        </div>
+        <div id="redirectStatus" class="small" style="margin-top:6px;"></div>
+      </div>
       <button class="gold" onclick="startDiscordOAuth()">تسجيل دخول ديسكورد</button>
       <a class="btn-invite" target="_blank" rel="noopener" href="https://discord.com/oauth2/authorize?client_id=1583202191920074794&permissions=8&integration_type=0&scope=bot+applications.commands">
         إضافة البوت
@@ -145,7 +160,9 @@
     </div>
   </section>
 
+  <!-- التطبيق الرئيسي -->
   <section id="appShell" class="app hidden">
+    <!-- عمود السيرفرات الدائرية على الجانب -->
     <div class="guilds-rail" id="guildsRail" title="سيرفرات البوت"></div>
 
     <aside>
@@ -198,6 +215,7 @@
         <div class="card"><strong>Ping</strong><div id="stPing">غير متاح</div></div>
       </div>
 
+      <!-- 1. الهوية -->
       <section id="tab-identity" class="card">
         <h3>الهوية 🪪</h3>
         <label class="small">تحديد الروم</label>
@@ -212,6 +230,7 @@
         <button style="margin-top:12px;" onclick="saveAndSyncCommand('identity')">حفظ وإرسال إلى البوت</button>
       </section>
 
+      <!-- 2. الترحيب -->
       <section id="tab-welcome" class="card hidden">
         <h3>الترحيب 🛬</h3>
         <label class="small">تحديد روم الترحيب</label>
@@ -226,6 +245,7 @@
         <button style="margin-top:12px;" onclick="saveAndSyncCommand('welcome')">حفظ وإرسال إلى البوت</button>
       </section>
 
+      <!-- 3. التكت /16_ticket_panel -->
       <section id="tab-ticket" class="card hidden">
         <h3>التكت 🎫 — <code>/16_ticket_panel</code> (لوحة كاملة 20 فراغ)</h3>
         <div class="section-box">
@@ -253,6 +273,7 @@
         <button style="margin-top:12px;" onclick="saveAndSyncCommand('ticket_panel')">حفظ وإرسال /16_ticket_panel</button>
       </section>
 
+      <!-- 4. الرد التلقائي -->
       <section id="tab-autoreply" class="card hidden">
         <h3>الرد التلقائي 🤖</h3>
         <div class="grid">
@@ -266,6 +287,7 @@
         </table>
       </section>
 
+      <!-- 5. البنك -->
       <section id="tab-bank" class="card hidden">
         <h3>البنك 🏦</h3>
         <div class="section-box">
@@ -288,6 +310,7 @@
         </div>
       </section>
 
+      <!-- 6. شؤون الداخليه -->
       <section id="tab-interior" class="card hidden">
         <h3>شؤون الداخليه 👮</h3>
         <div class="section-box">
@@ -303,6 +326,7 @@
         </div>
       </section>
 
+      <!-- 7. الجوال -->
       <section id="tab-phone" class="card hidden">
         <h3>الجوال 📱 — <code>/08_phone_panel</code></h3>
         <label class="small">تحديد الروم</label>
@@ -310,6 +334,7 @@
         <button class="gold" onclick="sendPanelCommand('phone_panel', 'phoneChannel')">إرسال البانل</button>
       </section>
 
+      <!-- 8. ارسل إعلانك -->
       <section id="tab-announce" class="card hidden">
         <h3>ارسل إعلانك 📣 — <code>/17_announce_panel</code></h3>
         <label class="small">تحديد روم إرسال البانل</label>
@@ -319,6 +344,7 @@
         <button class="gold" onclick="saveAndSyncCommand('announce_panel')">حفظ وإرسال إعدادات الإعلان</button>
       </section>
 
+      <!-- 9. تقييم البوت (يرسل للمالك فقط) -->
       <section id="tab-ratings" class="card hidden">
         <h3>تـقـيـيـم الـبوت 🤍</h3>
         <p class="small">يتم إرسال التقييم إلى المالك مباشرة ولا يُعرض للعامة.</p>
@@ -334,6 +360,7 @@
         <div id="ratingAck" class="small" style="color:var(--gold); margin-top:8px;"></div>
       </section>
 
+      <!-- 10. رفع مشكله (يرسل للمالك فقط) -->
       <section id="tab-issues" class="card hidden">
         <h3>رفع مشكله ⚠️</h3>
         <p class="small">يتم إرسال البلاغ إلى المالك مباشرة ولا يُعرض للعامة.</p>
@@ -343,6 +370,7 @@
         <div id="issueAck" class="small" style="color:var(--gold); margin-top:8px;"></div>
       </section>
 
+      <!-- 11. اقتراحاتكم (يرسل للمالك فقط) -->
       <section id="tab-suggestions" class="card hidden">
         <h3>اقتراحاتكم 🗳️</h3>
         <p class="small">يتم إرسال الاقتراح إلى المالك مباشرة ولا يُعرض للعامة.</p>
@@ -352,6 +380,7 @@
         <div id="sugAck" class="small" style="color:var(--gold); margin-top:8px;"></div>
       </section>
 
+      <!-- أوامر البرايم (الصورة الوحيدة في اللوحة) -->
       <section id="tab-prime" class="card hidden">
         <h3>أوامر البرايم ✨ (تغيير اسم وصورة البوت فقط)</h3>
         <div id="primeStatus" class="small" style="color:var(--gold); margin-bottom:8px;"></div>
@@ -363,6 +392,7 @@
         <button class="gold" id="savePrimeBtn" onclick="savePrimeProfile()">تطبيق الاسم والصورة</button>
       </section>
 
+      <!-- إدارة المالك (تظهر تلقائيًا لحساب @xn_9o أو 1306531127242129462) -->
       <section id="tab-owner" class="card hidden">
         <h3>إدارة المالك — الاشتراكات من أعضاء السيرفر</h3>
         <div class="grid">
@@ -441,13 +471,67 @@
       return { active: false, label: "منتهي" };
     }
 
+    function getCustomRedirectUri() {
+      const input = document.getElementById("customRedirectUri");
+      const val = (input?.value || state.redirectUri || "").trim();
+      return val || (window.location.origin + window.location.pathname);
+    }
+
+    function saveCustomRedirectUri() {
+      const input = document.getElementById("customRedirectUri");
+      state.redirectUri = (input?.value || "").trim();
+      saveState();
+      const status = document.getElementById("redirectStatus");
+      if (status) status.textContent = "تم حفظ Redirect URI: " + getCustomRedirectUri();
+    }
+
+    function copyRedirectUri() {
+      const uri = getCustomRedirectUri();
+      navigator.clipboard?.writeText(uri).then(() => {
+        const status = document.getElementById("redirectStatus");
+        if (status) status.textContent = "تم النسخ: " + uri;
+      }).catch(() => {});
+    }
+
     function startDiscordOAuth() {
-      const redirectUri = encodeURIComponent(window.location.origin + window.location.pathname);
+      const mode = document.getElementById("oauthMode")?.value || "server";
+      if (mode === "server") {
+        const redirectUri = encodeURIComponent(getCustomRedirectUri());
+        window.location.href = `/auth/discord/login?redirect_uri=${redirectUri}`;
+        return;
+      }
+      const redirectUri = encodeURIComponent(getCustomRedirectUri());
       const url = `https://discord.com/oauth2/authorize?client_id=${BOT_CLIENT_ID}&response_type=token&scope=identify%20guilds&redirect_uri=${redirectUri}`;
       window.location.replace(url);
     }
 
     async function handleOAuthHash() {
+      // دعم جلسة السيرفر /auth/discord/callback عبر #session=... أو /api/auth/me
+      if (window.location.hash.includes("session=")) {
+        try {
+          const encoded = new URLSearchParams(window.location.hash.slice(1)).get("session");
+          if (encoded) {
+            const parsed = JSON.parse(decodeURIComponent(encoded));
+            if (parsed?.id) {
+              state.session = { id: String(parsed.id), username: parsed.username || parsed.global_name || "Discord User" };
+              saveState();
+              history.replaceState(null, "", window.location.pathname);
+              return true;
+            }
+          }
+        } catch {}
+      }
+      try {
+        const meRes = await fetch("/api/auth/me", { credentials: "include" });
+        if (meRes.ok) {
+          const me = await meRes.json();
+          if (me?.id) {
+            state.session = { id: String(me.id), username: me.username || me.global_name || "Discord User" };
+            saveState();
+            return true;
+          }
+        }
+      } catch {}
       if (!window.location.hash.includes("access_token=")) return false;
       const token = new URLSearchParams(window.location.hash.slice(1)).get("access_token");
       if (!token) return false;
@@ -932,6 +1016,11 @@
     }
 
     (async function init() {
+      const uriInput = document.getElementById("customRedirectUri");
+      if (uriInput) {
+        uriInput.value = state.redirectUri || (window.location.origin + window.location.pathname);
+        document.getElementById("redirectStatus").textContent = "الحالي: " + uriInput.value;
+      }
       const fromOAuth = await handleOAuthHash();
       if (fromOAuth || state.session) bootApp();
     })();
