@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>لوحة تحكم البوت</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #0f1115;
+      color: #f3f4f6;
+      display: grid;
+      place-items: center;
+      min-height: 100vh;
+    }
+    .card {
+      width: min(92vw, 480px);
+      background: #171a21;
+      border: 1px solid #2a2f3a;
+      border-radius: 14px;
+      padding: 24px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #14532d;
+      color: #86efac;
+      font-size: 13px;
+      margin-bottom: 12px;
+    }
+    h1 { margin: 0 0 8px; font-size: 22px; }
+    p { margin: 6px 0; color: #cbd5e1; font-size: 14px; }
+    code {
+      background: #0f1115;
+      padding: 2px 6px;
+      border-radius: 6px;
+      color: #93c5fd;
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <span class="badge">متصل</span>
+    <h1>لوحة تحكم البوت</h1>
+    <p>الخدمة تعمل على Render.</p>
+    <p>المالك: <code>1306531127242129462</code></p>
+    <p id="status">جاري التحقق من الحالة...</p>
+  </main>
+
+  <script>
+    fetch("/health")
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((d) => {
+        document.getElementById("status").textContent =
+          "حالة الخادم: " + (d.status || "ok");
+      })
+      .catch(() => {
+        document.getElementById("status").textContent =
+          "الواجهة شغالة (أضف مسار /health في bot.py إذا تحتاجه).";
+      });
+  </script>
+</body>
+</html>
