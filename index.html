@@ -30,8 +30,8 @@
     .hidden { display: none !important; }
     .gate { min-height: 100vh; display: grid; place-items: center; padding: 20px; }
     .panel {
-      width: 100%; max-width: 520px; background: var(--card); border: 1px solid var(--line);
-      border-radius: 22px; padding: 28px; text-align: center;
+      width: 100%; max-width: 560px; background: var(--card); border: 1px solid var(--line);
+      border-radius: 24px; padding: 30px; text-align: center;
       box-shadow: 0 24px 60px rgba(0,0,0,0.45), inset 0 0 0 1px rgba(245,196,81,0.16);
     }
     .badge {
@@ -59,18 +59,32 @@
     button.gold { background: linear-gradient(135deg, #f5c451, #d97706); color: #091124; border-color: transparent; }
     button.ghost { background: rgba(30, 58, 138, 0.45); }
     button.danger { background: rgba(153, 27, 27, 0.7); border-color: rgba(248, 113, 113, 0.5); }
-    .verify-box {
-      text-align: right; background: rgba(4, 13, 33, 0.72); border: 1px solid var(--line);
-      border-radius: 16px; padding: 16px; margin: 14px 0;
+    .features-grid {
+      display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      margin-top: 18px; text-align: right;
     }
-    .verify-item { display: flex; gap: 10px; align-items: center; margin: 8px 0; font-size: 13px; color: var(--text); }
-    .verify-check { color: #34d399; font-weight: 900; }
-    .verify-avatars { display: flex; justify-content: center; align-items: center; gap: 14px; margin-bottom: 12px; }
-    .verify-avatars img { width: 62px; height: 62px; border-radius: 50%; object-fit: cover; border: 2px solid var(--gold); }
-    .app { display: grid; grid-template-columns: 275px 1fr; min-height: 100vh; }
+    .feature-item {
+      background: rgba(4, 13, 33, 0.65); border: 1px solid var(--line);
+      border-radius: 14px; padding: 12px; font-size: 12px; color: var(--text);
+    }
+    .feature-item strong { display: block; color: var(--gold); margin-bottom: 4px; font-size: 13px; }
+    .app { display: grid; grid-template-columns: 82px 245px 1fr; min-height: 100vh; }
+    .guilds-rail {
+      background: rgba(3, 9, 24, 0.98); border-left: 1px solid var(--line);
+      padding: 14px 8px; display: flex; flex-direction: column; align-items: center; gap: 10px;
+    }
+    .guild-circle {
+      width: 52px; height: 52px; border-radius: 50%; border: 2px solid var(--line);
+      background: rgba(11, 27, 62, 0.9); color: var(--text); font-weight: 800; font-size: 13px;
+      display: grid; place-items: center; cursor: pointer; overflow: hidden; padding: 0; margin: 0;
+      transition: border-color 0.15s, border-radius 0.15s, transform 0.15s;
+    }
+    .guild-circle:hover { border-radius: 18px; border-color: var(--blue-bright); transform: translateY(-1px); }
+    .guild-circle.active { border-radius: 18px; border-color: var(--gold); box-shadow: 0 0 0 2px rgba(245,196,81,0.28); color: var(--gold); }
+    .guild-circle img { width: 100%; height: 100%; object-fit: cover; }
     aside {
       background: rgba(5, 15, 38, 0.96); border-left: 1px solid var(--line);
-      padding: 18px; display: flex; flex-direction: column; gap: 6px;
+      padding: 16px; display: flex; flex-direction: column; gap: 6px;
     }
     .nav-btn { text-align: right; background: transparent; border: 1px solid transparent; margin-top: 0; }
     .nav-btn.active { background: rgba(59,130,246,0.22); border-color: var(--blue-bright); color: var(--gold); }
@@ -85,69 +99,55 @@
       background: rgba(4, 13, 33, 0.72); border: 1px solid var(--line);
       border-radius: 14px; padding: 12px; margin-top: 10px;
     }
+    .member-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      background: rgba(4, 13, 33, 0.72); border: 1px solid var(--line);
+      border-radius: 12px; padding: 10px 12px; margin-top: 8px;
+    }
     .gallery-preview {
-      margin-top: 8px; max-width: 240px; max-height: 150px; border-radius: 12px;
+      margin-top: 8px; max-width: 220px; max-height: 150px; border-radius: 12px;
       border: 1px solid var(--line); object-fit: cover; display: block;
     }
     .avatar-preview {
-      width: 64px; height: 64px; border-radius: 50%; object-fit: cover;
+      width: 60px; height: 60px; border-radius: 50%; object-fit: cover;
       border: 2px solid var(--gold);
     }
     table { width: 100%; border-collapse: collapse; margin-top: 8px; }
     th, td { text-align: right; padding: 9px; border-bottom: 1px solid var(--line); font-size: 13px; }
     .small { font-size: 12px; color: var(--muted); }
     .section-box { background: rgba(4, 13, 33, 0.55); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-top: 12px; }
-    @media (max-width: 840px) {
-      .app { grid-template-columns: 1fr; }
-      aside { border-left: none; border-bottom: 1px solid var(--line); }
+    @media (max-width: 920px) {
+      .app { grid-template-columns: 72px 1fr; }
+      aside { grid-column: 2; }
+      main { grid-column: 1 / -1; }
     }
   </style>
 </head>
 <body>
-  <!-- بوابة تسجيل الدخول -->
   <section id="loginGate" class="gate">
     <div class="panel">
       <div class="badge">✦ ORINA BOT ✦</div>
       <h1>لوحة تحكم أورينا</h1>
-      <p>دخول المالك مباشر بدون قيود، وبقية الحسابات تمر عبر تحقق Discord OAuth2.</p>
-      <button class="gold" onclick="ownerInstantLogin()">دخول المالك المباشر (1306531127242129462)</button>
-      <button class="ghost" onclick="openVerifyGate()">تسجيل دخول ديسكورد (تحقق)</button>
+      <p>سجّل دخولك عبر ديسكورد مباشرة؛ إذا كان حسابك المالك (<code>@xn_9o</code> أو <code>1306531127242129462</code>) ستظهر لك صلاحيات المالك تلقائيًا.</p>
+      <button class="gold" onclick="startDiscordOAuth()">تسجيل دخول ديسكورد</button>
       <a class="btn-invite" target="_blank" rel="noopener" href="https://discord.com/oauth2/authorize?client_id=1583202191920074794&permissions=8&integration_type=0&scope=bot+applications.commands">
         إضافة البوت
       </a>
-      <details style="margin-top:14px; text-align:right;">
-        <summary style="cursor:pointer; color:var(--gold); font-size:13px;">إعداد Client ID لـ OAuth2</summary>
-        <input id="oauthClientId" placeholder="Discord Client ID" />
-        <button class="ghost" onclick="saveClientId()">حفظ Client ID</button>
-      </details>
-    </div>
-  </section>
 
-  <!-- شاشة التحقق بعد تسجيل الدخول (مثل شاشة تفويض ديسكورد) -->
-  <section id="verifyGate" class="gate hidden">
-    <div class="panel">
-      <div class="verify-avatars">
-        <img id="verifyBotAvatar" src="https://cdn.discordapp.com/embed/avatars/0.png" alt="ORINA BOT" />
-        <span style="color:var(--gold); font-weight:900;">⇄</span>
-        <img id="verifyUserAvatar" src="https://cdn.discordapp.com/embed/avatars/1.png" alt="User" />
-      </div>
-      <div class="badge">تحقق الحساب — ORINA BOT</div>
-      <h2>تأكيد الدخول إلى لوحة التحكم</h2>
-      <p id="verifyAccountText">سيتم التحقق من حسابك وربطه بجلسة اللوحة.</p>
-      <div class="verify-box">
-        <div class="verify-item"><span class="verify-check">✓</span><span>التحقق من الهوية والاسم والصورة الرمزية في ديسكورد</span></div>
-        <div class="verify-item"><span class="verify-check">✓</span><span>قراءة السيرفرات المتاحة لإدارة إعدادات البوت</span></div>
-        <div class="verify-item"><span class="verify-check">✓</span><span>تطبيق صلاحيات المالك / المشترك تلقائيًا</span></div>
-      </div>
-      <div class="row" style="gap:10px;">
-        <button class="ghost" style="flex:1;margin:0;" onclick="cancelVerify()">إلغاء</button>
-        <button class="gold" style="flex:1;margin:0;" onclick="confirmVerifyAndRedirect()">تأكيد وتحويل إلى Discord OAuth2</button>
+      <div class="features-grid">
+        <div class="feature-item"><strong>الهوية 🪪</strong>روم + بداية الهويات + رتب حتى 6</div>
+        <div class="feature-item"><strong>الترحيب 🛬</strong>روم ورسالة ورتب تلقائية</div>
+        <div class="feature-item"><strong>التكت 🎫</strong>لوحة <code>/16_ticket_panel</code> كاملة</div>
+        <div class="feature-item"><strong>البنك 🏦</strong>خدمات المواطنين وإدارة البنك</div>
+        <div class="feature-item"><strong>الداخلية 👮</strong>بانل المخالفات ورتب العساكر</div>
+        <div class="feature-item"><strong>البرايم ✨</strong>تغيير اسم وصورة البوت فقط</div>
       </div>
     </div>
   </section>
 
-  <!-- التطبيق الرئيسي -->
   <section id="appShell" class="app hidden">
+    <div class="guilds-rail" id="guildsRail" title="سيرفرات البوت"></div>
+
     <aside>
       <div class="badge" style="text-align:center;">✦ ORINA BOT ✦</div>
       <div id="userBox" class="small"></div>
@@ -155,7 +155,6 @@
         إضافة البوت
       </a>
 
-      <!-- قائمة اختار وانتقل للأوامر -->
       <div class="section-box" style="margin-top:4px; padding:10px;">
         <label class="small" style="color:var(--gold); font-weight:700;">اختار وانتقل</label>
         <div class="row" style="gap:6px; margin-top:4px;">
@@ -176,7 +175,7 @@
       <button class="nav-btn" data-tab="issues">رفع مشكله ⚠️</button>
       <button class="nav-btn" data-tab="suggestions">اقتراحاتكم 🗳️</button>
       <button class="nav-btn" data-tab="prime">أوامر البرايم ✨</button>
-      <button class="nav-btn hidden" id="ownerTabBtn" data-tab="owner">لوحة المالك المخفية</button>
+      <button class="nav-btn hidden" id="ownerTabBtn" data-tab="owner">إدارة المالك (الاشتراكات والوارد)</button>
       <button class="ghost" onclick="logout()">تسجيل الخروج</button>
     </aside>
 
@@ -189,10 +188,7 @@
             <div id="botMetaView" class="small">بانتظار مزامنة السيرفر...</div>
           </div>
         </div>
-        <div class="row" style="gap:8px;">
-          <select id="guildSelect" style="width:auto; min-width:210px; margin:0;" onchange="onGuildChange()"></select>
-          <button style="width:auto; margin:0;" onclick="syncOverview()">تحديث الإحصائيات</button>
-        </div>
+        <button style="width:auto; margin:0;" onclick="syncOverview()">تحديث الإحصائيات والرومات</button>
       </div>
 
       <div class="grid">
@@ -202,32 +198,24 @@
         <div class="card"><strong>Ping</strong><div id="stPing">غير متاح</div></div>
       </div>
 
-      <!-- 1. الهوية -->
       <section id="tab-identity" class="card">
         <h3>الهوية 🪪</h3>
-        <label class="small">صورة الهوية من معرض الصور</label>
-        <input type="file" accept="image/*" onchange="handleGalleryImage(this, 'identityImage')" />
-        <img id="identityImagePreview" class="gallery-preview hidden" alt="معاينة الهوية" />
-        <label class="small">الروم</label>
-        <input id="idChannel" placeholder="Channel ID أو اسم الروم" />
-        <label class="small">أول هوية</label>
-        <input id="firstIdentity" placeholder="مثال: مواطن" />
+        <label class="small">تحديد الروم</label>
+        <select id="idChannel" data-channel-select></select>
+        <label class="small">بداية الهويات</label>
+        <input id="firstIdentity" placeholder="مثال: 1000 أو مواطن" />
         <div class="row" style="margin-top:10px;">
-          <span class="small">الرتب (الحد الأقصى 10 — الأولى إلزامية والباقي اختياري)</span>
-          <button class="gold" style="width:auto; margin:0;" onclick="addIdentityRole()">إضافة رتبة</button>
+          <span class="small">الرتب (الأولى إلزامية، وحتى 5 اختيارية)</span>
+          <button class="gold" style="width:auto; margin:0;" onclick="addIdentityRole()">إضافة رتبة اختيارية</button>
         </div>
         <div id="identityRolesList"></div>
-        <button style="margin-top:12px;" onclick="saveGuildConfig()">حفظ الهوية</button>
+        <button style="margin-top:12px;" onclick="saveAndSyncCommand('identity')">حفظ وإرسال إلى البوت</button>
       </section>
 
-      <!-- 2. الترحيب -->
       <section id="tab-welcome" class="card hidden">
         <h3>الترحيب 🛬</h3>
-        <label class="small">صورة الترحيب من معرض الصور</label>
-        <input type="file" accept="image/*" onchange="handleGalleryImage(this, 'welcomeImage')" />
-        <img id="welcomeImagePreview" class="gallery-preview hidden" alt="معاينة الترحيب" />
-        <label class="small">روم الترحيب</label>
-        <input id="welcomeChannel" placeholder="Channel ID أو اسم روم الترحيب" />
+        <label class="small">تحديد روم الترحيب</label>
+        <select id="welcomeChannel" data-channel-select></select>
         <label class="small">رسالة الترحيب</label>
         <textarea id="welcomeMessage" rows="3" placeholder="أهلًا بك {user} في {server}"></textarea>
         <div class="row" style="margin-top:10px;">
@@ -235,22 +223,17 @@
           <button class="gold" style="width:auto; margin:0;" onclick="addWelcomeRole()">إضافة رتبة ترحيب</button>
         </div>
         <div id="welcomeRolesList"></div>
-        <button style="margin-top:12px;" onclick="saveGuildConfig()">حفظ الترحيب</button>
+        <button style="margin-top:12px;" onclick="saveAndSyncCommand('welcome')">حفظ وإرسال إلى البوت</button>
       </section>
 
-      <!-- 3. التكت /16_ticket_panel -->
       <section id="tab-ticket" class="card hidden">
         <h3>التكت 🎫 — <code>/16_ticket_panel</code> (لوحة كاملة 20 فراغ)</h3>
-        <label class="small">صورة بانل التكت من معرض الصور</label>
-        <input type="file" accept="image/*" onchange="handleGalleryImage(this, 'ticketImage')" />
-        <img id="ticketImagePreview" class="gallery-preview hidden" alt="معاينة التكت" />
-
         <div class="section-box">
           <strong>الحقول الأساسية</strong>
           <div class="grid">
-            <div><label class="small">1. تحديد الكتاقوري</label><input id="tk_cat" placeholder="Category ID" /></div>
+            <div><label class="small">1. تحديد الكتاقوري / الروم</label><select id="tk_cat" data-channel-select></select></div>
             <div><label class="small">2. رتبة الإدارة</label><input id="tk_admin_role" placeholder="Admin Role ID" /></div>
-            <div><label class="small">3. لوق التكت</label><input id="tk_log" placeholder="Log Channel ID" /></div>
+            <div><label class="small">3. روم لوق التكت</label><select id="tk_log" data-channel-select></select></div>
             <div><label class="small">4. رسالة ترحيب التكت</label><input id="tk_welcome" placeholder="رسالة الترحيب داخل التكت" /></div>
           </div>
         </div>
@@ -267,98 +250,78 @@
           <strong>إكمال باقي الفراغات (6 إلى 20)</strong>
           <div id="ticketExtraFields" class="grid"></div>
         </div>
-        <button style="margin-top:12px;" onclick="saveGuildConfig()">حفظ لوحة /16_ticket_panel</button>
+        <button style="margin-top:12px;" onclick="saveAndSyncCommand('ticket_panel')">حفظ وإرسال /16_ticket_panel</button>
       </section>
 
-      <!-- 4. الرد التلقائي -->
       <section id="tab-autoreply" class="card hidden">
         <h3>الرد التلقائي 🤖</h3>
-        <label class="small">صورة مرفقة للرد التلقائي من معرض الصور</label>
-        <input type="file" accept="image/*" onchange="handleGalleryImage(this, 'autoReplyImage')" />
-        <img id="autoReplyImagePreview" class="gallery-preview hidden" alt="معاينة الرد التلقائي" />
         <div class="grid">
           <input id="arTrigger" placeholder="الكلمة المفتاحية" />
           <input id="arResponse" placeholder="نص الرد التلقائي" />
         </div>
-        <button onclick="addAutoReply()">إضافة رد تلقائي</button>
+        <button onclick="addAutoReply()">إضافة وحفظ الرد التلقائي</button>
         <table>
           <thead><tr><th>الكلمة</th><th>الرد</th><th>حذف</th></tr></thead>
           <tbody id="autoReplyBody"></tbody>
         </table>
       </section>
 
-      <!-- 5. البنك -->
       <section id="tab-bank" class="card hidden">
         <h3>البنك 🏦</h3>
         <div class="section-box">
           <strong>خدمات المواطنين — <code>/05_bank_panel</code></strong>
-          <label class="small">صورة بانل خدمات المواطنين من معرض الصور</label>
-          <input type="file" accept="image/*" onchange="handleGalleryImage(this, 'bankCitizenImage')" />
-          <img id="bankCitizenImagePreview" class="gallery-preview hidden" alt="معاينة البنك" />
           <label class="small">تحديد روم إرسال البانل</label>
-          <input id="bankCitizenChannel" placeholder="Channel ID" />
-          <button class="gold" onclick="sendPanelNotice('خدمات المواطنين /05_bank_panel', 'bankCitizenChannel')">إرسال البانل</button>
+          <select id="bankCitizenChannel" data-channel-select></select>
+          <button class="gold" onclick="sendPanelCommand('bank_panel', 'bankCitizenChannel')">إرسال البانل</button>
         </div>
 
         <div class="section-box">
           <strong>إدارة البنك — <code>/06_bank_admin_panel</code></strong>
           <label class="small">تحديد الروم</label>
-          <input id="bankAdminChannel" placeholder="Channel ID" />
+          <select id="bankAdminChannel" data-channel-select></select>
           <div class="row" style="margin-top:8px;">
             <span class="small">رتب صلاحيات إدارة البنك (الحد الأقصى 5 — 1 إلزامي والباقي اختياري)</span>
             <button class="gold" style="width:auto; margin:0;" onclick="addBankAdminRole()">إضافة رتبة</button>
           </div>
           <div id="bankAdminRolesList"></div>
-          <button style="margin-top:10px;" onclick="saveGuildConfig()">حفظ إدارة البنك</button>
+          <button style="margin-top:10px;" onclick="saveAndSyncCommand('bank_admin_panel')">حفظ وإرسال إدارة البنك</button>
         </div>
       </section>
 
-      <!-- 6. شؤون الداخليه -->
       <section id="tab-interior" class="card hidden">
         <h3>شؤون الداخليه 👮</h3>
         <div class="section-box">
           <strong>بانل المخالفات</strong>
-          <label class="small">صورة بانل المخالفات من معرض الصور</label>
-          <input type="file" accept="image/*" onchange="handleGalleryImage(this, 'interiorImage')" />
-          <img id="interiorImagePreview" class="gallery-preview hidden" alt="معاينة المخالفات" />
           <div class="row" style="margin-top:8px;">
             <span class="small">رتبة العسكري (الحد الأقصى 5 — 1 إلزامي)</span>
             <button class="gold" style="width:auto; margin:0;" onclick="addOfficerRole()">إضافة رتبة عسكري</button>
           </div>
           <div id="officerRolesList"></div>
           <label class="small">تحديد روم إرسال بانل المخالفة</label>
-          <input id="interiorChannel" placeholder="Channel ID" />
-          <button class="gold" onclick="sendPanelNotice('بانل المخالفات', 'interiorChannel')">إرسال البانل</button>
+          <select id="interiorChannel" data-channel-select></select>
+          <button class="gold" onclick="sendPanelCommand('interior_panel', 'interiorChannel')">إرسال البانل</button>
         </div>
       </section>
 
-      <!-- 7. الجوال -->
       <section id="tab-phone" class="card hidden">
         <h3>الجوال 📱 — <code>/08_phone_panel</code></h3>
-        <label class="small">صورة بانل الجوال من معرض الصور</label>
-        <input type="file" accept="image/*" onchange="handleGalleryImage(this, 'phoneImage')" />
-        <img id="phoneImagePreview" class="gallery-preview hidden" alt="معاينة الجوال" />
         <label class="small">تحديد الروم</label>
-        <input id="phoneChannel" placeholder="Channel ID" />
-        <button class="gold" onclick="sendPanelNotice('بانل الجوال /08_phone_panel', 'phoneChannel')">إرسال البانل</button>
+        <select id="phoneChannel" data-channel-select></select>
+        <button class="gold" onclick="sendPanelCommand('phone_panel', 'phoneChannel')">إرسال البانل</button>
       </section>
 
-      <!-- 8. ارسل إعلانك -->
       <section id="tab-announce" class="card hidden">
         <h3>ارسل إعلانك 📣 — <code>/17_announce_panel</code></h3>
-        <label class="small">صورة الإعلان من معرض الصور</label>
-        <input type="file" accept="image/*" onchange="handleGalleryImage(this, 'announceImage')" />
-        <img id="announceImagePreview" class="gallery-preview hidden" alt="معاينة الإعلان" />
         <label class="small">تحديد روم إرسال البانل</label>
-        <input id="announcePanelChannel" placeholder="Panel Channel ID" />
+        <select id="announcePanelChannel" data-channel-select></select>
         <label class="small">تحديد روم إرسال الإعلان</label>
-        <input id="announcePostChannel" placeholder="Announcement Channel ID" />
-        <button class="gold" onclick="saveGuildConfig()">حفظ وإرسال إعدادات الإعلان</button>
+        <select id="announcePostChannel" data-channel-select></select>
+        <button class="gold" onclick="saveAndSyncCommand('announce_panel')">حفظ وإرسال إعدادات الإعلان</button>
       </section>
 
-      <!-- 9. تقييم البوت -->
       <section id="tab-ratings" class="card hidden">
         <h3>تـقـيـيـم الـبوت 🤍</h3>
+        <p class="small">يتم إرسال التقييم إلى المالك مباشرة ولا يُعرض للعامة.</p>
         <select id="ratingStars">
           <option value="5">★★★★★ (5)</option>
           <option value="4">★★★★☆ (4)</option>
@@ -367,67 +330,54 @@
           <option value="1">★☆☆☆☆ (1)</option>
         </select>
         <input id="ratingComment" placeholder="اكتب تقييمك للبوت..." />
-        <button onclick="addRating()">إرسال التقييم</button>
-        <table>
-          <thead><tr><th>المستخدم</th><th>التقييم</th><th>التعليق</th><th>إجراء المالك</th></tr></thead>
-          <tbody id="ratingsBody"></tbody>
-        </table>
+        <button onclick="submitPrivateInbox('ratings', 'ratingComment', 'ratingStars')">إرسال التقييم للمالك</button>
+        <div id="ratingAck" class="small" style="color:var(--gold); margin-top:8px;"></div>
       </section>
 
-      <!-- 10. رفع مشكله -->
       <section id="tab-issues" class="card hidden">
         <h3>رفع مشكله ⚠️</h3>
+        <p class="small">يتم إرسال البلاغ إلى المالك مباشرة ولا يُعرض للعامة.</p>
         <input id="issueTitle" placeholder="عنوان المشكلة" />
         <textarea id="issueDesc" rows="3" placeholder="اشرح المشكلة بالتفصيل..."></textarea>
-        <button onclick="addFeedback('issues', 'issueTitle', 'issueDesc')">إرسال البلاغ</button>
-        <table>
-          <thead><tr><th>السيرفر</th><th>العنوان</th><th>التفاصيل</th></tr></thead>
-          <tbody id="issuesBody"></tbody>
-        </table>
+        <button onclick="submitPrivateInbox('issues', 'issueDesc', null, 'issueTitle')">إرسال البلاغ للمالك</button>
+        <div id="issueAck" class="small" style="color:var(--gold); margin-top:8px;"></div>
       </section>
 
-      <!-- 11. اقتراحاتكم -->
       <section id="tab-suggestions" class="card hidden">
         <h3>اقتراحاتكم 🗳️</h3>
+        <p class="small">يتم إرسال الاقتراح إلى المالك مباشرة ولا يُعرض للعامة.</p>
         <input id="sugTitle" placeholder="عنوان الاقتراح" />
         <textarea id="sugDesc" rows="3" placeholder="اكتب اقتراحك..."></textarea>
-        <button onclick="addFeedback('suggestions', 'sugTitle', 'sugDesc')">إرسال الاقتراح</button>
-        <table>
-          <thead><tr><th>السيرفر</th><th>الاقتراح</th><th>الوصف</th></tr></thead>
-          <tbody id="suggestionsBody"></tbody>
-        </table>
+        <button onclick="submitPrivateInbox('suggestions', 'sugDesc', null, 'sugTitle')">إرسال الاقتراح للمالك</button>
+        <div id="sugAck" class="small" style="color:var(--gold); margin-top:8px;"></div>
       </section>
 
-      <!-- أوامر البرايم -->
       <section id="tab-prime" class="card hidden">
-        <h3>أوامر البرايم ✨ (تغيير الاسم والصورة من المعرض فقط)</h3>
+        <h3>أوامر البرايم ✨ (تغيير اسم وصورة البوت فقط)</h3>
         <div id="primeStatus" class="small" style="color:var(--gold); margin-bottom:8px;"></div>
         <label class="small">اسم البوت الجديد</label>
         <input id="primeName" placeholder="اسم البوت" />
         <label class="small">صورة البوت من معرض الصور</label>
-        <input type="file" accept="image/*" onchange="handleGalleryImage(this, 'primeAvatar')" />
+        <input type="file" accept="image/*" onchange="handleBotAvatarUpload(this)" />
         <img id="primeAvatarPreview" class="gallery-preview hidden" alt="معاينة صورة البوت" />
         <button class="gold" id="savePrimeBtn" onclick="savePrimeProfile()">تطبيق الاسم والصورة</button>
       </section>
 
-      <!-- لوحة المالك المخفية -->
       <section id="tab-owner" class="card hidden">
-        <h3>لوحة المالك المخفية — الاشتراكات والحسابات</h3>
+        <h3>إدارة المالك — الاشتراكات من أعضاء السيرفر</h3>
         <div class="grid">
-          <input id="ownerUserId" placeholder="Discord User ID" />
           <select id="ownerSubType" onchange="toggleSubDays()">
             <option value="permanent">اشتراك دائم</option>
             <option value="timed">اشتراك لمدة (أيام)</option>
           </select>
           <input id="ownerSubDays" type="number" min="1" placeholder="عدد الأيام" class="hidden" />
         </div>
-        <div class="row" style="margin-top:8px;">
-          <button class="gold" style="width:auto;" onclick="grantSubscription()">تفعيل الاشتراك</button>
-          <button class="danger" style="width:auto;" onclick="revokeSubscription()">إلغاء الاشتراك</button>
-        </div>
+        <div id="guildMembersList" style="margin-top:10px;"></div>
+
+        <h3 style="margin-top:22px;">الوارد الخاص للمالك (التقييمات، الشكاوى، الاقتراحات)</h3>
         <table>
-          <thead><tr><th>ID</th><th>الاسم</th><th>نوع الاشتراك</th><th>الحالة / الانتهاء</th></tr></thead>
-          <tbody id="accountsBody"></tbody>
+          <thead><tr><th>النوع</th><th>المرسل</th><th>السيرفر</th><th>المحتوى</th><th>حذف</th></tr></thead>
+          <tbody id="ownerInboxBody"></tbody>
         </table>
       </section>
     </main>
@@ -435,21 +385,14 @@
 
   <script>
     const OWNER_ID = "1306531127242129462";
-    const STORAGE_KEY = "orina_dashboard_v4";
+    const OWNER_HANDLE = "xn_9o";
+    const BOT_CLIENT_ID = "1583202191920074794";
+    const STORAGE_KEY = "orina_dashboard_v6";
 
     const defaultGuildConfig = () => ({
-      images: {
-        identityImage: "", welcomeImage: "", ticketImage: "",
-        autoReplyImage: "", bankCitizenImage: "", interiorImage: "",
-        phoneImage: "", announceImage: ""
-      },
-      identity: { channel: "", firstIdentity: "", roles: [{ roleId: "", required: true }] },
+      identity: { channel: "", startValue: "", roles: [{ roleId: "", required: true }] },
       welcome: { channel: "", message: "", roles: [] },
-      ticket: {
-        category: "", adminRole: "", logChannel: "", welcomeMsg: "",
-        departments: [""],
-        extraFields: Array(11).fill("")
-      },
+      ticket: { category: "", adminRole: "", logChannel: "", welcomeMsg: "", departments: [""], extraFields: Array(11).fill("") },
       autoReplies: [],
       bank: { citizenChannel: "", adminChannel: "", adminRoles: [{ roleId: "", required: true }] },
       interior: { channel: "", officerRoles: [{ roleId: "", required: true }] },
@@ -459,15 +402,12 @@
 
     const defaultState = () => ({
       session: null,
-      clientId: "",
       botProfile: { name: "ORINA BOT", avatarDataUrl: "" },
       guilds: [],
       selectedGuildId: "",
       guildConfigs: {},
-      accounts: [{ id: OWNER_ID, name: "Owner", subType: "permanent", expiresAt: null }],
-      issues: [],
-      suggestions: [],
-      ratings: []
+      subscriptions: { [OWNER_ID]: { subType: "permanent", expiresAt: null } },
+      ownerInbox: []
     });
 
     let state = loadState();
@@ -479,67 +419,32 @@
     }
     function saveState() {
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
-      catch { alert("حجم الصور كبير على التخزين المحلي، اختر صورة أصغر."); }
+      catch { alert("حجم الصورة كبير على التخزين المحلي، اختر صورة أصغر."); }
     }
 
-    function ensureAccount(id, name = "Discord User") {
-      id = String(id);
-      let acc = state.accounts.find(a => a.id === id);
-      if (!acc) {
-        acc = id === OWNER_ID ? { id, name: "Owner", subType: "permanent", expiresAt: null } : { id, name, subType: "none", expiresAt: null };
-        state.accounts.push(acc);
-        saveState();
-      }
-      return acc;
+    function isOwner() {
+      if (!state.session) return false;
+      const handle = String(state.session.username || "").replace(/^@/, "").toLowerCase();
+      return String(state.session.id) === OWNER_ID || handle === OWNER_HANDLE;
     }
-
-    function isOwner() { return state.session && state.session.id === OWNER_ID; }
 
     function getSubscriptionInfo(userId) {
-      if (String(userId) === OWNER_ID) return { active: true, label: "دائم (مالك)" };
-      const acc = state.accounts.find(a => a.id === String(userId));
-      if (!acc || acc.subType === "none") return { active: false, label: "غير مشترك" };
-      if (acc.subType === "permanent") return { active: true, label: "دائم" };
-      if (acc.expiresAt && Date.now() < acc.expiresAt) {
-        const daysLeft = Math.ceil((acc.expiresAt - Date.now()) / 86400000);
+      const id = String(userId);
+      if (id === OWNER_ID) return { active: true, label: "دائم (مالك)" };
+      const sub = state.subscriptions[id];
+      if (!sub || sub.subType === "none") return { active: false, label: "غير مشترك" };
+      if (sub.subType === "permanent") return { active: true, label: "دائم" };
+      if (sub.expiresAt && Date.now() < sub.expiresAt) {
+        const daysLeft = Math.ceil((sub.expiresAt - Date.now()) / 86400000);
         return { active: true, label: `مدة (${daysLeft} يوم متبقي)` };
       }
       return { active: false, label: "منتهي" };
     }
 
-    function ownerInstantLogin() {
-      ensureAccount(OWNER_ID, "Owner");
-      state.session = { id: OWNER_ID, username: "Owner" };
-      saveState();
-      bootApp();
-    }
-
-    function openVerifyGate() {
-      const clientId = state.clientId || document.getElementById("oauthClientId").value.trim();
-      if (!clientId) return alert("أدخل Client ID من قسم إعداد OAuth2 أولًا.");
-      if (state.botProfile.avatarDataUrl) {
-        document.getElementById("verifyBotAvatar").src = state.botProfile.avatarDataUrl;
-      }
-      document.getElementById("loginGate").classList.add("hidden");
-      document.getElementById("verifyGate").classList.remove("hidden");
-    }
-
-    function cancelVerify() {
-      document.getElementById("verifyGate").classList.add("hidden");
-      document.getElementById("loginGate").classList.remove("hidden");
-    }
-
-    function confirmVerifyAndRedirect() {
-      const clientId = state.clientId || document.getElementById("oauthClientId").value.trim();
+    function startDiscordOAuth() {
       const redirectUri = encodeURIComponent(window.location.origin + window.location.pathname);
-      const url = `https://discord.com/oauth2/authorize?client_id=${encodeURIComponent(clientId)}&response_type=token&scope=identify&redirect_uri=${redirectUri}`;
+      const url = `https://discord.com/oauth2/authorize?client_id=${BOT_CLIENT_ID}&response_type=token&scope=identify%20guilds&redirect_uri=${redirectUri}`;
       window.location.replace(url);
-    }
-
-    function saveClientId() {
-      state.clientId = document.getElementById("oauthClientId").value.trim();
-      saveState();
-      alert("تم حفظ Client ID");
     }
 
     async function handleOAuthHash() {
@@ -550,8 +455,10 @@
         const res = await fetch("https://discord.com/api/users/@me", { headers: { Authorization: `Bearer ${token}` } });
         const me = await res.json();
         if (me?.id) {
-          const acc = ensureAccount(me.id, me.global_name || me.username || "Discord User");
-          state.session = { id: String(me.id), username: acc.name };
+          state.session = {
+            id: String(me.id),
+            username: me.username || me.global_name || "Discord User"
+          };
           saveState();
           history.replaceState(null, "", window.location.pathname);
           return true;
@@ -564,7 +471,6 @@
       state.session = null;
       saveState();
       document.getElementById("appShell").classList.add("hidden");
-      document.getElementById("verifyGate").classList.add("hidden");
       document.getElementById("loginGate").classList.remove("hidden");
     }
 
@@ -591,13 +497,13 @@
 
     function bootApp() {
       document.getElementById("loginGate").classList.add("hidden");
-      document.getElementById("verifyGate").classList.add("hidden");
       document.getElementById("appShell").classList.remove("hidden");
       document.getElementById("ownerTabBtn").classList.toggle("hidden", !isOwner());
       const sub = getSubscriptionInfo(state.session.id);
-      document.getElementById("userBox").textContent = `${state.session.username} (${state.session.id}) — ${sub.label}`;
+      document.getElementById("userBox").textContent = `@${state.session.username} (${state.session.id}) — ${sub.label}`;
       renderQuickJump();
-      renderGuildSelect();
+      renderGuildsRail();
+      renderChannelDropdowns();
       renderAllTabs();
       syncOverview();
     }
@@ -606,30 +512,56 @@
       btn.addEventListener("click", () => switchTab(btn.dataset.tab));
     });
 
+    function getCurrentGuild() {
+      return state.guilds.find(g => g.id === state.selectedGuildId) || null;
+    }
+
     function getGuildConfig() {
       const gid = state.selectedGuildId || "default";
       if (!state.guildConfigs[gid]) state.guildConfigs[gid] = defaultGuildConfig();
       const cfg = state.guildConfigs[gid];
-      cfg.images = { ...defaultGuildConfig().images, ...(cfg.images || {}) };
+      cfg.identity = { ...defaultGuildConfig().identity, ...(cfg.identity || {}) };
       cfg.ticket = { ...defaultGuildConfig().ticket, ...(cfg.ticket || {}) };
       cfg.bank = { ...defaultGuildConfig().bank, ...(cfg.bank || {}) };
       cfg.interior = { ...defaultGuildConfig().interior, ...(cfg.interior || {}) };
       return cfg;
     }
 
-    function renderGuildSelect() {
-      const sel = document.getElementById("guildSelect");
-      const list = state.guilds.length ? state.guilds : [{ id: "default", name: "بانتظار سيرفرات البوت" }];
+    function renderGuildsRail() {
+      const rail = document.getElementById("guildsRail");
+      const list = state.guilds.length ? state.guilds : [{ id: "default", name: "ORINA", icon: "", channels: [], members: [] }];
       if (!state.selectedGuildId) state.selectedGuildId = list[0].id;
-      sel.innerHTML = list.map(g => `<option value="${g.id}" ${g.id === state.selectedGuildId ? "selected" : ""}>${esc(g.name)} (${g.id})</option>`).join("");
-      document.getElementById("botMetaView").textContent = `السيرفر: ${list.find(g => g.id === state.selectedGuildId)?.name || state.selectedGuildId}`;
+      rail.innerHTML = list.map(g => {
+        const initials = (g.name || "S").slice(0, 2);
+        return `
+          <button class="guild-circle ${g.id === state.selectedGuildId ? "active" : ""}" title="${esc(g.name)}" onclick="selectGuild('${g.id}')">
+            ${g.icon ? `<img src="${esc(g.icon)}" alt="${esc(g.name)}" />` : esc(initials)}
+          </button>
+        `;
+      }).join("");
+      const active = list.find(g => g.id === state.selectedGuildId);
+      document.getElementById("botMetaView").textContent = `السيرفر النشط: ${active ? active.name : state.selectedGuildId}`;
     }
 
-    function onGuildChange() {
-      state.selectedGuildId = document.getElementById("guildSelect").value;
+    function selectGuild(id) {
+      state.selectedGuildId = String(id);
       saveState();
-      renderGuildSelect();
+      renderGuildsRail();
+      renderChannelDropdowns();
       renderAllTabs();
+    }
+
+    function renderChannelDropdowns() {
+      const g = getCurrentGuild();
+      const channels = Array.isArray(g?.channels) ? g.channels : [];
+      const opts = channels.length
+        ? `<option value="">-- اختر الروم --</option>` + channels.map(c => `<option value="${esc(c.id)}"># ${esc(c.name)}</option>`).join("")
+        : `<option value="">لا توجد رومات متاحة (حدّث من البوت)</option>`;
+      document.querySelectorAll("select[data-channel-select]").forEach(sel => {
+        const prev = sel.value;
+        sel.innerHTML = opts;
+        if (prev && channels.some(c => String(c.id) === String(prev))) sel.value = prev;
+      });
     }
 
     async function syncOverview() {
@@ -641,10 +573,18 @@
         document.getElementById("stUsers").textContent = typeof d.users_count === "number" ? d.users_count : "غير متاح";
         document.getElementById("stPing").textContent = typeof d.latency_ms === "number" ? `${d.latency_ms} ms` : "غير متاح";
         if (Array.isArray(d.guilds) && d.guilds.length) {
-          state.guilds = d.guilds.map(g => ({ id: String(g.id), name: g.name }));
+          state.guilds = d.guilds.map(g => ({
+            id: String(g.id),
+            name: g.name,
+            icon: g.icon || "",
+            channels: Array.isArray(g.channels) ? g.channels.map(c => ({ id: String(c.id), name: c.name })) : [],
+            members: Array.isArray(g.members) ? g.members.map(m => ({ id: String(m.id), username: m.username || m.name || "Member" })) : []
+          }));
           if (!state.guilds.some(g => g.id === state.selectedGuildId)) state.selectedGuildId = state.guilds[0].id;
           saveState();
-          renderGuildSelect();
+          renderGuildsRail();
+          renderChannelDropdowns();
+          renderAllTabs();
         }
       } catch {
         document.getElementById("stOnline").textContent = "غير متاح";
@@ -654,46 +594,80 @@
       }
     }
 
-    function handleGalleryImage(input, key) {
-      const file = input.files?.[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        const dataUrl = String(reader.result || "");
-        if (key === "primeAvatar") {
-          state.botProfile.avatarDataUrl = dataUrl;
-          showPreview("primeAvatarPreview", dataUrl);
-          showPreview("botAvatarView", dataUrl);
-        } else {
-          getGuildConfig().images[key] = dataUrl;
-          showPreview(`${key}Preview`, dataUrl);
-        }
-        saveState();
-      };
-      reader.readAsDataURL(file);
+    function collectGuildConfigFromInputs() {
+      const cfg = getGuildConfig();
+      cfg.identity.channel = document.getElementById("idChannel").value;
+      cfg.identity.startValue = document.getElementById("firstIdentity").value.trim();
+      cfg.welcome.channel = document.getElementById("welcomeChannel").value;
+      cfg.welcome.message = document.getElementById("welcomeMessage").value.trim();
+      cfg.ticket.category = document.getElementById("tk_cat").value;
+      cfg.ticket.adminRole = document.getElementById("tk_admin_role").value.trim();
+      cfg.ticket.logChannel = document.getElementById("tk_log").value;
+      cfg.ticket.welcomeMsg = document.getElementById("tk_welcome").value.trim();
+      cfg.bank.citizenChannel = document.getElementById("bankCitizenChannel").value;
+      cfg.bank.adminChannel = document.getElementById("bankAdminChannel").value;
+      cfg.interior.channel = document.getElementById("interiorChannel").value;
+      cfg.phone.channel = document.getElementById("phoneChannel").value;
+      cfg.announce.panelChannel = document.getElementById("announcePanelChannel").value;
+      cfg.announce.postChannel = document.getElementById("announcePostChannel").value;
+      saveState();
+      return cfg;
     }
 
-    function showPreview(imgId, src) {
-      const img = document.getElementById(imgId);
-      if (!img) return;
-      if (src) { img.src = src; img.classList.remove("hidden"); }
-      else { img.removeAttribute("src"); img.classList.add("hidden"); }
+    async function saveAndSyncCommand(commandName) {
+      const cfg = collectGuildConfigFromInputs();
+      try {
+        const res = await fetch("/api/bot/command", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            guild_id: state.selectedGuildId,
+            command: commandName,
+            config: cfg,
+            actor_id: state.session?.id
+          })
+        });
+        if (res.ok) {
+          alert("تم حفظ وإرسال الأمر إلى البوت.");
+          return;
+        }
+      } catch {}
+      alert("تم الحفظ محليًا؛ أضف مسار /api/bot/command في bot.py لتنفيذ البوت الفعلي.");
+    }
+
+    async function sendPanelCommand(commandName, selectId) {
+      const cfg = collectGuildConfigFromInputs();
+      const channelId = document.getElementById(selectId).value;
+      try {
+        const res = await fetch("/api/bot/command", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            guild_id: state.selectedGuildId,
+            command: commandName,
+            channel_id: channelId,
+            config: cfg,
+            actor_id: state.session?.id
+          })
+        });
+        if (res.ok) return alert("تم إرسال البانل عبر البوت.");
+      } catch {}
+      alert(`تم تجهيز البانل للروم ${channelId || "غير محدد"}؛ أضف /api/bot/command في bot.py للإرسال الفعلي.`);
     }
 
     function addIdentityRole() {
       const cfg = getGuildConfig();
-      if (cfg.identity.roles.length >= 10) return alert("الحد الأقصى 10 رتب.");
+      if (cfg.identity.roles.length >= 6) return alert("الحد الأقصى: رتبة أولى إلزامية و5 اختيارية.");
       cfg.identity.roles.push({ roleId: "", required: false });
       saveState(); renderIdentityRoles();
     }
     function renderIdentityRoles() {
       const cfg = getGuildConfig();
       document.getElementById("idChannel").value = cfg.identity.channel || "";
-      document.getElementById("firstIdentity").value = cfg.identity.firstIdentity || "";
-      showPreview("identityImagePreview", cfg.images.identityImage);
+      document.getElementById("firstIdentity").value = cfg.identity.startValue || "";
       document.getElementById("identityRolesList").innerHTML = cfg.identity.roles.map((r, i) => `
         <div class="role-card row">
-          <input placeholder="رتبة ${i + 1} (${i === 0 ? "إلزامي" : "اختياري"})" value="${esc(r.roleId)}" oninput="getGuildConfig().identity.roles[${i}].roleId=this.value;saveState();" style="flex:1;margin:0;" />
+          <input placeholder="${i === 0 ? "الرتبة الأولى (إلزامي)" : `رتبة اختيارية ${i} من 5`}" value="${esc(r.roleId)}" oninput="getGuildConfig().identity.roles[${i}].roleId=this.value;saveState();" style="flex:1;margin:0;" />
           ${i === 0 ? `<span class="badge" style="margin:0;">إلزامي</span>` : `<button class="danger" style="width:auto;margin:0;" onclick="getGuildConfig().identity.roles.splice(${i},1);saveState();renderIdentityRoles();">حذف</button>`}
         </div>
       `).join("");
@@ -709,7 +683,6 @@
       const cfg = getGuildConfig();
       document.getElementById("welcomeChannel").value = cfg.welcome.channel || "";
       document.getElementById("welcomeMessage").value = cfg.welcome.message || "";
-      showPreview("welcomeImagePreview", cfg.images.welcomeImage);
       document.getElementById("welcomeRolesList").innerHTML = cfg.welcome.roles.map((roleId, i) => `
         <div class="role-card row">
           <input placeholder="رتبة ترحيب اختيارية ${i + 1}" value="${esc(roleId)}" oninput="getGuildConfig().welcome.roles[${i}]=this.value;saveState();" style="flex:1;margin:0;" />
@@ -726,7 +699,6 @@
     }
     function renderTicketPanel() {
       const cfg = getGuildConfig();
-      showPreview("ticketImagePreview", cfg.images.ticketImage);
       document.getElementById("tk_cat").value = cfg.ticket.category || "";
       document.getElementById("tk_admin_role").value = cfg.ticket.adminRole || "";
       document.getElementById("tk_log").value = cfg.ticket.logChannel || "";
@@ -750,10 +722,10 @@
       document.getElementById("arTrigger").value = "";
       document.getElementById("arResponse").value = "";
       saveState(); renderAutoReplies();
+      saveAndSyncCommand("autoreply");
     }
     function renderAutoReplies() {
       const cfg = getGuildConfig();
-      showPreview("autoReplyImagePreview", cfg.images.autoReplyImage);
       document.getElementById("autoReplyBody").innerHTML = cfg.autoReplies.length
         ? cfg.autoReplies.map((r, i) => `<tr><td>${esc(r.trigger)}</td><td>${esc(r.response)}</td><td><button class="danger" style="width:auto;margin:0;" onclick="getGuildConfig().autoReplies.splice(${i},1);saveState();renderAutoReplies();">حذف</button></td></tr>`).join("")
         : `<tr><td colspan="3" class="small">لا توجد ردود</td></tr>`;
@@ -767,7 +739,6 @@
     }
     function renderBank() {
       const cfg = getGuildConfig();
-      showPreview("bankCitizenImagePreview", cfg.images.bankCitizenImage);
       document.getElementById("bankCitizenChannel").value = cfg.bank.citizenChannel || "";
       document.getElementById("bankAdminChannel").value = cfg.bank.adminChannel || "";
       document.getElementById("bankAdminRolesList").innerHTML = cfg.bank.adminRoles.map((r, i) => `
@@ -786,7 +757,6 @@
     }
     function renderInterior() {
       const cfg = getGuildConfig();
-      showPreview("interiorImagePreview", cfg.images.interiorImage);
       document.getElementById("interiorChannel").value = cfg.interior.channel || "";
       document.getElementById("interiorRolesList").innerHTML = cfg.interior.officerRoles.map((r, i) => `
         <div class="role-card row">
@@ -798,81 +768,63 @@
 
     function renderPhoneAndAnnounce() {
       const cfg = getGuildConfig();
-      showPreview("phoneImagePreview", cfg.images.phoneImage);
       document.getElementById("phoneChannel").value = cfg.phone.channel || "";
-      showPreview("announceImagePreview", cfg.images.announceImage);
       document.getElementById("announcePanelChannel").value = cfg.announce.panelChannel || "";
       document.getElementById("announcePostChannel").value = cfg.announce.postChannel || "";
     }
 
-    function saveGuildConfig() {
-      const cfg = getGuildConfig();
-      cfg.identity.channel = document.getElementById("idChannel").value.trim();
-      cfg.identity.firstIdentity = document.getElementById("firstIdentity").value.trim();
-      cfg.welcome.channel = document.getElementById("welcomeChannel").value.trim();
-      cfg.welcome.message = document.getElementById("welcomeMessage").value.trim();
-      cfg.ticket.category = document.getElementById("tk_cat").value.trim();
-      cfg.ticket.adminRole = document.getElementById("tk_admin_role").value.trim();
-      cfg.ticket.logChannel = document.getElementById("tk_log").value.trim();
-      cfg.ticket.welcomeMsg = document.getElementById("tk_welcome").value.trim();
-      cfg.bank.citizenChannel = document.getElementById("bankCitizenChannel").value.trim();
-      cfg.bank.adminChannel = document.getElementById("bankAdminChannel").value.trim();
-      cfg.interior.channel = document.getElementById("interiorChannel").value.trim();
-      cfg.phone.channel = document.getElementById("phoneChannel").value.trim();
-      cfg.announce.panelChannel = document.getElementById("announcePanelChannel").value.trim();
-      cfg.announce.postChannel = document.getElementById("announcePostChannel").value.trim();
+    async function submitPrivateInbox(type, bodyId, starsId = null, titleId = null) {
+      const body = document.getElementById(bodyId).value.trim();
+      if (!body) return;
+      const title = titleId ? document.getElementById(titleId).value.trim() : "";
+      const stars = starsId ? document.getElementById(starsId).value : "";
+      const item = {
+        id: Date.now(),
+        type,
+        sender: `@${state.session.username} (${state.session.id})`,
+        guild: state.selectedGuildId || "default",
+        content: stars ? `[${stars}★] ${body}` : (title ? `${title}: ${body}` : body)
+      };
+      state.ownerInbox.unshift(item);
+      document.getElementById(bodyId).value = "";
+      if (titleId) document.getElementById(titleId).value = "";
       saveState();
-      alert("تم حفظ إعدادات السيرفر.");
+      renderOwnerInbox();
+      try {
+        await fetch("/api/owner/inbox", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(item)
+        });
+      } catch {}
+      const ackId = type === "ratings" ? "ratingAck" : type === "issues" ? "issueAck" : "sugAck";
+      document.getElementById(ackId).textContent = "تم الإرسال إلى المالك بنجاح.";
     }
 
-    function sendPanelNotice(label, inputId) {
-      saveGuildConfig();
-      const ch = document.getElementById(inputId).value.trim();
-      alert(`تم تجهيز وإرسال ${label} إلى الروم: ${ch || "غير محدد"}`);
+    function handleBotAvatarUpload(input) {
+      const file = input.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = String(reader.result || "");
+        state.botProfile.avatarDataUrl = dataUrl;
+        showPreview("primeAvatarPreview", dataUrl);
+        showPreview("botAvatarView", dataUrl);
+        saveState();
+      };
+      reader.readAsDataURL(file);
     }
 
-    function addFeedback(bucket, titleId, descId) {
-      const title = document.getElementById(titleId).value.trim();
-      const desc = document.getElementById(descId).value.trim();
-      if (!title || !desc) return;
-      state[bucket].unshift({ guild: state.selectedGuildId || "default", title, desc });
-      document.getElementById(titleId).value = "";
-      document.getElementById(descId).value = "";
-      saveState(); renderFeedback();
-    }
-    function renderFeedback() {
-      for (const [bucket, bodyId] of [["issues", "issuesBody"], ["suggestions", "suggestionsBody"]]) {
-        const rows = state[bucket];
-        document.getElementById(bodyId).innerHTML = rows.length
-          ? rows.map(x => `<tr><td>${esc(x.guild)}</td><td>${esc(x.title)}</td><td>${esc(x.desc)}</td></tr>`).join("")
-          : `<tr><td colspan="3" class="small">لا توجد عناصر</td></tr>`;
-      }
-    }
-
-    function addRating() {
-      const stars = document.getElementById("ratingStars").value;
-      const comment = document.getElementById("ratingComment").value.trim();
-      if (!comment) return;
-      state.ratings.unshift({ id: Date.now(), userId: state.session.id, username: state.session.username, stars, comment });
-      document.getElementById("ratingComment").value = "";
-      saveState(); renderRatings();
-    }
-    function renderRatings() {
-      document.getElementById("ratingsBody").innerHTML = state.ratings.length
-        ? state.ratings.map(r => `
-          <tr>
-            <td>${esc(r.username)} (${r.userId})</td>
-            <td>${"★".repeat(Number(r.stars) || 5)}</td>
-            <td>${esc(r.comment)}</td>
-            <td>${isOwner() ? `<button class="danger" style="width:auto;margin:0;" onclick="state.ratings=state.ratings.filter(x=>x.id!==${r.id});saveState();renderRatings();">حذف</button>` : "للمالك فقط"}</td>
-          </tr>
-        `).join("")
-        : `<tr><td colspan="4" class="small">لا توجد تقييمات</td></tr>`;
+    function showPreview(imgId, src) {
+      const img = document.getElementById(imgId);
+      if (!img) return;
+      if (src) { img.src = src; img.classList.remove("hidden"); }
+      else { img.removeAttribute("src"); img.classList.add("hidden"); }
     }
 
     function renderPrime() {
       const allowed = getSubscriptionInfo(state.session.id).active;
-      document.getElementById("primeStatus").textContent = allowed ? "البرايم مفعل: يمكنك تغيير اسم وصورة البوت من المعرض." : "مقفل: للمشتركين والمالك فقط.";
+      document.getElementById("primeStatus").textContent = allowed ? "البرايم مفعل: يمكنك تغيير اسم وصورة البوت فقط." : "مقفل: للمشتركين والمالك فقط.";
       document.getElementById("primeName").disabled = !allowed;
       document.getElementById("savePrimeBtn").disabled = !allowed;
       document.getElementById("primeName").value = state.botProfile.name || "";
@@ -891,7 +843,7 @@
         await fetch("/api/bot/profile", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name, avatar_data_url: state.botProfile.avatarDataUrl || "" })
+          body: JSON.stringify({ name, avatar_data_url: state.botProfile.avatarDataUrl || "", actor_id: state.session.id })
         });
       } catch {}
       alert("تم حفظ الاسم والصورة.");
@@ -900,30 +852,66 @@
     function toggleSubDays() {
       document.getElementById("ownerSubDays").classList.toggle("hidden", document.getElementById("ownerSubType").value !== "timed");
     }
-    function grantSubscription() {
+
+    function setMemberSubscription(memberId, active) {
       if (!isOwner()) return;
-      const id = document.getElementById("ownerUserId").value.trim();
-      if (!id) return;
-      const subType = document.getElementById("ownerSubType").value;
-      const days = Math.max(1, Number(document.getElementById("ownerSubDays").value || 30));
-      const acc = ensureAccount(id, "Discord User");
-      acc.subType = subType;
-      acc.expiresAt = subType === "timed" ? Date.now() + days * 86400000 : null;
-      saveState(); renderAccounts();
+      const id = String(memberId);
+      if (!active) {
+        state.subscriptions[id] = { subType: "none", expiresAt: null };
+      } else {
+        const subType = document.getElementById("ownerSubType").value;
+        const days = Math.max(1, Number(document.getElementById("ownerSubDays").value || 30));
+        state.subscriptions[id] = {
+          subType,
+          expiresAt: subType === "timed" ? Date.now() + days * 86400000 : null
+        };
+      }
+      saveState();
+      renderGuildMembers();
     }
-    function revokeSubscription() {
-      if (!isOwner()) return;
-      const id = document.getElementById("ownerUserId").value.trim();
-      if (!id || id === OWNER_ID) return;
-      const acc = ensureAccount(id, "Discord User");
-      acc.subType = "none"; acc.expiresAt = null;
-      saveState(); renderAccounts();
-    }
-    function renderAccounts() {
-      document.getElementById("accountsBody").innerHTML = state.accounts.map(a => {
-        const info = getSubscriptionInfo(a.id);
-        return `<tr><td>${a.id}</td><td>${esc(a.name)}</td><td>${a.subType}</td><td>${info.label}</td></tr>`;
+
+    function renderGuildMembers() {
+      const g = getCurrentGuild();
+      const members = Array.isArray(g?.members) ? g.members : [];
+      const box = document.getElementById("guildMembersList");
+      if (!members.length) {
+        box.innerHTML = `<div class="small">لا توجد قائمة أعضاء متاحة لهذا السيرفر حاليًا (تظهر تلقائيًا عند إرجاعها من <code>/api/overview</code>).</div>`;
+        return;
+      }
+      box.innerHTML = members.map(m => {
+        const info = getSubscriptionInfo(m.id);
+        return `
+          <div class="member-row">
+            <div>
+              <strong>${esc(m.username)}</strong> <span class="small">(${m.id})</span>
+              <div class="small" style="color:var(--gold);">${info.label}</div>
+            </div>
+            <div class="row" style="gap:6px;">
+              <button class="gold" style="width:auto;margin:0;padding:7px 12px;" onclick="setMemberSubscription('${m.id}', true)">تفعيل</button>
+              ${m.id !== OWNER_ID ? `<button class="danger" style="width:auto;margin:0;padding:7px 12px;" onclick="setMemberSubscription('${m.id}', false)">إلغاء</button>` : ""}
+            </div>
+          </div>
+        `;
       }).join("");
+    }
+
+    function renderOwnerInbox() {
+      const body = document.getElementById("ownerInboxBody");
+      if (!isOwner()) {
+        body.innerHTML = `<tr><td colspan="5" class="small">للمالك فقط</td></tr>`;
+        return;
+      }
+      body.innerHTML = state.ownerInbox.length
+        ? state.ownerInbox.map(item => `
+          <tr>
+            <td>${esc(item.type)}</td>
+            <td>${esc(item.sender)}</td>
+            <td>${esc(item.guild)}</td>
+            <td>${esc(item.content)}</td>
+            <td><button class="danger" style="width:auto;margin:0;" onclick="state.ownerInbox=state.ownerInbox.filter(x=>x.id!==${item.id});saveState();renderOwnerInbox();">حذف</button></td>
+          </tr>
+        `).join("")
+        : `<tr><td colspan="5" class="small">لا توجد رسائل واردة</td></tr>`;
     }
 
     function renderAllTabs() {
@@ -934,10 +922,9 @@
       renderBank();
       renderInterior();
       renderPhoneAndAnnounce();
-      renderFeedback();
-      renderRatings();
       renderPrime();
-      renderAccounts();
+      renderGuildMembers();
+      renderOwnerInbox();
     }
 
     function esc(s) {
@@ -945,7 +932,6 @@
     }
 
     (async function init() {
-      document.getElementById("oauthClientId").value = state.clientId || "";
       const fromOAuth = await handleOAuthHash();
       if (fromOAuth || state.session) bootApp();
     })();
