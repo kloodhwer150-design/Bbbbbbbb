@@ -115,6 +115,11 @@
     table { width: 100%; border-collapse: collapse; margin-top: 8px; }
     th, td { text-align: right; padding: 9px; border-bottom: 1px solid var(--line); font-size: 13px; }
     .small { font-size: 12px; color: var(--muted); }
+    .alert-box {
+      margin-top: 10px; padding: 10px 12px; border-radius: 12px;
+      background: rgba(153, 27, 27, 0.35); border: 1px solid rgba(248, 113, 113, 0.55);
+      color: #fecaca; font-size: 13px; text-align: right;
+    }
     .section-box { background: rgba(4, 13, 33, 0.55); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-top: 12px; }
     @media (max-width: 920px) {
       .app { grid-template-columns: 72px 1fr; }
@@ -124,7 +129,6 @@
   </style>
 </head>
 <body>
-  <!-- بوابة تسجيل الدخول التلقائي -->
   <section id="loginGate" class="gate">
     <div class="panel">
       <div class="badge">✦ ORINA BOT ✦</div>
@@ -134,6 +138,7 @@
       <a class="btn-invite" target="_blank" rel="noopener" href="https://discord.com/oauth2/authorize?client_id=1583202191920074794&permissions=8&integration_type=0&scope=bot+applications.commands">
         إضافة البوت
       </a>
+      <div id="loginErrorBox" class="alert-box hidden"></div>
 
       <div class="features-grid">
         <div class="feature-item"><strong>الهوية 🪪</strong>روم + بداية الهويات + رتب حتى 6</div>
@@ -146,7 +151,6 @@
     </div>
   </section>
 
-  <!-- التطبيق الرئيسي -->
   <section id="appShell" class="app hidden">
     <div class="guilds-rail" id="guildsRail" title="سيرفرات البوت"></div>
 
@@ -200,7 +204,6 @@
         <div class="card"><strong>Ping</strong><div id="stPing">غير متاح</div></div>
       </div>
 
-      <!-- 1. الهوية -->
       <section id="tab-identity" class="card">
         <h3>الهوية 🪪</h3>
         <label class="small">تحديد الروم</label>
@@ -215,7 +218,6 @@
         <button style="margin-top:12px;" onclick="saveAndSyncCommand('identity')">حفظ وإرسال إلى البوت</button>
       </section>
 
-      <!-- 2. الترحيب -->
       <section id="tab-welcome" class="card hidden">
         <h3>الترحيب 🛬</h3>
         <label class="small">تحديد روم الترحيب</label>
@@ -230,7 +232,6 @@
         <button style="margin-top:12px;" onclick="saveAndSyncCommand('welcome')">حفظ وإرسال إلى البوت</button>
       </section>
 
-      <!-- 3. التكت /16_ticket_panel -->
       <section id="tab-ticket" class="card hidden">
         <h3>التكت 🎫 — <code>/16_ticket_panel</code> (لوحة كاملة 20 فراغ)</h3>
         <div class="section-box">
@@ -258,7 +259,6 @@
         <button style="margin-top:12px;" onclick="saveAndSyncCommand('ticket_panel')">حفظ وإرسال /16_ticket_panel</button>
       </section>
 
-      <!-- 4. الرد التلقائي -->
       <section id="tab-autoreply" class="card hidden">
         <h3>الرد التلقائي 🤖</h3>
         <div class="grid">
@@ -272,7 +272,6 @@
         </table>
       </section>
 
-      <!-- 5. البنك -->
       <section id="tab-bank" class="card hidden">
         <h3>البنك 🏦</h3>
         <div class="section-box">
@@ -295,7 +294,6 @@
         </div>
       </section>
 
-      <!-- 6. شؤون الداخليه -->
       <section id="tab-interior" class="card hidden">
         <h3>شؤون الداخليه 👮</h3>
         <div class="section-box">
@@ -311,7 +309,6 @@
         </div>
       </section>
 
-      <!-- 7. الجوال -->
       <section id="tab-phone" class="card hidden">
         <h3>الجوال 📱 — <code>/08_phone_panel</code></h3>
         <label class="small">تحديد الروم</label>
@@ -319,7 +316,6 @@
         <button class="gold" onclick="sendPanelCommand('phone_panel', 'phoneChannel')">إرسال البانل</button>
       </section>
 
-      <!-- 8. ارسل إعلانك -->
       <section id="tab-announce" class="card hidden">
         <h3>ارسل إعلانك 📣 — <code>/17_announce_panel</code></h3>
         <label class="small">تحديد روم إرسال البانل</label>
@@ -329,7 +325,6 @@
         <button class="gold" onclick="saveAndSyncCommand('announce_panel')">حفظ وإرسال إعدادات الإعلان</button>
       </section>
 
-      <!-- 9. تقييم البوت (يرسل للمالك فقط) -->
       <section id="tab-ratings" class="card hidden">
         <h3>تـقـيـيـم الـبوت 🤍</h3>
         <p class="small">يتم إرسال التقييم إلى المالك مباشرة ولا يُعرض للعامة.</p>
@@ -345,7 +340,6 @@
         <div id="ratingAck" class="small" style="color:var(--gold); margin-top:8px;"></div>
       </section>
 
-      <!-- 10. رفع مشكله (يرسل للمالك فقط) -->
       <section id="tab-issues" class="card hidden">
         <h3>رفع مشكله ⚠️</h3>
         <p class="small">يتم إرسال البلاغ إلى المالك مباشرة ولا يُعرض للعامة.</p>
@@ -355,7 +349,6 @@
         <div id="issueAck" class="small" style="color:var(--gold); margin-top:8px;"></div>
       </section>
 
-      <!-- 11. اقتراحاتكم (يرسل للمالك فقط) -->
       <section id="tab-suggestions" class="card hidden">
         <h3>اقتراحاتكم 🗳️</h3>
         <p class="small">يتم إرسال الاقتراح إلى المالك مباشرة ولا يُعرض للعامة.</p>
@@ -365,7 +358,6 @@
         <div id="sugAck" class="small" style="color:var(--gold); margin-top:8px;"></div>
       </section>
 
-      <!-- أوامر البرايم -->
       <section id="tab-prime" class="card hidden">
         <h3>أوامر البرايم ✨ (تغيير اسم وصورة البوت فقط)</h3>
         <div id="primeStatus" class="small" style="color:var(--gold); margin-bottom:8px;"></div>
@@ -377,7 +369,6 @@
         <button class="gold" id="savePrimeBtn" onclick="savePrimeProfile()">تطبيق الاسم والصورة</button>
       </section>
 
-      <!-- إدارة المالك -->
       <section id="tab-owner" class="card hidden">
         <h3>إدارة المالك — الاشتراكات من أعضاء السيرفر</h3>
         <div class="grid">
@@ -402,7 +393,7 @@
     const OWNER_ID = "1306531127242129462";
     const OWNER_HANDLE = "xn_9o";
     const BOT_CLIENT_ID = "1583202191920074794";
-    const STORAGE_KEY = "orina_dashboard_v6";
+    const STORAGE_KEY = "orina_dashboard_v7";
 
     const defaultGuildConfig = () => ({
       identity: { channel: "", startValue: "", roles: [{ roleId: "", required: true }] },
@@ -437,6 +428,18 @@
       catch { alert("حجم الصورة كبير على التخزين المحلي، اختر صورة أصغر."); }
     }
 
+    function showLoginError(msg) {
+      const box = document.getElementById("loginErrorBox");
+      if (!box) return;
+      box.textContent = msg;
+      box.classList.remove("hidden");
+    }
+
+    function clearLoginError() {
+      const box = document.getElementById("loginErrorBox");
+      if (box) box.classList.add("hidden");
+    }
+
     function isOwner() {
       if (!state.session) return false;
       const handle = String(state.session.username || "").replace(/^@/, "").toLowerCase();
@@ -457,10 +460,19 @@
     }
 
     function startDiscordOAuth() {
+      clearLoginError();
       window.location.href = "/auth/discord/login";
     }
 
-    async function handleOAuthHash() {
+    async function handleOAuthSession() {
+      const params = new URLSearchParams(window.location.search);
+      const oauthError = params.get("oauth_error") || params.get("error");
+      if (oauthError) {
+        showLoginError(`فشل تسجيل الدخول من السيرفر: ${oauthError}`);
+        history.replaceState(null, "", window.location.pathname);
+        return false;
+      }
+
       if (window.location.hash.includes("session=")) {
         try {
           const encoded = new URLSearchParams(window.location.hash.slice(1)).get("session");
@@ -475,6 +487,7 @@
           }
         } catch {}
       }
+
       try {
         const meRes = await fetch("/api/auth/me", { credentials: "include" });
         if (meRes.ok) {
@@ -486,23 +499,27 @@
           }
         }
       } catch {}
-      if (!window.location.hash.includes("access_token=")) return false;
-      const token = new URLSearchParams(window.location.hash.slice(1)).get("access_token");
-      if (!token) return false;
-      try {
-        const res = await fetch("https://discord.com/api/users/@me", { headers: { Authorization: `Bearer ${token}` } });
-        const me = await res.json();
-        if (me?.id) {
-          state.session = { id: String(me.id), username: me.username || me.global_name || "Discord User" };
-          saveState();
-          history.replaceState(null, "", window.location.pathname);
-          return true;
+
+      if (window.location.hash.includes("access_token=")) {
+        const token = new URLSearchParams(window.location.hash.slice(1)).get("access_token");
+        if (token) {
+          try {
+            const res = await fetch("https://discord.com/api/users/@me", { headers: { Authorization: `Bearer ${token}` } });
+            const me = await res.json();
+            if (me?.id) {
+              state.session = { id: String(me.id), username: me.username || me.global_name || "Discord User" };
+              saveState();
+              history.replaceState(null, "", window.location.pathname);
+              return true;
+            }
+          } catch {}
         }
-      } catch {}
+      }
       return false;
     }
 
-    function logout() {
+    async function logout() {
+      try { await fetch("/api/auth/logout", { method: "POST", credentials: "include" }); } catch {}
       state.session = null;
       saveState();
       document.getElementById("appShell").classList.add("hidden");
@@ -531,6 +548,7 @@
     }
 
     function bootApp() {
+      clearLoginError();
       document.getElementById("loginGate").classList.add("hidden");
       document.getElementById("appShell").classList.remove("hidden");
       document.getElementById("ownerTabBtn").classList.toggle("hidden", !isOwner());
@@ -601,7 +619,7 @@
 
     async function syncOverview() {
       try {
-        const res = await fetch("/api/overview");
+        const res = await fetch("/api/overview", { credentials: "include" });
         const d = await res.json();
         document.getElementById("stOnline").textContent = d.online ? "متصل" : "غير متصل";
         document.getElementById("stGuilds").textContent = typeof d.guilds_count === "number" ? d.guilds_count : "غير متاح";
@@ -655,11 +673,12 @@
         const res = await fetch("/api/bot/command", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          credentials: "include",
           body: JSON.stringify({ guild_id: state.selectedGuildId, command: commandName, config: cfg, actor_id: state.session?.id })
         });
         if (res.ok) return alert("تم حفظ وإرسال الأمر إلى البوت.");
       } catch {}
-      alert("تم الحفظ محليًا؛ أضف مسار /api/bot/command في bot.py لتنفيذ البوت الفعلي.");
+      alert("تم الحفظ محليًا؛ تأكد من تشغيل مسار /api/bot/command في السيرفر.");
     }
 
     async function sendPanelCommand(commandName, selectId) {
@@ -669,11 +688,12 @@
         const res = await fetch("/api/bot/command", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          credentials: "include",
           body: JSON.stringify({ guild_id: state.selectedGuildId, command: commandName, channel_id: channelId, config: cfg, actor_id: state.session?.id })
         });
         if (res.ok) return alert("تم إرسال البانل عبر البوت.");
       } catch {}
-      alert(`تم تجهيز البانل للروم ${channelId || "غير محدد"}؛ أضف /api/bot/command في bot.py للإرسال الفعلي.`);
+      alert(`تم تجهيز البانل للروم ${channelId || "غير محدد"}.`);
     }
 
     function addIdentityRole() {
@@ -812,7 +832,12 @@
       saveState();
       renderOwnerInbox();
       try {
-        await fetch("/api/owner/inbox", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(item) });
+        await fetch("/api/owner/inbox", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify(item)
+        });
       } catch {}
       const ackId = type === "ratings" ? "ratingAck" : type === "issues" ? "issueAck" : "sugAck";
       document.getElementById(ackId).textContent = "تم الإرسال إلى المالك بنجاح.";
@@ -860,6 +885,7 @@
         await fetch("/api/bot/profile", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          credentials: "include",
           body: JSON.stringify({ name, avatar_data_url: state.botProfile.avatarDataUrl || "", actor_id: state.session.id })
         });
       } catch {}
@@ -945,7 +971,7 @@
     }
 
     (async function init() {
-      const fromOAuth = await handleOAuthHash();
+      const fromOAuth = await handleOAuthSession();
       if (fromOAuth || state.session) bootApp();
     })();
   </script>
