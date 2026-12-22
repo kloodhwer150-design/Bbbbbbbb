@@ -130,20 +130,6 @@
       <div class="badge">✦ ORINA BOT ✦</div>
       <h1>لوحة تحكم أورينا</h1>
       <p>سجّل دخولك عبر ديسكورد مباشرة؛ إذا كان حسابك المالك (<code>@xn_9o</code> أو <code>1306531127242129462</code>) ستظهر لك صلاحيات المالك تلقائيًا.</p>
-      <div class="section-box" style="text-align:right; margin-bottom:10px;">
-        <label class="small" style="color:var(--gold); font-weight:700;">وضع تسجيل الدخول (حل Invalid Redirect URI)</label>
-        <select id="oauthMode" onchange="saveState()">
-          <option value="server" selected>عبر السيرفر /auth/discord/login (الأنسب)</option>
-          <option value="implicit">مباشر من المتصفح (Implicit Token)</option>
-        </select>
-        <label class="small" style="margin-top:8px;">Redirect URI المطابق في بوابة ديسكورد</label>
-        <div class="row" style="gap:6px;">
-          <input id="customRedirectUri" style="flex:1; margin:0;" placeholder="https://your-domain/auth/discord/callback" />
-          <button class="ghost" style="width:auto; margin:0; padding:10px 12px;" type="button" onclick="copyRedirectUri()">نسخ</button>
-          <button class="gold" style="width:auto; margin:0; padding:10px 12px;" type="button" onclick="saveCustomRedirectUri()">حفظ</button>
-        </div>
-        <div id="redirectStatus" class="small" style="margin-top:6px;"></div>
-      </div>
       <button class="gold" onclick="startDiscordOAuth()">تسجيل دخول ديسكورد</button>
       <a class="btn-invite" target="_blank" rel="noopener" href="https://discord.com/oauth2/authorize?client_id=1583202191920074794&permissions=8&integration_type=0&scope=bot+applications.commands">
         إضافة البوت
@@ -162,7 +148,6 @@
 
   <!-- التطبيق الرئيسي -->
   <section id="appShell" class="app hidden">
-    <!-- عمود السيرفرات الدائرية على الجانب -->
     <div class="guilds-rail" id="guildsRail" title="سيرفرات البوت"></div>
 
     <aside>
@@ -380,7 +365,7 @@
         <div id="sugAck" class="small" style="color:var(--gold); margin-top:8px;"></div>
       </section>
 
-      <!-- أوامر البرايم (الصورة الوحيدة في اللوحة) -->
+      <!-- أوامر البرايم -->
       <section id="tab-prime" class="card hidden">
         <h3>أوامر البرايم ✨ (تغيير اسم وصورة البوت فقط)</h3>
         <div id="primeStatus" class="small" style="color:var(--gold); margin-bottom:8px;"></div>
@@ -392,7 +377,7 @@
         <button class="gold" id="savePrimeBtn" onclick="savePrimeProfile()">تطبيق الاسم والصورة</button>
       </section>
 
-      <!-- إدارة المالك (تظهر تلقائيًا لحساب @xn_9o أو 1306531127242129462) -->
+      <!-- إدارة المالك -->
       <section id="tab-owner" class="card hidden">
         <h3>إدارة المالك — الاشتراكات من أعضاء السيرفر</h3>
         <div class="grid">
@@ -471,42 +456,11 @@
       return { active: false, label: "منتهي" };
     }
 
-    function getCustomRedirectUri() {
-      const input = document.getElementById("customRedirectUri");
-      const val = (input?.value || state.redirectUri || "").trim();
-      return val || (window.location.origin + window.location.pathname);
-    }
-
-    function saveCustomRedirectUri() {
-      const input = document.getElementById("customRedirectUri");
-      state.redirectUri = (input?.value || "").trim();
-      saveState();
-      const status = document.getElementById("redirectStatus");
-      if (status) status.textContent = "تم حفظ Redirect URI: " + getCustomRedirectUri();
-    }
-
-    function copyRedirectUri() {
-      const uri = getCustomRedirectUri();
-      navigator.clipboard?.writeText(uri).then(() => {
-        const status = document.getElementById("redirectStatus");
-        if (status) status.textContent = "تم النسخ: " + uri;
-      }).catch(() => {});
-    }
-
     function startDiscordOAuth() {
-      const mode = document.getElementById("oauthMode")?.value || "server";
-      if (mode === "server") {
-        const redirectUri = encodeURIComponent(getCustomRedirectUri());
-        window.location.href = `/auth/discord/login?redirect_uri=${redirectUri}`;
-        return;
-      }
-      const redirectUri = encodeURIComponent(getCustomRedirectUri());
-      const url = `https://discord.com/oauth2/authorize?client_id=${BOT_CLIENT_ID}&response_type=token&scope=identify%20guilds&redirect_uri=${redirectUri}`;
-      window.location.replace(url);
+      window.location.href = "/auth/discord/login";
     }
 
     async function handleOAuthHash() {
-      // دعم جلسة السيرفر /auth/discord/callback عبر #session=... أو /api/auth/me
       if (window.location.hash.includes("session=")) {
         try {
           const encoded = new URLSearchParams(window.location.hash.slice(1)).get("session");
@@ -539,10 +493,7 @@
         const res = await fetch("https://discord.com/api/users/@me", { headers: { Authorization: `Bearer ${token}` } });
         const me = await res.json();
         if (me?.id) {
-          state.session = {
-            id: String(me.id),
-            username: me.username || me.global_name || "Discord User"
-          };
+          state.session = { id: String(me.id), username: me.username || me.global_name || "Discord User" };
           saveState();
           history.replaceState(null, "", window.location.pathname);
           return true;
@@ -704,17 +655,9 @@
         const res = await fetch("/api/bot/command", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            guild_id: state.selectedGuildId,
-            command: commandName,
-            config: cfg,
-            actor_id: state.session?.id
-          })
+          body: JSON.stringify({ guild_id: state.selectedGuildId, command: commandName, config: cfg, actor_id: state.session?.id })
         });
-        if (res.ok) {
-          alert("تم حفظ وإرسال الأمر إلى البوت.");
-          return;
-        }
+        if (res.ok) return alert("تم حفظ وإرسال الأمر إلى البوت.");
       } catch {}
       alert("تم الحفظ محليًا؛ أضف مسار /api/bot/command في bot.py لتنفيذ البوت الفعلي.");
     }
@@ -726,13 +669,7 @@
         const res = await fetch("/api/bot/command", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            guild_id: state.selectedGuildId,
-            command: commandName,
-            channel_id: channelId,
-            config: cfg,
-            actor_id: state.session?.id
-          })
+          body: JSON.stringify({ guild_id: state.selectedGuildId, command: commandName, channel_id: channelId, config: cfg, actor_id: state.session?.id })
         });
         if (res.ok) return alert("تم إرسال البانل عبر البوت.");
       } catch {}
@@ -875,11 +812,7 @@
       saveState();
       renderOwnerInbox();
       try {
-        await fetch("/api/owner/inbox", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(item)
-        });
+        await fetch("/api/owner/inbox", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(item) });
       } catch {}
       const ackId = type === "ratings" ? "ratingAck" : type === "issues" ? "issueAck" : "sugAck";
       document.getElementById(ackId).textContent = "تم الإرسال إلى المالك بنجاح.";
@@ -940,15 +873,11 @@
     function setMemberSubscription(memberId, active) {
       if (!isOwner()) return;
       const id = String(memberId);
-      if (!active) {
-        state.subscriptions[id] = { subType: "none", expiresAt: null };
-      } else {
+      if (!active) state.subscriptions[id] = { subType: "none", expiresAt: null };
+      else {
         const subType = document.getElementById("ownerSubType").value;
         const days = Math.max(1, Number(document.getElementById("ownerSubDays").value || 30));
-        state.subscriptions[id] = {
-          subType,
-          expiresAt: subType === "timed" ? Date.now() + days * 86400000 : null
-        };
+        state.subscriptions[id] = { subType, expiresAt: subType === "timed" ? Date.now() + days * 86400000 : null };
       }
       saveState();
       renderGuildMembers();
@@ -1016,11 +945,6 @@
     }
 
     (async function init() {
-      const uriInput = document.getElementById("customRedirectUri");
-      if (uriInput) {
-        uriInput.value = state.redirectUri || (window.location.origin + window.location.pathname);
-        document.getElementById("redirectStatus").textContent = "الحالي: " + uriInput.value;
-      }
       const fromOAuth = await handleOAuthHash();
       if (fromOAuth || state.session) bootApp();
     })();
