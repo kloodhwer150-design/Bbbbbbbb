@@ -4,8 +4,9 @@ from urllib.parse import urlencode
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from pydantic import BaseModel
 
 try:
     from dotenv import load_dotenv
@@ -25,10 +26,20 @@ app.add_middleware(
 
 DISCORD_API_BASE = "https://discord.com/api/v10"
 DEFAULT_REDIRECT_URI = "https://aurina-dashboardd.onrender.com/auth/discord/callback"
+BOT_CLIENT_ID = "1583202191920074794"
 
-# تخزين مؤقت لحالات OAuth2 (للإنتاج يُفضّل Redis أو قاعدة بيانات)
 OAUTH_STATES: dict[str, bool] = {}
 SESSIONS: dict[str, dict] = {}
+GUILD_SETTINGS: dict[str, dict] = {}
+
+
+class GuildSettingsPayload(BaseModel):
+    prefix: str = "!"
+    welcome_enabled: bool = True
+    welcome_channel: str = ""
+    verify_panel_enabled: bool = True
+    broadcast_enabled: bool = False
+    auto_role: str = ""
 
 
 def _clean_env(*names: str) -> str:
@@ -40,7 +51,7 @@ def _clean_env(*names: str) -> str:
 
 
 def get_oauth_config() -> dict:
-    client_id = _clean_env("DISCORD_CLIENT_ID", "CLIENT_ID", "APPLICATION_ID")
+    client_id = _clean_env("DISCORD_CLIENT_ID", "CLIENT_ID", "APPLICATION_ID") or BOT_CLIENT_ID
     client_secret = _clean_env("DISCORD_CLIENT_SECRET", "CLIENT_SECRET")
     redirect_uri = _clean_env("DISCORD_REDIRECT_URI", "REDIRECT_URI") or DEFAULT_REDIRECT_URI
 
@@ -55,10 +66,7 @@ def get_oauth_config() -> dict:
     if missing:
         raise HTTPException(
             status_code=500,
-            detail={
-                "error": "إعدادات Discord OAuth2 غير مكتملة",
-                "missing": missing,
-            },
+            detail={"error": "إعدادات Discord OAuth2 غير مكتملة", "missing": missing},
         )
 
     return {
@@ -68,19 +76,77 @@ def get_oauth_config() -> dict:
     }
 
 
+def _has_admin_or_owner(guild: dict) -> bool:
+    if guild.get("owner"):
+        return True
+    try:
+        perms = int(guild.get("permissions", "0"))
+    except (ValueError, TypeError):
+        return False
+    # ADMINISTRATOR (0x8) أو MANAGE_GUILD (0x20)
+    return bool(perms & 0x8 or perms & 0x20)
+
+
+def _get_session(request: Request) -> dict | None:
+    session_id = request.cookies.get("orina_session")
+    if not session_id:
+        return None
+    return SESSIONS.get(session_id)
+
+
 @app.get("/", response_class=HTMLResponse)
-def root():
-    if os.path.exists("index.html"):
-        with open("index.html", "r", encoding="utf-8") as f:
-            return HTMLResponse(f.read())
+def root(request: Request):
+    if _get_session(request):
+        return RedirectResponse(url="/dashboard")
     return HTMLResponse(
         """
-        <html>
-          <body style="font-family:sans-serif;background:#111;color:#fff;padding:40px;">
-            <h2>ORINA BOT Dashboard</h2>
-            <p><a href="/auth/discord/login" style="color:#5865F2;">تسجيل الدخول عبر Discord</a></p>
-            <p><a href="/auth/discord/debug-env" style="color:#99aab5;">فحص المتغيرات</a></p>
-          </body>
+        <!doctype html>
+        <html lang="ar" dir="rtl">
+        <head>
+          <meta charset="utf-8" />
+          <meta name="viewport" content="width=device-width, initial-scale=1" />
+          <title>ORINA BOT — تسجيل الدخول</title>
+          <style>
+            * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+            body {
+              margin: 0; min-height: 100vh; display: grid; place-items: center;
+              background: radial-gradient(circle at top, #1d2238, #0b0d14 70%);
+              color: #f3f4f6; padding: 20px;
+            }
+            .card {
+              width: 100%; max-width: 420px; background: rgba(20, 24, 38, 0.92);
+              border: 1px solid rgba(255,255,255,0.09); border-radius: 20px;
+              padding: 32px 26px; text-align: center; box-shadow: 0 24px 60px rgba(0,0,0,0.45);
+            }
+            .badge {
+              display: inline-block; padding: 5px 12px; border-radius: 999px;
+              background: rgba(88,101,242,0.18); color: #9aa5ff; font-size: 13px; margin-bottom: 14px;
+            }
+            h1 { margin: 0 0 10px; font-size: 26px; }
+            p { margin: 0 0 24px; color: #9ca3af; line-height: 1.6; font-size: 14px; }
+            .btn {
+              display: block; width: 100%; padding: 14px 18px; border-radius: 12px;
+              background: #5865f2; color: #fff; text-decoration: none; font-weight: 700;
+              transition: transform .15s ease, background .15s ease;
+            }
+            .btn:hover { background: #4752c4; transform: translateY(-1px); }
+            .links { margin-top: 18px; display: flex; justify-content: center; gap: 16px; font-size: 13px; }
+            .links a { color: #9ca3af; text-decoration: none; }
+            .links a:hover { color: #fff; }
+          </style>
+        </head>
+        <body>
+          <div class="card">
+            <div class="badge">ORINA BOT CONTROL</div>
+            <h1>لوحة تحكم أورينا</h1>
+            <p>سجّل دخولك بحساب ديسكورد لإدارة السيرفرات، لوحة التحقق، والرسائل التلقائية.</p>
+            <a class="btn" href="/auth/discord/login">تسجيل الدخول عبر Discord</a>
+            <div class="links">
+              <a href="/health">حالة السيرفر</a>
+              <a href="/auth/discord/debug-env">فحص المتغيرات</a>
+            </div>
+          </div>
+        </body>
         </html>
         """
     )
@@ -88,12 +154,12 @@ def root():
 
 @app.get("/health")
 def health():
-    return {"status": "ok"}
+    return {"status": "ok", "bot": "ORINA BOT"}
 
 
 @app.get("/auth/discord/debug-env")
 def debug_env():
-    client_id = _clean_env("DISCORD_CLIENT_ID", "CLIENT_ID", "APPLICATION_ID")
+    client_id = _clean_env("DISCORD_CLIENT_ID", "CLIENT_ID", "APPLICATION_ID") or BOT_CLIENT_ID
     client_secret = _clean_env("DISCORD_CLIENT_SECRET", "CLIENT_SECRET")
     redirect_uri = _clean_env("DISCORD_REDIRECT_URI", "REDIRECT_URI") or DEFAULT_REDIRECT_URI
     return {
@@ -134,7 +200,7 @@ async def discord_callback(
     cfg = get_oauth_config()
 
     if not code or not state or OAUTH_STATES.pop(state, None) is None:
-        raise HTTPException(status_code=400, detail="رمز التحقق (state/code) غير صالح أو منتهي")
+        raise HTTPException(status_code=400, detail="رمز التحقق غير صالح أو منتهي")
 
     token_data = {
         "client_id": cfg["client_id"],
@@ -156,8 +222,7 @@ async def discord_callback(
                 detail={"error": "فشل تبديل الكود مع Discord", "discord": token_res.text},
             )
 
-        token_json = token_res.json()
-        access_token = token_json.get("access_token")
+        access_token = token_res.json().get("access_token")
         if not access_token:
             raise HTTPException(status_code=400, detail="لم يتم استلام access_token")
 
@@ -188,32 +253,317 @@ async def discord_callback(
 
 @app.get("/api/me")
 def api_me(request: Request):
-    session_id = request.cookies.get("orina_session")
-    if not session_id or session_id not in SESSIONS:
+    session = _get_session(request)
+    if not session:
         raise HTTPException(status_code=401, detail="غير مسجل دخول")
-    return SESSIONS[session_id]
+    guilds = session.get("guilds", [])
+    manageable = [g for g in guilds if _has_admin_or_owner(g)]
+    return {
+        "user": session.get("user", {}),
+        "guilds_total": len(guilds),
+        "manageable_guilds": manageable,
+    }
+
+
+@app.get("/api/guilds/{guild_id}/settings")
+def get_guild_settings(guild_id: str, request: Request):
+    if not _get_session(request):
+        raise HTTPException(status_code=401, detail="غير مسجل دخول")
+    return GUILD_SETTINGS.get(
+        guild_id,
+        {
+            "prefix": "!",
+            "welcome_enabled": True,
+            "welcome_channel": "",
+            "verify_panel_enabled": True,
+            "broadcast_enabled": False,
+            "auto_role": "",
+        },
+    )
+
+
+@app.post("/api/guilds/{guild_id}/settings")
+def save_guild_settings(guild_id: str, payload: GuildSettingsPayload, request: Request):
+    if not _get_session(request):
+        raise HTTPException(status_code=401, detail="غير مسجل دخول")
+    data = payload.model_dump()
+    GUILD_SETTINGS[guild_id] = data
+    return JSONResponse({"ok": True, "guild_id": guild_id, "settings": data})
 
 
 @app.get("/dashboard", response_class=HTMLResponse)
 def dashboard(request: Request):
-    session_id = request.cookies.get("orina_session")
-    if not session_id or session_id not in SESSIONS:
+    session = _get_session(request)
+    if not session:
         return RedirectResponse(url="/auth/discord/login")
 
-    user = SESSIONS[session_id]["user"]
+    user = session.get("user", {})
+    guilds = session.get("guilds", [])
+    manageable = [g for g in guilds if _has_admin_or_owner(g)]
+
     username = user.get("global_name") or user.get("username") or "مستخدم"
-    user_id = user.get("id", "")
-    guilds_count = len(SESSIONS[session_id].get("guilds", []))
+    handle = user.get("username") or ""
+    user_id = str(user.get("id") or "")
+    avatar_hash = user.get("avatar")
+    avatar_url = (
+        f"https://cdn.discordapp.com/avatars/{user_id}/{avatar_hash}.png?size=128"
+        if user_id and avatar_hash
+        else "https://cdn.discordapp.com/embed/avatars/0.png"
+    )
+
+    invite_base = (
+        f"https://discord.com/oauth2/authorize?client_id={BOT_CLIENT_ID}"
+        "&permissions=8&scope=bot%20applications.commands"
+    )
 
     return HTMLResponse(
         f"""
-        <html>
-          <body style="font-family:sans-serif;background:#111;color:#fff;padding:40px;">
-            <h2>مرحبًا {username}</h2>
-            <p>ID: {user_id}</p>
-            <p>عدد السيرفرات: {guilds_count}</p>
-            <p><a href="/auth/discord/logout" style="color:#ed4245;">تسجيل الخروج</a></p>
-          </body>
+        <!doctype html>
+        <html lang="ar" dir="rtl">
+        <head>
+          <meta charset="utf-8" />
+          <meta name="viewport" content="width=device-width, initial-scale=1" />
+          <title>لوحة تحكم ORINA BOT</title>
+          <style>
+            :root {{
+              --bg: #0b0d14;
+              --panel: #131724;
+              --panel-2: #191f31;
+              --border: rgba(255,255,255,0.08);
+              --text: #f3f4f6;
+              --muted: #9ca3af;
+              --accent: #5865f2;
+              --ok: #22c55e;
+            }}
+            * {{ box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }}
+            body {{ margin: 0; background: var(--bg); color: var(--text); }}
+            header {{
+              position: sticky; top: 0; z-index: 10;
+              display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
+              padding: 14px 22px; background: rgba(19, 23, 36, 0.92); backdrop-filter: blur(10px);
+              border-bottom: 1px solid var(--border);
+            }}
+            .brand {{ display: flex; align-items: center; gap: 12px; }}
+            .brand h1 {{ margin: 0; font-size: 18px; }}
+            .dot {{ width: 9px; height: 9px; border-radius: 50%; background: var(--ok); display: inline-block; }}
+            .user-box {{ display: flex; align-items: center; gap: 10px; }}
+            .user-box img {{ width: 36px; height: 36px; border-radius: 50%; object-fit: cover; }}
+            .btn {{
+              padding: 8px 14px; border-radius: 10px; border: 1px solid var(--border);
+              background: var(--panel-2); color: var(--text); text-decoration: none;
+              font-size: 13px; cursor: pointer;
+            }}
+            .btn-primary {{ background: var(--accent); border-color: transparent; font-weight: 600; }}
+            .btn-danger {{ background: rgba(239,68,68,0.16); color: #fca5a5; border-color: rgba(239,68,68,0.3); }}
+            main {{ max-width: 1180px; margin: 24px auto; padding: 0 18px 40px; }}
+            .stats {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 22px; }}
+            .stat {{ background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 18px; }}
+            .stat .label {{ color: var(--muted); font-size: 13px; }}
+            .stat .val {{ font-size: 26px; font-weight: 700; margin-top: 6px; }}
+            .toolbar {{ display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; margin-bottom: 16px; }}
+            .search {{
+              flex: 1; min-width: 240px; padding: 11px 14px; border-radius: 12px;
+              background: var(--panel); border: 1px solid var(--border); color: var(--text);
+            }}
+            .grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }}
+            .guild {{
+              background: var(--panel); border: 1px solid var(--border); border-radius: 16px;
+              padding: 16px; display: flex; flex-direction: column; justify-content: space-between; gap: 14px;
+            }}
+            .guild-top {{ display: flex; align-items: center; gap: 12px; }}
+            .guild-icon {{
+              width: 48px; height: 48px; border-radius: 14px; background: var(--panel-2);
+              display: grid; place-items: center; font-weight: 700; overflow: hidden; flex-shrink: 0;
+            }}
+            .guild-icon img {{ width: 100%; height: 100%; object-fit: cover; }}
+            .guild-name {{ font-weight: 700; font-size: 15px; }}
+            .guild-id {{ color: var(--muted); font-size: 12px; margin-top: 2px; }}
+            .guild-actions {{ display: flex; gap: 8px; }}
+            .modal-backdrop {{
+              position: fixed; inset: 0; background: rgba(0,0,0,0.65); display: none;
+              place-items: center; padding: 16px; z-index: 50;
+            }}
+            .modal-backdrop.open {{ display: grid; }}
+            .modal {{
+              width: 100%; max-width: 460px; background: var(--panel); border: 1px solid var(--border);
+              border-radius: 18px; padding: 22px;
+            }}
+            .field {{ margin-bottom: 12px; }}
+            .field label {{ display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }}
+            .field input[type="text"] {{
+              width: 100%; padding: 10px 12px; border-radius: 10px;
+              background: var(--panel-2); border: 1px solid var(--border); color: var(--text);
+            }}
+            .check {{ display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 14px; }}
+            .toast {{
+              position: fixed; bottom: 20px; left: 20px; background: #16a34a; color: #fff;
+              padding: 10px 16px; border-radius: 12px; font-size: 13px; display: none; z-index: 80;
+            }}
+          </style>
+        </head>
+        <body>
+          <header>
+            <div class="brand">
+              <span class="dot"></span>
+              <h1>ORINA BOT Dashboard</h1>
+            </div>
+            <div class="user-box">
+              <img src="{avatar_url}" alt="avatar" />
+              <div>
+                <div style="font-size:14px;font-weight:700;">{username}</div>
+                <div style="font-size:12px;color:var(--muted);">@{handle}</div>
+              </div>
+              <a class="btn btn-primary" href="{invite_base}" target="_blank">إضافة البوت</a>
+              <a class="btn btn-danger" href="/auth/discord/logout">خروج</a>
+            </div>
+          </header>
+
+          <main>
+            <div class="stats">
+              <div class="stat">
+                <div class="label">إجمالي السيرفرات</div>
+                <div class="val">{len(guilds)}</div>
+              </div>
+              <div class="stat">
+                <div class="label">سيرفرات بصلاحية إدارة</div>
+                <div class="val">{len(manageable)}</div>
+              </div>
+              <div class="stat">
+                <div class="label">حالة الباك-إند</div>
+                <div class="val" style="color:var(--ok);">متصل</div>
+              </div>
+            </div>
+
+            <div class="toolbar">
+              <input id="searchInput" class="search" type="text" placeholder="ابحث باسم السيرفر أو ID..." />
+            </div>
+
+            <div id="guildsGrid" class="grid"></div>
+          </main>
+
+          <div id="modalBackdrop" class="modal-backdrop">
+            <div class="modal">
+              <h3 id="modalTitle" style="margin:0 0 14px;">إعدادات السيرفر</h3>
+              <div class="field">
+                <label>بادئة الأوامر (Prefix)</label>
+                <input id="prefixInput" type="text" value="!" />
+              </div>
+              <div class="field">
+                <label>روم الترحيب (Channel ID)</label>
+                <input id="welcomeChannelInput" type="text" placeholder="مثال: 123456789012345678" />
+              </div>
+              <div class="field">
+                <label>رتبة تلقائية (Role ID)</label>
+                <input id="autoRoleInput" type="text" placeholder="مثال: 123456789012345678" />
+              </div>
+              <label class="check"><input id="welcomeEnabled" type="checkbox" checked /> تفعيل الترحيب</label>
+              <label class="check"><input id="verifyPanelEnabled" type="checkbox" checked /> تفعيل لوحة التحقق (verify_panel)</label>
+              <label class="check"><input id="broadcastEnabled" type="checkbox" /> تفعيل الإرسال الجماعي</label>
+              <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px;">
+                <button class="btn" onclick="closeModal()">إلغاء</button>
+                <button class="btn btn-primary" onclick="saveSettings()">حفظ الإعدادات</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="toast" class="toast">تم حفظ الإعدادات</div>
+
+          <script>
+            let manageableGuilds = [];
+            let activeGuildId = null;
+
+            function showToast(msg) {{
+              const t = document.getElementById("toast");
+              t.textContent = msg;
+              t.style.display = "block";
+              setTimeout(() => t.style.display = "none", 2400);
+            }}
+
+            function renderGuilds(filter = "") {{
+              const q = filter.trim().toLowerCase();
+              const grid = document.getElementById("guildsGrid");
+              const list = manageableGuilds.filter(g =>
+                g.name.toLowerCase().includes(q) || String(g.id).includes(q)
+              );
+
+              if (!list.length) {{
+                grid.innerHTML = '<div style="color:var(--muted);">لا توجد سيرفرات مطابقة.</div>';
+                return;
+              }}
+
+              grid.innerHTML = list.map(g => {{
+                const icon = g.icon
+                  ? `<img src="https://cdn.discordapp.com/icons/${{g.id}}/${{g.icon}}.png?size=128" alt="" />`
+                  : g.name.slice(0, 2);
+                const inviteUrl = `{invite_base}&guild_id=${{g.id}}&disable_guild_select=true`;
+                return `
+                  <div class="guild">
+                    <div class="guild-top">
+                      <div class="guild-icon">${{icon}}</div>
+                      <div>
+                        <div class="guild-name">${{g.name}}</div>
+                        <div class="guild-id">${{g.id}}</div>
+                      </div>
+                    </div>
+                    <div class="guild-actions">
+                      <button class="btn btn-primary" style="flex:1" onclick="openModal('${{g.id}}', '${{g.name.replace(/'/g, "\\\\'")}}')">إدارة</button>
+                      <a class="btn" href="${{inviteUrl}}" target="_blank">دعوة</a>
+                    </div>
+                  </div>
+                `;
+              }}).join("");
+            }}
+
+            async function openModal(guildId, name) {{
+              activeGuildId = guildId;
+              document.getElementById("modalTitle").textContent = "إعدادات: " + name;
+              const res = await fetch(`/api/guilds/${{guildId}}/settings`);
+              const data = await res.json();
+              document.getElementById("prefixInput").value = data.prefix || "!";
+              document.getElementById("welcomeChannelInput").value = data.welcome_channel || "";
+              document.getElementById("autoRoleInput").value = data.auto_role || "";
+              document.getElementById("welcomeEnabled").checked = !!data.welcome_enabled;
+              document.getElementById("verifyPanelEnabled").checked = !!data.verify_panel_enabled;
+              document.getElementById("broadcastEnabled").checked = !!data.broadcast_enabled;
+              document.getElementById("modalBackdrop").classList.add("open");
+            }}
+
+            function closeModal() {{
+              document.getElementById("modalBackdrop").classList.remove("open");
+            }}
+
+            async function saveSettings() {{
+              if (!activeGuildId) return;
+              const payload = {{
+                prefix: document.getElementById("prefixInput").value || "!",
+                welcome_channel: document.getElementById("welcomeChannelInput").value.trim(),
+                auto_role: document.getElementById("autoRoleInput").value.trim(),
+                welcome_enabled: document.getElementById("welcomeEnabled").checked,
+                verify_panel_enabled: document.getElementById("verifyPanelEnabled").checked,
+                broadcast_enabled: document.getElementById("broadcastEnabled").checked
+              }};
+              const res = await fetch(`/api/guilds/${{activeGuildId}}/settings`, {{
+                method: "POST",
+                headers: {{ "Content-Type": "application/json" }},
+                body: JSON.stringify(payload)
+              }});
+              if (res.ok) {{
+                closeModal();
+                showToast("تم حفظ إعدادات السيرفر");
+              }}
+            }}
+
+            document.getElementById("searchInput").addEventListener("input", e => renderGuilds(e.target.value));
+
+            (async () => {{
+              const res = await fetch("/api/me");
+              if (!res.ok) return;
+              const data = await res.json();
+              manageableGuilds = data.manageable_guilds || [];
+              renderGuilds();
+            }})();
+          </script>
+        </body>
         </html>
         """
     )
