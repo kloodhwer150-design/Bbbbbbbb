@@ -1,1192 +1,505 @@
-import asyncio
-import base64
-import json
-import os
-import re
-import secrets
-import threading
-import time
-from datetime import datetime, timezone
-from pathlib import Path
-from typing import Any
-from urllib.parse import urlencode
-
-import httpx
-from fastapi import FastAPI, Header, HTTPException, Request
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
-from pydantic import BaseModel, Field
-
-try:
-    from dotenv import load_dotenv
-    load_dotenv()
-except ImportError:
-    pass
-
-# ==============================================================================
-# الثوابت والإعدادات العامة لـ ORINA BOT
-# ==============================================================================
-
-APP_TITLE = "ORINA BOT Dashboard Backend"
-DISCORD_API_BASE = "https://discord.com/api/v10"
-DEFAULT_REDIRECT_URI = "https://aurina-dashboardd.onrender.com/auth/discord/callback"
-BOT_CLIENT_ID = "1583202191920074794"
-OWNER_ID = "1306531127242129462"
-OWNER_HANDLE = "xn_9o"
-DATA_FILE = Path(os.getenv("ORINA_DATA_FILE", "orina_data.json"))
-SESSION_COOKIE_NAME = "orina_session"
-SESSION_MAX_AGE = 86400 * 7
-RATE_LIMIT_WINDOW = 60
-RATE_LIMIT_MAX_REQUESTS = 180
-
-SUPPORTED_COMMANDS = {
-    "identity",
-    "welcome",
-    "ticket_panel",
-    "autoreply",
-    "bank_panel",
-    "bank_admin_panel",
-    "interior_panel",
-    "phone_panel",
-    "announce_panel",
-}
-
-STATE_LOCK = threading.Lock()
-OAUTH_STATES: dict[str, dict[str, Any]] = {}
-RATE_LIMIT_BUCKETS: dict[str, list[float]] = {}
-
-DEFAULT_GUILD_CONFIG: dict[str, Any] = {
-    "identity": {
-        "channel": "",
-        "startValue": "",
-        "roles": [{"roleId": "", "required": True}],
-        "updated_at": None,
-        "updated_by": None,
-    },
-    "welcome": {
-        "channel": "",
-        "message": "",
-        "roles": [],
-        "updated_at": None,
-        "updated_by": None,
-    },
-    "ticket": {
-        "category": "",
-        "adminRole": "",
-        "logChannel": "",
-        "welcomeMsg": "",
-        "departments": [""],
-        "extraFields": [""] * 11,
-        "updated_at": None,
-        "updated_by": None,
-    },
-    "autoReplies": [],
-    "bank": {
-        "citizenChannel": "",
-        "adminChannel": "",
-        "adminRoles": [{"roleId": "", "required": True}],
-        "updated_at": None,
-        "updated_by": None,
-    },
-    "interior": {
-        "channel": "",
-        "officerRoles": [{"roleId": "", "required": True}],
-        "updated_at": None,
-        "updated_by": None,
-    },
-    "phone": {
-        "channel": "",
-        "updated_at": None,
-        "updated_by": None,
-    },
-    "announce": {
-        "panelChannel": "",
-        "postChannel": "",
-        "updated_at": None,
-        "updated_by": None,
-    },
-}
-
-DEFAULT_STORE: dict[str, Any] = {
-    "sessions": {},
-    "guild_configs": {},
-    "subscriptions": {
-        OWNER_ID: {"subType": "permanent", "expiresAt": None, "updatedBy": "system"},
-    },
-    "owner_inbox": [],
-    "bot_commands_queue": [],
-    "command_history": [],
-    "bot_profile": {
-        "name": "ORINA BOT",
-        "avatar_data_url": "",
-        "updated_at": None,
-        "updated_by": None,
-    },
-}
-
-
-# ==============================================================================
-# نماذج البيانات (Pydantic Models)
-# ==============================================================================
-
-class RoleEntry(BaseModel):
-    roleId: str = ""
-    required: bool = False
-
-
-class IdentityConfigModel(BaseModel):
-    channel: str = ""
-    startValue: str = ""
-    roles: list[RoleEntry] = Field(default_factory=lambda: [RoleEntry(roleId="", required=True)])
-
-
-class WelcomeConfigModel(BaseModel):
-    channel: str = ""
-    message: str = ""
-    roles: list[str] = Field(default_factory=list)
-
-
-class TicketConfigModel(BaseModel):
-    category: str = ""
-    adminRole: str = ""
-    logChannel: str = ""
-    welcomeMsg: str = ""
-    departments: list[str] = Field(default_factory=lambda: [""])
-    extraFields: list[str] = Field(default_factory=lambda: [""] * 11)
-
-
-class AutoReplyItem(BaseModel):
-    trigger: str
-    response: str
-
-
-class BankConfigModel(BaseModel):
-    citizenChannel: str = ""
-    adminChannel: str = ""
-    adminRoles: list[RoleEntry] = Field(default_factory=lambda: [RoleEntry(roleId="", required=True)])
-
-
-class InteriorConfigModel(BaseModel):
-    channel: str = ""
-    officerRoles: list[RoleEntry] = Field(default_factory=lambda: [RoleEntry(roleId="", required=True)])
-
-
-class PhoneConfigModel(BaseModel):
-    channel: str = ""
-
-
-class AnnounceConfigModel(BaseModel):
-    panelChannel: str = ""
-    postChannel: str = ""
-
-
-class GuildConfigBundleModel(BaseModel):
-    identity: IdentityConfigModel = Field(default_factory=IdentityConfigModel)
-    welcome: WelcomeConfigModel = Field(default_factory=WelcomeConfigModel)
-    ticket: TicketConfigModel = Field(default_factory=TicketConfigModel)
-    autoReplies: list[AutoReplyItem] = Field(default_factory=list)
-    bank: BankConfigModel = Field(default_factory=BankConfigModel)
-    interior: InteriorConfigModel = Field(default_factory=InteriorConfigModel)
-    phone: PhoneConfigModel = Field(default_factory=PhoneConfigModel)
-    announce: AnnounceConfigModel = Field(default_factory=AnnounceConfigModel)
-
-
-class BotCommandRequest(BaseModel):
-    guild_id: str = "default"
-    command: str
-    channel_id: str | None = None
-    config: dict[str, Any] = Field(default_factory=dict)
-    actor_id: str | None = None
-
-
-class BotProfileRequest(BaseModel):
-    name: str = "ORINA BOT"
-    avatar_data_url: str = ""
-    actor_id: str | None = None
-
-
-class OwnerInboxRequest(BaseModel):
-    id: int | None = None
-    type: str = "suggestions"
-    sender: str = ""
-    guild: str = "default"
-    content: str = ""
-
-
-class SubscriptionUpdateRequest(BaseModel):
-    user_id: str
-    subType: str = "permanent"
-    days: int = 30
-
-
-class CommandAckRequest(BaseModel):
-    command_id: str
-    status: str = "executed"
-    detail: str = ""
-
-
-# ==============================================================================
-# أدوات البيئة والتخزين والصلاحيات
-# ==============================================================================
-
-def _clean_env(*names: str) -> str:
-    for name in names:
-        val = os.getenv(name)
-        if val and val.strip():
-            return val.strip()
-    return ""
-
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
-def _deep_copy_default_guild() -> dict[str, Any]:
-    return json.loads(json.dumps(DEFAULT_GUILD_CONFIG))
-
-
-def _load_store() -> dict[str, Any]:
-    with STATE_LOCK:
-        if not DATA_FILE.exists():
-            store = json.loads(json.dumps(DEFAULT_STORE))
-            _save_store_unlocked(store)
-            return store
-        try:
-            raw = json.loads(DATA_FILE.read_text(encoding="utf-8"))
-            merged = json.loads(json.dumps(DEFAULT_STORE))
-            for k, v in raw.items():
-                merged[k] = v
-            merged.setdefault("subscriptions", {})
-            merged["subscriptions"][OWNER_ID] = {
-                "subType": "permanent",
-                "expiresAt": None,
-                "updatedBy": "system",
-            }
-            return merged
-        except Exception:
-            return json.loads(json.dumps(DEFAULT_STORE))
-
-
-def _save_store_unlocked(store: dict[str, Any]) -> None:
-    tmp_path = DATA_FILE.with_suffix(".tmp")
-    tmp_path.write_text(json.dumps(store, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp_path.replace(DATA_FILE)
-
-
-def _save_store(store: dict[str, Any]) -> None:
-    with STATE_LOCK:
-        _save_store_unlocked(store)
-
-
-def _normalize_guild_config(raw: dict[str, Any] | None) -> dict[str, Any]:
-    cfg = _deep_copy_default_guild()
-    if not isinstance(raw, dict):
-        return cfg
-
-    for section in ("identity", "welcome", "ticket", "bank", "interior", "phone", "announce"):
-        if isinstance(raw.get(section), dict):
-            cfg[section].update(raw[section])
-
-    if isinstance(raw.get("autoReplies"), list):
-        cfg["autoReplies"] = [
-            {
-                "trigger": str(item.get("trigger", "")).strip(),
-                "response": str(item.get("response", "")).strip(),
-            }
-            for item in raw["autoReplies"]
-            if isinstance(item, dict) and str(item.get("trigger", "")).strip()
-        ]
-
-    # ضبط الحدود القصوى للرتب والأقسام والفراغات
-    id_roles = cfg["identity"].get("roles") or [{"roleId": "", "required": True}]
-    id_roles = id_roles[:6]
-    id_roles[0] = {"roleId": str(id_roles[0].get("roleId", "")).strip(), "required": True}
-    cfg["identity"]["roles"] = id_roles
-
-    cfg["welcome"]["roles"] = [str(r).strip() for r in (cfg["welcome"].get("roles") or [])[:10]]
-
-    depts = [str(d).strip() for d in (cfg["ticket"].get("departments") or [""])[:7]]
-    cfg["ticket"]["departments"] = depts or [""]
-
-    extras = [str(x) for x in (cfg["ticket"].get("extraFields") or [])]
-    while len(extras) < 11:
-        extras.append("")
-    cfg["ticket"]["extraFields"] = extras[:11]
-
-    bank_roles = (cfg["bank"].get("adminRoles") or [{"roleId": "", "required": True}])[:5]
-    bank_roles[0] = {"roleId": str(bank_roles[0].get("roleId", "")).strip(), "required": True}
-    cfg["bank"]["adminRoles"] = bank_roles
-
-    off_roles = (cfg["interior"].get("officerRoles") or [{"roleId": "", "required": True}])[:5]
-    off_roles[0] = {"roleId": str(off_roles[0].get("roleId", "")).strip(), "required": True}
-    cfg["interior"]["officerRoles"] = off_roles
-
-    return cfg
-
-
-def get_oauth_config() -> dict[str, str]:
-    client_id = _clean_env("DISCORD_CLIENT_ID", "CLIENT_ID", "APPLICATION_ID") or BOT_CLIENT_ID
-    client_secret = _clean_env("DISCORD_CLIENT_SECRET", "CLIENT_SECRET")
-    redirect_uri = _clean_env("DISCORD_REDIRECT_URI", "REDIRECT_URI") or DEFAULT_REDIRECT_URI
-
-    missing = []
-    if not client_id:
-        missing.append("DISCORD_CLIENT_ID")
-    if not client_secret:
-        missing.append("DISCORD_CLIENT_SECRET")
-    if not redirect_uri:
-        missing.append("DISCORD_REDIRECT_URI")
-
-    if missing:
-        raise HTTPException(
-            status_code=500,
-            detail={"error": "إعدادات Discord OAuth2 غير مكتملة", "missing": missing},
-        )
-
-    return {
-        "client_id": client_id,
-        "client_secret": client_secret,
-        "redirect_uri": redirect_uri,
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ORINA BOT — لوحة التحكم</title>
+  <style>
+    :root {
+      --bg-top: #071633;
+      --bg-bot: #030917;
+      --card: rgba(10, 28, 66, 0.92);
+      --card-2: rgba(5, 16, 40, 0.92);
+      --line: rgba(96, 165, 250, 0.25);
+      --gold: #f5c451;
+      --blue: #2563eb;
+      --blue-2: #3b82f6;
+      --text: #eff6ff;
+      --muted: #93c5fd;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      background:
+        radial-gradient(circle at 20% 10%, rgba(59,130,246,0.22), transparent 45%),
+        linear-gradient(180deg, var(--bg-top), var(--bg-bot));
+    }
+    .hidden { display: none !important; }
+
+    /* شريط علوي */
+    header.topbar {
+      position: sticky; top: 0; z-index: 40;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 12px 16px;
+      background: rgba(4, 12, 30, 0.94);
+      border-bottom: 1px solid var(--line);
+      backdrop-filter: blur(10px);
+    }
+    .brand-row { display: flex; align-items: center; gap: 10px; }
+    .icon-btn {
+      width: 40px; height: 40px; border-radius: 11px;
+      border: 1px solid var(--line); background: var(--card);
+      color: var(--text); font-size: 18px; cursor: pointer;
+    }
+    .brand-title { font-weight: 800; font-size: 16px; }
+    .brand-sub { font-size: 11px; color: var(--muted); }
+
+    /* القائمة الجانبية */
+    .drawer-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.65);
+      z-index: 60; display: none;
+    }
+    .drawer-backdrop.open { display: block; }
+    aside.drawer {
+      position: fixed; top: 0; right: -320px; width: 300px; height: 100vh;
+      background: #06122b; border-left: 1px solid var(--line);
+      z-index: 70; padding: 14px; overflow-y: auto;
+      transition: right 0.2s ease;
+    }
+    aside.drawer.open { right: 0; }
+    .drawer-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding-bottom: 10px; border-bottom: 1px solid var(--line); margin-bottom: 10px;
+    }
+    .drawer-search {
+      width: 100%; padding: 9px 12px; border-radius: 10px;
+      border: 1px solid var(--line); background: var(--card-2); color: var(--text);
+      margin-bottom: 10px;
+    }
+    .drawer-group { font-size: 11px; color: var(--gold); margin: 12px 4px 6px; font-weight: 700; }
+    .nav-item {
+      width: 100%; text-align: right; padding: 10px 12px; border-radius: 10px;
+      border: 1px solid transparent; background: transparent; color: var(--text);
+      font-size: 13px; cursor: pointer; display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 3px;
+    }
+    .nav-item:hover { background: rgba(59,130,246,0.14); }
+    .nav-item.active {
+      background: rgba(59,130,246,0.24); border-color: var(--blue-2); color: var(--gold); font-weight: 700;
     }
 
+    /* الحاوية الرئيسية */
+    main { max-width: 780px; margin: 0 auto; padding: 16px 14px 60px; display: grid; gap: 14px; }
+    .card {
+      background: var(--card); border: 1px solid var(--line);
+      border-radius: 18px; padding: 18px;
+      box-shadow: 0 14px 36px rgba(0,0,0,0.35);
+    }
+    .hero-card { text-align: center; padding: 26px 18px; }
+    .pill {
+      display: inline-block; padding: 4px 12px; border-radius: 999px;
+      background: rgba(245,196,81,0.15); border: 1px solid rgba(245,196,81,0.4);
+      color: var(--gold); font-size: 12px; font-weight: 700; margin-bottom: 10px;
+    }
+    h1, h2, h3 { margin: 0 0 8px; }
+    p { margin: 0 0 12px; color: var(--muted); font-size: 14px; line-height: 1.6; }
 
-def _is_owner_user(user: dict[str, Any] | None) -> bool:
-    if not isinstance(user, dict):
-        return False
-    uid = str(user.get("id") or "")
-    handle = str(user.get("username") or "").lstrip("@").lower()
-    return uid == OWNER_ID or handle == OWNER_HANDLE
+    label { display: block; font-size: 13px; color: var(--muted); margin-top: 12px; margin-bottom: 4px; }
+    input, select, textarea {
+      width: 100%; padding: 11px 12px; border-radius: 12px;
+      border: 1px solid var(--line); background: var(--card-2); color: var(--text); font-size: 14px;
+    }
+    .btn {
+      width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(147,197,253,0.4);
+      background: linear-gradient(135deg, var(--blue-2), var(--blue));
+      color: #fff; font-weight: 700; font-size: 14px; cursor: pointer; margin-top: 10px;
+      text-decoration: none; display: inline-block; text-align: center;
+    }
+    .btn.gold { background: linear-gradient(135deg, #f5c451, #d97706); color: #081124; border-color: transparent; }
+    .btn.ghost { background: rgba(30,58,138,0.45); }
+    .btn.danger { background: rgba(153,27,27,0.75); border-color: rgba(248,113,113,0.5); }
 
+    .seg-tabs { display: flex; gap: 8px; margin: 10px 0 14px; }
+    .seg-btn {
+      flex: 1; padding: 10px; border-radius: 11px; border: 1px solid var(--line);
+      background: var(--card-2); color: var(--muted); font-weight: 700; cursor: pointer;
+    }
+    .seg-btn.active { background: var(--blue-2); color: #fff; border-color: transparent; }
 
-def _has_admin_or_owner_guild(guild: dict[str, Any]) -> bool:
-    if guild.get("owner"):
-        return True
-    try:
-        perms = int(guild.get("permissions", "0"))
-    except (ValueError, TypeError):
-        return False
-    return bool(perms & 0x8 or perms & 0x20)
+    /* محرر صورة الترحيب بالسحب */
+    .canvas-stage {
+      position: relative; width: 100%; aspect-ratio: 16 / 9;
+      border-radius: 14px; overflow: hidden; border: 1px solid var(--line);
+      background: #040d21; margin-top: 10px; user-select: none; touch-action: none;
+    }
+    .canvas-stage img.bg { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .draggable-user {
+      position: absolute; left: 22%; top: 55%; transform: translate(-50%, -50%);
+      display: flex; align-items: center; gap: 10px; cursor: grab;
+      background: rgba(3, 9, 23, 0.55); padding: 6px 12px; border-radius: 999px;
+      border: 1px solid rgba(245,196,81,0.6);
+    }
+    .draggable-user img { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; }
 
+    .grid-2 { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+    .stats-grid { display: grid; gap: 10px; grid-template-columns: repeat(2, 1fr); }
+    .stat-box { background: var(--card-2); border: 1px solid var(--line); border-radius: 14px; padding: 14px; text-align: center; }
+    .stat-num { font-size: 22px; font-weight: 800; color: var(--gold); }
+    .toast {
+      position: fixed; bottom: 18px; left: 18px; right: 18px; max-width: 420px; margin: 0 auto;
+      background: #0f172a; border: 1px solid var(--gold); color: var(--text);
+      padding: 12px 14px; border-radius: 12px; text-align: center; z-index: 90;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-row">
+      <button class="icon-btn" onclick="toggleDrawer(true)">☰</button>
+      <div>
+        <div class="brand-title">ORINA BOT</div>
+        <div class="brand-sub" id="activeServerLabel">اختر سيرفرًا من القائمة</div>
+      </div>
+    </div>
+    <button class="icon-btn" style="width:auto;padding:0 12px;font-size:13px;" onclick="syncFromBackend()">تحديث</button>
+  </header>
 
-def _get_subscription_status(store: dict[str, Any], user_id: str) -> dict[str, Any]:
-    uid = str(user_id)
-    if uid == OWNER_ID:
-        return {"active": True, "subType": "permanent", "expiresAt": None, "label": "دائم (مالك)"}
-    sub = store.get("subscriptions", {}).get(uid)
-    if not sub or sub.get("subType") in (None, "none"):
-        return {"active": False, "subType": "none", "expiresAt": None, "label": "غير مشترك"}
-    if sub.get("subType") == "permanent":
-        return {"active": True, "subType": "permanent", "expiresAt": None, "label": "دائم"}
-    expires_at = sub.get("expiresAt")
-    if isinstance(expires_at, (int, float)) and time.time() * 1000 < expires_at:
-        days_left = max(1, int((expires_at - time.time() * 1000) / 86400000) + 1)
-        return {"active": True, "subType": "timed", "expiresAt": expires_at, "label": f"مدة ({days_left} يوم متبقي)"}
-    return {"active": False, "subType": "expired", "expiresAt": expires_at, "label": "منتهي"}
+  <div id="drawerBackdrop" class="drawer-backdrop" onclick="toggleDrawer(false)"></div>
+  <aside id="drawer" class="drawer">
+    <div class="drawer-head">
+      <strong>أقسام لوحة التحكم</strong>
+      <button class="icon-btn" style="width:32px;height:32px;font-size:14px;" onclick="toggleDrawer(false)">✕</button>
+    </div>
+    <input id="navSearch" class="drawer-search" placeholder="ابحث في الأقسام..." oninput="filterNav()" />
+    <div id="navList"></div>
+    <button class="btn danger" onclick="logout()">تسجيل الخروج</button>
+  </aside>
 
+  <main>
+    <!-- بوابة الدخول -->
+    <section id="loginCard" class="card hero-card">
+      <div class="pill">CONSOLE &amp; MANAGEMENT</div>
+      <h1>لوحة تحكم أورينا</h1>
+      <p>إدارة كاملة لسيرفرك عبر ديسكورد: الترحيب والمغادرة، التفعيل، التذاكر، الهوية، البنك، الحماية، والآراء.</p>
+      <a class="btn gold" href="/auth/discord/login">تسجيل الدخول عبر Discord</a>
+      <a class="btn ghost" target="_blank" rel="noopener"
+         href="https://discord.com/oauth2/authorize?client_id=1583202191920074794&permissions=8&scope=bot%20applications.commands">
+        إضافة البوت إلى السيرفر
+      </a>
+    </section>
 
-def _get_session(request: Request, store: dict[str, Any]) -> tuple[str | None, dict[str, Any] | None]:
-    sid = request.cookies.get(SESSION_COOKIE_NAME)
-    if not sid:
-        return None, None
-    sessions = store.get("sessions", {})
-    session = sessions.get(sid)
-    if not session:
-        return None, None
-    created_at = session.get("created_at", time.time())
-    if time.time() - created_at > SESSION_MAX_AGE:
-        sessions.pop(sid, None)
-        _save_store(store)
-        return None, None
-    return sid, session
+    <!-- اختيار السيرفر -->
+    <section id="serverCard" class="card hidden">
+      <label>السيرفر النشط</label>
+      <select id="guildSelect" onchange="onGuildChange()"></select>
+      <div class="stats-grid" style="margin-top:12px;">
+        <div class="stat-box"><div class="stat-num" id="stGuilds">-</div><div class="brand-sub">السيرفرات</div></div>
+        <div class="stat-box"><div class="stat-num" id="stPing">-</div><div class="brand-sub">الاستجابة</div></div>
+      </div>
+    </section>
 
+    <!-- الأقسام الديناميكية -->
+    <section id="sectionHost" class="hidden"></section>
+  </main>
 
-def _require_session(request: Request, store: dict[str, Any]) -> tuple[str, dict[str, Any]]:
-    sid, session = _get_session(request, store)
-    if not sid or not session:
-        raise HTTPException(status_code=401, detail="غير مسجل دخول عبر Discord")
-    return sid, session
+  <div id="toast" class="toast hidden"></div>
 
+  <script>
+    const SECTIONS = [
+      { id: "welcome", group: "الترحيب والتلقائي", label: "الترحيب والمغادرة 👋" },
+      { id: "autorole", group: "الترحيب والتلقائي", label: "الرتبة التلقائية 🏷️" },
+      { id: "autoreply", group: "الترحيب والتلقائي", label: "الردود التلقائية AR 🤖" },
+      { id: "shortcuts", group: "الترحيب والتلقائي", label: "الاختصارات SC ⚡" },
+      { id: "embed", group: "الترحيب والتلقائي", label: "إرسال إيمبد نصي 📝" },
+      { id: "logs", group: "الترحيب والتلقائي", label: "اللوقات 📜" },
+      { id: "azkar", group: "الترحيب والتلقائي", label: "الأذكار 📿" },
+      { id: "levels", group: "الترحيب والتلقائي", label: "المستويات 📊" },
 
-def _sanitize_snowflake(val: str | None) -> str:
-    s = re.sub(r"\D", "", str(val or ""))
-    return s if len(s) >= 15 else ""
+      { id: "security", group: "أدوات الحماية", label: "أنظمة الحماية SEC 🛡️" },
+      { id: "badwords", group: "أدوات الحماية", label: "الكلمات المحظورة BW 🚫" },
 
+      { id: "activation", group: "الأنظمة الإدارية", label: "التفعيل ✅" },
+      { id: "tickets", group: "الأنظمة الإدارية", label: "التذاكر 🎫" },
+      { id: "applications", group: "الأنظمة الإدارية", label: "التقديمات 📋" },
+      { id: "warnings", group: "الأنظمة الإدارية", label: "التحذيرات ⚠️" },
+      { id: "admin_status", group: "الأنظمة الإدارية", label: "حالة الإدارة 👑" },
+      { id: "admin_points", group: "الأنظمة الإدارية", label: "نقاط الإدارة ⭐" },
 
-# ==============================================================================
-# طبقة Discord REST API للتنفيذ المباشر مع البوت
-# ==============================================================================
+      { id: "identity", group: "أنظمة الرول بلاي", label: "الهوية 🪪" },
+      { id: "bank", group: "أنظمة الرول بلاي", label: "البنك 🏦" },
+      { id: "traffic", group: "أنظمة الرول بلاي", label: "المرور والمخالفات 🚓" },
+      { id: "properties", group: "أنظمة الرول بلاي", label: "العقارات 🏠" },
+      { id: "weapons", group: "أنظمة الرول بلاي", label: "الأسلحة 🔫" },
+      { id: "crafting", group: "أنظمة الرول بلاي", label: "تصنيع الأسلحة 🛠️" },
+      { id: "inventory", group: "أنظمة الرول بلاي", label: "الحقيبة 🎒" },
+      { id: "military", group: "أنظمة الرول بلاي", label: "الشؤون العسكرية 🎖️" },
+      { id: "justice", group: "أنظمة الرول بلاي", label: "وزارة العدل ⚖️" },
+      { id: "reports", group: "أنظمة الرول بلاي", label: "المحاضر 📄" },
 
-def _bot_headers() -> dict[str, str] | None:
-    token = _clean_env("DISCORD_BOT_TOKEN", "BOT_TOKEN")
-    if not token:
-        return None
-    return {"Authorization": f"Bot {token}"}
+      { id: "premium", group: "الحساب والاشتراك", label: "اشتراك Premium ✨" },
+      { id: "access_code", group: "الحساب والاشتراك", label: "رمز الوصول 🔑" },
+      { id: "rate_site", group: "آراء المستخدمين", label: "تقييم الموقع ★" },
+      { id: "reviews", group: "آراء المستخدمين", label: "التقييمات 💬" }
+    ];
 
+    let state = {
+      user: null,
+      guilds: [],
+      selectedGuildId: "",
+      activeSection: "welcome",
+      welcomeMode: "welcome",
+      configs: {}
+    };
 
-async def _discord_post_message(channel_id: str, payload: dict[str, Any]) -> dict[str, Any]:
-    headers = _bot_headers()
-    cid = _sanitize_snowflake(channel_id)
-    if not headers or not cid:
-        return {"ok": False, "reason": "missing_bot_token_or_channel"}
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        res = await client.post(
-            f"{DISCORD_API_BASE}/channels/{cid}/messages",
-            headers={**headers, "Content-Type": "application/json"},
-            json=payload,
-        )
-        return {
-            "ok": res.status_code in (200, 201),
-            "status_code": res.status_code,
-            "response": res.text[:500],
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.remove("hidden");
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => el.classList.add("hidden"), 2500);
+    }
+
+    function toggleDrawer(open) {
+      document.getElementById("drawer").classList.toggle("open", open);
+      document.getElementById("drawerBackdrop").classList.toggle("open", open);
+    }
+
+    function buildNav() {
+      const host = document.getElementById("navList");
+      let currentGroup = "";
+      host.innerHTML = SECTIONS.map(s => {
+        const grp = s.group !== currentGroup ? `<div class="drawer-group">${(currentGroup = s.group)}</div>` : "";
+        return `${grp}<button class="nav-item ${s.id === state.activeSection ? "active" : ""}" data-label="${s.label}" onclick="selectSection('${s.id}')"><span>${s.label}</span></button>`;
+      }).join("");
+    }
+
+    function filterNav() {
+      const q = document.getElementById("navSearch").value.trim().toLowerCase();
+      document.querySelectorAll("#navList .nav-item").forEach(btn => {
+        btn.classList.toggle("hidden", q && !btn.dataset.label.toLowerCase().includes(q));
+      });
+    }
+
+    function selectSection(id) {
+      state.activeSection = id;
+      toggleDrawer(false);
+      buildNav();
+      renderSection();
+    }
+
+    function channelOptions(selected = "") {
+      const g = state.guilds.find(x => String(x.id) === String(state.selectedGuildId));
+      const chans = g?.channels || [];
+      let html = `<option value="">— بدون —</option>`;
+      for (const c of chans) {
+        const sel = String(c.id) === String(selected) ? "selected" : "";
+        html += `<option value="${c.id}" ${sel}># ${c.name}</option>`;
+      }
+      return html;
+    }
+
+    function currentCfg() {
+      const gid = state.selectedGuildId || "default";
+      if (!state.configs[gid]) state.configs[gid] = {};
+      if (!state.configs[gid][state.activeSection]) state.configs[gid][state.activeSection] = {};
+      return state.configs[gid][state.activeSection];
+    }
+
+    function renderSection() {
+      const host = document.getElementById("sectionHost");
+      const sec = SECTIONS.find(s => s.id === state.activeSection) || SECTIONS[0];
+      const cfg = currentCfg();
+
+      if (state.activeSection === "welcome") {
+        const mode = state.welcomeMode;
+        const sub = cfg[mode] || {};
+        host.innerHTML = `
+          <div class="card">
+            <h3>${sec.label}</h3>
+            <div class="seg-tabs">
+              <button class="seg-btn ${mode === "welcome" ? "active" : ""}" onclick="state.welcomeMode='welcome';renderSection();">الترحيب</button>
+              <button class="seg-btn ${mode === "leave" ? "active" : ""}" onclick="state.welcomeMode='leave';renderSection();">المغادرة</button>
+            </div>
+            <label>روم الرسالة</label>
+            <select id="f_channel">${channelOptions(sub.channel)}</select>
+            <div class="grid-2">
+              <div>
+                <label>اللون</label>
+                <select id="f_color">
+                  <option value="blue" ${sub.color === "blue" ? "selected" : ""}>أزرق</option>
+                  <option value="gold" ${sub.color === "gold" ? "selected" : ""}>ذهبي</option>
+                  <option value="dark" ${sub.color === "dark" ? "selected" : ""}>داكن</option>
+                </select>
+              </div>
+              <div>
+                <label>طريقة إرسال الرسالة</label>
+                <select id="f_style">
+                  <option value="container" ${sub.style === "container" ? "selected" : ""}>Container — رسالة داخل حاوية ديسكورد</option>
+                  <option value="embed" ${sub.style === "embed" ? "selected" : ""}>Embed — بطاقة</option>
+                </select>
+              </div>
+            </div>
+            <label>صورة خلفية الترحيب من الألبوم</label>
+            <input type="file" accept="image/*" onchange="onWelcomeBgUpload(this)" />
+            <div class="canvas-stage" id="welcomeStage">
+              ${sub.bg ? `<img class="bg" src="${sub.bg}" alt="bg" />` : ""}
+              <div class="draggable-user" id="dragUser" style="left:${sub.posX ?? 25}%;top:${sub.posY ?? 55}%;">
+                <img src="${state.user?.avatar_url || "https://cdn.discordapp.com/embed/avatars/0.png"}" alt="" />
+                <span>${state.user?.username || "xn_9o"}</span>
+              </div>
+            </div>
+            <label>نص الرسالة</label>
+            <textarea id="f_msg" rows="3" placeholder="أهلًا بك {user} في {server}">${sub.msg || ""}</textarea>
+            <label>النص الإضافي (اختياري)</label>
+            <input id="f_extra" value="${sub.extra || ""}" placeholder="مثال: رقم العضو #{count}" />
+            <button class="btn" onclick="saveWelcome()">حفظ الإعدادات</button>
+          </div>
+        `;
+        enableDrag();
+        return;
+      }
+
+      if (state.activeSection === "activation") {
+        host.innerHTML = `
+          <div class="card">
+            <h3>${sec.label}</h3>
+            <label>روم إرسال بانل التفعيل</label>
+            <select id="a_panel">${channelOptions(cfg.panelChannel)}</select>
+            <label>روم استقبال طلبات الإدارة</label>
+            <select id="a_inbox">${channelOptions(cfg.inboxChannel)}</select>
+            <label>رتبة الإدارة التي يتم منشنها</label>
+            <input id="a_staff" value="${cfg.staffRole || ""}" placeholder="Role ID" />
+            <div class="grid-2">
+              <div><label>رتبة تُعطى عند القبول</label><input id="a_add" value="${cfg.addRole || ""}" placeholder="Role ID" /></div>
+              <div><label>رتبة تُسحب عند القبول</label><input id="a_rem" value="${cfg.removeRole || ""}" placeholder="Role ID" /></div>
+            </div>
+            <label>عنوان بانل التفعيل</label>
+            <input id="a_title" value="${cfg.title || ""}" placeholder="تفعيل الحساب" />
+            <label>وصف بانل التفعيل</label>
+            <textarea id="a_desc" rows="3">${cfg.desc || ""}</textarea>
+            <button class="btn" onclick="saveGeneric({ panelChannel: v('a_panel'), inboxChannel: v('a_inbox'), staffRole: v('a_staff'), addRole: v('a_add'), removeRole: v('a_rem'), title: v('a_title'), desc: v('a_desc') })">حفظ الإعدادات</button>
+          </div>
+        `;
+        return;
+      }
+
+      host.innerHTML = `
+        <div class="card">
+          <h3>${sec.label}</h3>
+          <label>الروم المرتبط</label>
+          <select id="g_channel">${channelOptions(cfg.channel)}</select>
+          <label>الإعدادات / النص / القيم</label>
+          <textarea id="g_notes" rows="4" placeholder="أدخل إعدادات ${sec.label}...">${cfg.notes || ""}</textarea>
+          <button class="btn" onclick="saveGeneric({ channel: v('g_channel'), notes: v('g_notes') })">حفظ وإرسال إلى البوت</button>
+        </div>
+      `;
+    }
+
+    function v(id) { return document.getElementById(id)?.value?.trim() || ""; }
+
+    function onWelcomeBgUpload(input) {
+      const file = input.files?.[0];
+      if (!file) return;
+      const r = new FileReader();
+      r.onload = () => {
+        const cfg = currentCfg();
+        cfg[state.welcomeMode] = { ...(cfg[state.welcomeMode] || {}), bg: String(r.result) };
+        renderSection();
+      };
+      r.readAsDataURL(file);
+    }
+
+    function enableDrag() {
+      const el = document.getElementById("dragUser");
+      const stage = document.getElementById("welcomeStage");
+      if (!el || !stage) return;
+      let dragging = false;
+      el.onpointerdown = e => { dragging = true; el.setPointerCapture(e.pointerId); };
+      el.onpointermove = e => {
+        if (!dragging) return;
+        const rect = stage.getBoundingClientRect();
+        const x = Math.max(10, Math.min(90, ((e.clientX - rect.left) / rect.width) * 100));
+        const y = Math.max(12, Math.min(88, ((e.clientY - rect.top) / rect.height) * 100));
+        el.style.left = x + "%"; el.style.top = y + "%";
+        const cfg = currentCfg();
+        cfg[state.welcomeMode] = { ...(cfg[state.welcomeMode] || {}), posX: Math.round(x), posY: Math.round(y) };
+      };
+      el.onpointerup = () => { dragging = false; };
+    }
+
+    async function saveWelcome() {
+      const cfg = currentCfg();
+      const prev = cfg[state.welcomeMode] || {};
+      cfg[state.welcomeMode] = {
+        ...prev,
+        channel: v("f_channel"),
+        color: v("f_color"),
+        style: v("f_style"),
+        msg: v("f_msg"),
+        extra: v("f_extra")
+      };
+      await postCommand("welcome", cfg);
+    }
+
+    async function saveGeneric(payload) {
+      const cfg = Object.assign(currentCfg(), payload);
+      await postCommand(state.activeSection, cfg);
+    }
+
+    async function postCommand(command, config) {
+      try {
+        const res = await fetch("/api/bot/command", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ guild_id: state.selectedGuildId || "default", command, config })
+        });
+        toast(res.ok ? "تم حفظ وإرسال الإعدادات للبوت" : "تعذر الإرسال، تحقق من الجلسة");
+      } catch {
+        toast("تعذر الاتصال بالخادم");
+      }
+    }
+
+    function onGuildChange() {
+      state.selectedGuildId = document.getElementById("guildSelect").value;
+      const g = state.guilds.find(x => String(x.id) === String(state.selectedGuildId));
+      document.getElementById("activeServerLabel").textContent = g ? g.name : state.selectedGuildId;
+      renderSection();
+    }
+
+    async function syncFromBackend() {
+      try {
+        const meRes = await fetch("/api/auth/me", { credentials: "include" });
+        if (!meRes.ok) {
+          document.getElementById("loginCard").classList.remove("hidden");
+          document.getElementById("serverCard").classList.add("hidden");
+          document.getElementById("sectionHost").classList.add("hidden");
+          return;
         }
+        state.user = await meRes.json();
+        document.getElementById("loginCard").classList.add("hidden");
+        document.getElementById("serverCard").classList.remove("hidden");
+        document.getElementById("sectionHost").classList.remove("hidden");
 
-
-async def _discord_create_channel(guild_id: str, name: str, channel_type: int, parent_id: str = "") -> str:
-    headers = _bot_headers()
-    gid = _sanitize_snowflake(guild_id)
-    if not headers or not gid:
-        return ""
-    body: dict[str, Any] = {"name": name[:90], "type": channel_type}
-    pid = _sanitize_snowflake(parent_id)
-    if pid and channel_type != 4:
-        body["parent_id"] = pid
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        res = await client.post(
-            f"{DISCORD_API_BASE}/guilds/{gid}/channels",
-            headers={**headers, "Content-Type": "application/json"},
-            json=body,
-        )
-        if res.status_code in (200, 201):
-            return str(res.json().get("id") or "")
-        return ""
-
-
-async def _discord_patch_bot_profile(name: str, avatar_data_url: str) -> dict[str, Any]:
-    headers = _bot_headers()
-    if not headers:
-        return {"ok": False, "reason": "missing_bot_token"}
-    body: dict[str, Any] = {}
-    if name and name.strip():
-        body["username"] = name.strip()[:32]
-    if avatar_data_url and avatar_data_url.startswith("data:image/"):
-        match = re.match(r"^data:(image/[a-zA-Z0-9+.-]+);base64,(.+)$", avatar_data_url)
-        if match:
-            mime, b64 = match.group(1), match.group(2)
-            try:
-                raw_bytes = base64.b64decode(b64, validate=True)
-                if len(raw_bytes) <= 8 * 1024 * 1024:
-                    body["avatar"] = f"data:{mime};base64,{b64}"
-            except Exception:
-                pass
-    if not body:
-        return {"ok": False, "reason": "empty_profile_payload"}
-    async with httpx.AsyncClient(timeout=20.0) as client:
-        res = await client.patch(
-            f"{DISCORD_API_BASE}/users/@me",
-            headers={**headers, "Content-Type": "application/json"},
-            json=body,
-        )
-        return {
-            "ok": res.status_code == 200,
-            "status_code": res.status_code,
-            "response": res.text[:500],
+        const ovRes = await fetch("/api/overview", { credentials: "include" });
+        if (ovRes.ok) {
+          const ov = await ovRes.json();
+          state.guilds = ov.guilds || [];
+          document.getElementById("stGuilds").textContent = ov.guilds_count ?? state.guilds.length;
+          document.getElementById("stPing").textContent = ov.latency_ms ? `${ov.latency_ms}ms` : "-";
+          const sel = document.getElementById("guildSelect");
+          sel.innerHTML = state.guilds.map(g => `<option value="${g.id}">${g.name}</option>`).join("");
+          if (!state.selectedGuildId && state.guilds[0]) state.selectedGuildId = String(state.guilds[0].id);
+          sel.value = state.selectedGuildId;
+          const g = state.guilds.find(x => String(x.id) === String(state.selectedGuildId));
+          document.getElementById("activeServerLabel").textContent = g ? g.name : "ORINA BOT";
         }
-
-
-async def _discord_fetch_guild_channels(guild_id: str, headers: dict[str, str]) -> list[dict[str, str]]:
-    gid = _sanitize_snowflake(guild_id)
-    if not gid:
-        return []
-    async with httpx.AsyncClient(timeout=12.0) as client:
-        res = await client.get(f"{DISCORD_API_BASE}/guilds/{gid}/channels", headers=headers)
-        if res.status_code != 200:
-            return []
-        channels = []
-        for c in res.json():
-            ctype = c.get("type")
-            if ctype in (0, 2, 4, 5, 15):
-                prefix = "📁 " if ctype == 4 else ("🔊 " if ctype == 2 else "")
-                channels.append({
-                    "id": str(c["id"]),
-                    "name": f"{prefix}{c.get('name', '')}".strip(),
-                    "type": ctype,
-                })
-        return channels
-
-
-async def _discord_fetch_guild_members(guild_id: str, headers: dict[str, str]) -> list[dict[str, str]]:
-    gid = _sanitize_snowflake(guild_id)
-    if not gid:
-        return []
-    async with httpx.AsyncClient(timeout=12.0) as client:
-        res = await client.get(
-            f"{DISCORD_API_BASE}/guilds/{gid}/members",
-            headers=headers,
-            params={"limit": 100},
-        )
-        if res.status_code != 200:
-            return []
-        members = []
-        for m in res.json():
-            u = m.get("user") or {}
-            if u.get("id") and not u.get("bot"):
-                members.append({
-                    "id": str(u["id"]),
-                    "username": u.get("global_name") or u.get("username") or "Member",
-                })
-        return members
-
-
-# ==============================================================================
-# معالجات الأوامر المخصصة لكل تبويب في لوحة ORINA BOT
-# ==============================================================================
-
-async def handle_cmd_identity(guild_id: str, cfg: dict[str, Any], channel_override: str | None) -> dict[str, Any]:
-    ident = cfg["identity"]
-    ch = _sanitize_snowflake(channel_override or ident.get("channel"))
-    roles = [r for r in ident.get("roles", []) if _sanitize_snowflake(r.get("roleId"))]
-    embed = {
-        "title": "🪪 نظام الهوية — ORINA BOT",
-        "color": 0xF5C451,
-        "fields": [
-            {"name": "بداية الهويات", "value": str(ident.get("startValue") or "غير محدد"), "inline": True},
-            {"name": "عدد الرتب", "value": str(len(roles)), "inline": True},
-            {"name": "الرتبة الإلزامية", "value": f"<@&{roles[0]['roleId']}>" if roles else "غير محددة", "inline": False},
-        ],
-    }
-    discord_res = await _discord_post_message(ch, {"embeds": [embed]}) if ch else {"ok": False, "reason": "no_channel"}
-    return {"command": "identity", "channel_id": ch, "roles_count": len(roles), "discord": discord_res}
-
-
-async def handle_cmd_welcome(guild_id: str, cfg: dict[str, Any], channel_override: str | None) -> dict[str, Any]:
-    wel = cfg["welcome"]
-    ch = _sanitize_snowflake(channel_override or wel.get("channel"))
-    roles = [_sanitize_snowflake(r) for r in wel.get("roles", []) if _sanitize_snowflake(r)]
-    msg = str(wel.get("message") or "أهلًا بك في السيرفر!").strip()
-    embed = {
-        "title": "🛬 إعدادات الترحيب — ORINA BOT",
-        "description": msg,
-        "color": 0x60A5FA,
-        "fields": [
-            {"name": "رتب الترحيب", "value": ", ".join(f"<@&{r}>" for r in roles) or "لا يوجد", "inline": False},
-        ],
-    }
-    discord_res = await _discord_post_message(ch, {"embeds": [embed]}) if ch else {"ok": False, "reason": "no_channel"}
-    return {"command": "welcome", "channel_id": ch, "roles_count": len(roles), "discord": discord_res}
-
-
-async def handle_cmd_ticket_panel(guild_id: str, cfg: dict[str, Any], channel_override: str | None) -> dict[str, Any]:
-    tk = cfg["ticket"]
-    cat_id = _sanitize_snowflake(tk.get("category"))
-    log_id = _sanitize_snowflake(tk.get("logChannel"))
-    target_ch = _sanitize_snowflake(channel_override or log_id or cat_id)
-    depts = [d for d in tk.get("departments", []) if str(d).strip()][:7]
-    extras = [str(x).strip() for x in tk.get("extraFields", []) if str(x).strip()]
-
-    created_cat = ""
-    if not cat_id and _bot_headers():
-        created_cat = await _discord_create_channel(guild_id, "ORINA-TICKETS", 4)
-        if created_cat:
-            cfg["ticket"]["category"] = created_cat
-
-    embed = {
-        "title": "🎫 لوحة التذاكر — /16_ticket_panel",
-        "description": str(tk.get("welcomeMsg") or "اختر القسم المناسب لفتح تذكرة جديدة."),
-        "color": 0x2563EB,
-        "fields": [
-            {"name": "الكاتاقوري", "value": f"<#{cat_id or created_cat}>" if (cat_id or created_cat) else "غير محدد", "inline": True},
-            {"name": "رتبة الإدارة", "value": f"<@&{_sanitize_snowflake(tk.get('adminRole'))}>" if _sanitize_snowflake(tk.get("adminRole")) else "غير محددة", "inline": True},
-            {"name": "روم اللوق", "value": f"<#{log_id}>" if log_id else "غير محدد", "inline": True},
-            {"name": "الأقسام", "value": "\n".join(f"• {d}" for d in depts) or "قسم عام", "inline": False},
-            {"name": "حقول إضافية مفعلة", "value": str(len(extras)), "inline": True},
-        ],
-    }
-    discord_res = await _discord_post_message(target_ch, {"embeds": [embed]}) if target_ch else {"ok": False, "reason": "no_channel"}
-    return {
-        "command": "ticket_panel",
-        "category_id": cat_id or created_cat,
-        "departments_count": len(depts),
-        "discord": discord_res,
+        buildNav();
+        renderSection();
+      } catch {
+        toast("خطأ أثناء مزامنة البيانات");
+      }
     }
 
-
-async def handle_cmd_autoreply(guild_id: str, cfg: dict[str, Any], channel_override: str | None) -> dict[str, Any]:
-    replies = cfg.get("autoReplies", [])
-    return {
-        "command": "autoreply",
-        "guild_id": guild_id,
-        "triggers_count": len(replies),
-        "discord": {"ok": True, "mode": "synced_to_store"},
+    function logout() {
+      window.location.href = "/auth/discord/logout";
     }
 
-
-async def handle_cmd_bank_panel(guild_id: str, cfg: dict[str, Any], channel_override: str | None) -> dict[str, Any]:
-    ch = _sanitize_snowflake(channel_override or cfg["bank"].get("citizenChannel"))
-    embed = {
-        "title": "🏦 خدمات المواطنين — /05_bank_panel",
-        "description": "إدارة الحساب البنكي، التحويل، وكشف الرصيد عبر ORINA BOT.",
-        "color": 0xF5C451,
-    }
-    discord_res = await _discord_post_message(ch, {"embeds": [embed]}) if ch else {"ok": False, "reason": "no_channel"}
-    return {"command": "bank_panel", "channel_id": ch, "discord": discord_res}
-
-
-async def handle_cmd_bank_admin_panel(guild_id: str, cfg: dict[str, Any], channel_override: str | None) -> dict[str, Any]:
-    bank = cfg["bank"]
-    ch = _sanitize_snowflake(channel_override or bank.get("adminChannel"))
-    roles = [_sanitize_snowflake(r.get("roleId")) for r in bank.get("adminRoles", []) if _sanitize_snowflake(r.get("roleId"))]
-    embed = {
-        "title": "🏦 إدارة البنك — /06_bank_admin_panel",
-        "description": "لوحة التحكم الإدارية للبنك المركزي.",
-        "color": 0x1D4ED8,
-        "fields": [{"name": "رتب الإدارة", "value": ", ".join(f"<@&{r}>" for r in roles) or "غير محددة", "inline": False}],
-    }
-    discord_res = await _discord_post_message(ch, {"embeds": [embed]}) if ch else {"ok": False, "reason": "no_channel"}
-    return {"command": "bank_admin_panel", "channel_id": ch, "roles_count": len(roles), "discord": discord_res}
-
-
-async def handle_cmd_interior_panel(guild_id: str, cfg: dict[str, Any], channel_override: str | None) -> dict[str, Any]:
-    interior = cfg["interior"]
-    ch = _sanitize_snowflake(channel_override or interior.get("channel"))
-    roles = [_sanitize_snowflake(r.get("roleId")) for r in interior.get("officerRoles", []) if _sanitize_snowflake(r.get("roleId"))]
-    embed = {
-        "title": "👮 شؤون الداخلية — بانل المخالفات",
-        "description": "إصدار المخالفات ومتابعة السجلات الأمنية.",
-        "color": 0x38BDF8,
-        "fields": [{"name": "رتب العساكر", "value": ", ".join(f"<@&{r}>" for r in roles) or "غير محددة", "inline": False}],
-    }
-    discord_res = await _discord_post_message(ch, {"embeds": [embed]}) if ch else {"ok": False, "reason": "no_channel"}
-    return {"command": "interior_panel", "channel_id": ch, "roles_count": len(roles), "discord": discord_res}
-
-
-async def handle_cmd_phone_panel(guild_id: str, cfg: dict[str, Any], channel_override: str | None) -> dict[str, Any]:
-    ch = _sanitize_snowflake(channel_override or cfg["phone"].get("channel"))
-    embed = {
-        "title": "📱 الجوال — /08_phone_panel",
-        "description": "لوحة الجوال والاتصالات داخل السيرفر.",
-        "color": 0x60A5FA,
-    }
-    discord_res = await _discord_post_message(ch, {"embeds": [embed]}) if ch else {"ok": False, "reason": "no_channel"}
-    return {"command": "phone_panel", "channel_id": ch, "discord": discord_res}
-
-
-async def handle_cmd_announce_panel(guild_id: str, cfg: dict[str, Any], channel_override: str | None) -> dict[str, Any]:
-    ann = cfg["announce"]
-    panel_ch = _sanitize_snowflake(channel_override or ann.get("panelChannel"))
-    post_ch = _sanitize_snowflake(ann.get("postChannel"))
-    embed = {
-        "title": "📣 ارسل إعلانك — /17_announce_panel",
-        "description": f"روم نشر الإعلانات المعتمد: {f'<#{post_ch}>' if post_ch else 'غير محدد'}",
-        "color": 0xF5C451,
-    }
-    discord_res = await _discord_post_message(panel_ch, {"embeds": [embed]}) if panel_ch else {"ok": False, "reason": "no_channel"}
-    return {"command": "announce_panel", "panel_channel_id": panel_ch, "post_channel_id": post_ch, "discord": discord_res}
-
-
-COMMAND_HANDLERS = {
-    "identity": handle_cmd_identity,
-    "welcome": handle_cmd_welcome,
-    "ticket_panel": handle_cmd_ticket_panel,
-    "autoreply": handle_cmd_autoreply,
-    "bank_panel": handle_cmd_bank_panel,
-    "bank_admin_panel": handle_cmd_bank_admin_panel,
-    "interior_panel": handle_cmd_interior_panel,
-    "phone_panel": handle_cmd_phone_panel,
-    "announce_panel": handle_cmd_announce_panel,
-}
-
-
-# ==============================================================================
-# تهيئة FastAPI والـ Middleware
-# ==============================================================================
-
-app = FastAPI(title=APP_TITLE, version="2.0.0")
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-
-@app.middleware("http")
-async def rate_limit_middleware(request: Request, call_next):
-    client_ip = request.headers.get("x-forwarded-for", request.client.host if request.client else "unknown")
-    now = time.time()
-    bucket = RATE_LIMIT_BUCKETS.setdefault(client_ip, [])
-    bucket[:] = [t for t in bucket if now - t < RATE_LIMIT_WINDOW]
-    if len(bucket) >= RATE_LIMIT_MAX_REQUESTS:
-        return JSONResponse({"detail": "تجاوزت الحد المسموح للطلبات، حاول لاحقًا."}, status_code=429)
-    bucket.append(now)
-    return await call_next(request)
-
-
-# ==============================================================================
-# مسارات الصحة و OAuth2
-# ==============================================================================
-
-@app.get("/health")
-def health():
-    store = _load_store()
-    return {
-        "status": "ok",
-        "bot": "ORINA BOT",
-        "bot_token_configured": bool(_bot_headers()),
-        "queued_commands": len(store.get("bot_commands_queue", [])),
-        "history_count": len(store.get("command_history", [])),
-        "timestamp": _now_iso(),
-    }
-
-
-@app.get("/auth/discord/debug-env")
-def debug_env():
-    client_id = _clean_env("DISCORD_CLIENT_ID", "CLIENT_ID", "APPLICATION_ID") or BOT_CLIENT_ID
-    client_secret = _clean_env("DISCORD_CLIENT_SECRET", "CLIENT_SECRET")
-    redirect_uri = _clean_env("DISCORD_REDIRECT_URI", "REDIRECT_URI") or DEFAULT_REDIRECT_URI
-    return {
-        "has_DISCORD_CLIENT_ID": bool(client_id),
-        "has_DISCORD_CLIENT_SECRET": bool(client_secret),
-        "has_DISCORD_BOT_TOKEN": bool(_bot_headers()),
-        "has_BOT_SYNC_SECRET": bool(_clean_env("BOT_SYNC_SECRET")),
-        "DISCORD_REDIRECT_URI": redirect_uri,
-        "supported_commands": sorted(SUPPORTED_COMMANDS),
-    }
-
-
-@app.get("/auth/discord/login")
-def discord_login():
-    cfg = get_oauth_config()
-    state = secrets.token_urlsafe(24)
-    OAUTH_STATES[state] = {"created_at": time.time()}
-    params = urlencode({
-        "client_id": cfg["client_id"],
-        "response_type": "code",
-        "redirect_uri": cfg["redirect_uri"],
-        "scope": "identify guilds",
-        "state": state,
-    })
-    return RedirectResponse(f"https://discord.com/api/oauth2/authorize?{params}")
-
-
-@app.get("/auth/discord/callback")
-async def discord_callback(
-    code: str | None = None,
-    state: str | None = None,
-    error: str | None = None,
-):
-    if error:
-        raise HTTPException(status_code=400, detail=f"رفض Discord التفويض: {error}")
-
-    cfg = get_oauth_config()
-    state_entry = OAUTH_STATES.pop(state or "", None)
-    if not code or not state_entry or time.time() - state_entry["created_at"] > 900:
-        raise HTTPException(status_code=400, detail="رمز التحقق غير صالح أو منتهي")
-
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        token_res = await client.post(
-            f"{DISCORD_API_BASE}/oauth2/token",
-            data={
-                "client_id": cfg["client_id"],
-                "client_secret": cfg["client_secret"],
-                "grant_type": "authorization_code",
-                "code": code,
-                "redirect_uri": cfg["redirect_uri"],
-            },
-            headers={"Content-Type": "application/x-www-form-urlencoded"},
-        )
-        if token_res.status_code != 200:
-            raise HTTPException(
-                status_code=400,
-                detail={"error": "فشل تبديل الكود مع Discord", "discord": token_res.text},
-            )
-
-        access_token = token_res.json().get("access_token")
-        if not access_token:
-            raise HTTPException(status_code=400, detail="لم يتم استلام access_token")
-
-        headers = {"Authorization": f"Bearer {access_token}"}
-        user_res = await client.get(f"{DISCORD_API_BASE}/users/@me", headers=headers)
-        guilds_res = await client.get(f"{DISCORD_API_BASE}/users/@me/guilds", headers=headers)
-
-    user_data = user_res.json() if user_res.status_code == 200 else {}
-    guilds_data = guilds_res.json() if guilds_res.status_code == 200 else []
-
-    store = _load_store()
-    sid = secrets.token_urlsafe(32)
-    store["sessions"][sid] = {
-        "user": user_data,
-        "guilds": guilds_data,
-        "created_at": time.time(),
-    }
-    _save_store(store)
-
-    response = RedirectResponse(url="/dashboard")
-    response.set_cookie(
-        key=SESSION_COOKIE_NAME,
-        value=sid,
-        httponly=True,
-        secure=True,
-        samesite="lax",
-        max_age=SESSION_MAX_AGE,
-    )
-    return response
-
-
-@app.get("/auth/discord/logout")
-def logout(request: Request):
-    store = _load_store()
-    sid = request.cookies.get(SESSION_COOKIE_NAME)
-    if sid and sid in store.get("sessions", {}):
-        store["sessions"].pop(sid, None)
-        _save_store(store)
-    response = RedirectResponse(url="/")
-    response.delete_cookie(SESSION_COOKIE_NAME)
-    return response
-
-
-# ==============================================================================
-# مسارات الـ API للوحة التحكم والـ Bot
-# ==============================================================================
-
-@app.get("/api/auth/me")
-def api_auth_me(request: Request):
-    store = _load_store()
-    _, session = _require_session(request, store)
-    user = session.get("user", {})
-    sub = _get_subscription_status(store, str(user.get("id", "")))
-    return {
-        **user,
-        "is_owner": _is_owner_user(user),
-        "subscription": sub,
-    }
-
-
-@app.get("/api/me")
-def api_me(request: Request):
-    store = _load_store()
-    _, session = _require_session(request, store)
-    user = session.get("user", {})
-    guilds = session.get("guilds", [])
-    manageable = [g for g in guilds if _has_admin_or_owner_guild(g)]
-    return {
-        "user": user,
-        "is_owner": _is_owner_user(user),
-        "subscription": _get_subscription_status(store, str(user.get("id", ""))),
-        "guilds_total": len(guilds),
-        "manageable_guilds": manageable,
-    }
-
-
-@app.get("/api/overview")
-async def api_overview(request: Request):
-    store = _load_store()
-    _, session = _require_session(request, store)
-    user = session.get("user", {})
-    is_owner = _is_owner_user(user)
-
-    guilds_out: list[dict[str, Any]] = []
-    bot_headers = _bot_headers()
-    bot_online = False
-    start_ts = time.perf_counter()
-
-    if bot_headers:
-        async with httpx.AsyncClient(timeout=12.0) as client:
-            g_res = await client.get(f"{DISCORD_API_BASE}/users/@me/guilds", headers=bot_headers)
-            if g_res.status_code == 200:
-                bot_online = True
-                raw_guilds = g_res.json()[:40]
-
-                async def enrich_guild(g: dict[str, Any]) -> dict[str, Any]:
-                    gid = str(g["id"])
-                    channels = await _discord_fetch_guild_channels(gid, bot_headers)
-                    members = await _discord_fetch_guild_members(gid, bot_headers) if is_owner else []
-                    icon_url = (
-                        f"https://cdn.discordapp.com/icons/{gid}/{g['icon']}.png?size=128"
-                        if g.get("icon") else ""
-                    )
-                    return {
-                        "id": gid,
-                        "name": g.get("name", gid),
-                        "icon": icon_url,
-                        "channels": channels,
-                        "members": members,
-                    }
-
-                guilds_out = await asyncio.gather(*(enrich_guild(g) for g in raw_guilds))
-
-    if not guilds_out:
-        for g in session.get("guilds", []):
-            gid = str(g["id"])
-            icon_url = f"https://cdn.discordapp.com/icons/{gid}/{g['icon']}.png?size=128" if g.get("icon") else ""
-            guilds_out.append({
-                "id": gid,
-                "name": g.get("name", gid),
-                "icon": icon_url,
-                "channels": [],
-                "members": [],
-            })
-
-    latency_ms = round((time.perf_counter() - start_ts) * 1000, 1)
-    return {
-        "online": bot_online or bool(session),
-        "bot_token_active": bot_online,
-        "guilds_count": len(guilds_out),
-        "users_count": "غير متاح",
-        "latency_ms": latency_ms,
-        "guilds": guilds_out,
-        "bot_profile": store.get("bot_profile", DEFAULT_STORE["bot_profile"]),
-    }
-
-
-@app.get("/api/guilds/{guild_id}/config")
-def get_guild_config_api(guild_id: str, request: Request):
-    store = _load_store()
-    _require_session(request, store)
-    gid = str(guild_id)
-    cfg = _normalize_guild_config(store.get("guild_configs", {}).get(gid))
-    return {"guild_id": gid, "config": cfg}
-
-
-@app.put("/api/guilds/{guild_id}/config")
-def put_guild_config_api(guild_id: str, payload: GuildConfigBundleModel, request: Request):
-    store = _load_store()
-    _, session = _require_session(request, store)
-    gid = str(guild_id)
-    uid = str(session.get("user", {}).get("id", ""))
-
-    cfg = _normalize_guild_config(payload.model_dump())
-    for section in ("identity", "welcome", "ticket", "bank", "interior", "phone", "announce"):
-        cfg[section]["updated_at"] = _now_iso()
-        cfg[section]["updated_by"] = uid
-
-    store.setdefault("guild_configs", {})[gid] = cfg
-    _save_store(store)
-    return {"ok": True, "guild_id": gid, "config": cfg}
-
-
-@app.post("/api/bot/command")
-async def api_bot_command(payload: BotCommandRequest, request: Request):
-    store = _load_store()
-    _, session = _require_session(request, store)
-    user = session.get("user", {})
-    uid = str(user.get("id", ""))
-
-    cmd = payload.command.strip()
-    if cmd not in SUPPORTED_COMMANDS:
-        raise HTTPException(
-            status_code=400,
-            detail={"error": "أمر غير مدعوم", "supported": sorted(SUPPORTED_COMMANDS)},
-        )
-
-    gid = str(payload.guild_id or "default")
-    existing = _normalize_guild_config(store.get("guild_configs", {}).get(gid))
-
-    # دمج الإعدادات القادمة من الواجهة
-    incoming = payload.config or {}
-    for section in ("identity", "welcome", "ticket", "bank", "interior", "phone", "announce"):
-        if isinstance(incoming.get(section), dict):
-            existing[section].update(incoming[section])
-            existing[section]["updated_at"] = _now_iso()
-            existing[section]["updated_by"] = uid
-    if isinstance(incoming.get("autoReplies"), list):
-        existing["autoReplies"] = incoming["autoReplies"]
-
-    cfg = _normalize_guild_config(existing)
-    store.setdefault("guild_configs", {})[gid] = cfg
-
-    handler = COMMAND_HANDLERS[cmd]
-    execution_result = await handler(gid, cfg, payload.channel_id)
-
-    cmd_record = {
-        "command_id": secrets.token_hex(8),
-        "guild_id": gid,
-        "command": cmd,
-        "channel_id": payload.channel_id,
-        "actor_id": uid,
-        "created_at": _now_iso(),
-        "status": "queued",
-        "result": execution_result,
-    }
-    store.setdefault("bot_commands_queue", []).append(cmd_record)
-    store.setdefault("command_history", []).insert(0, cmd_record)
-    store["command_history"] = store["command_history"][:200]
-    _save_store(store)
-
-    return JSONResponse({"ok": True, "command": cmd_record, "result": execution_result})
-
-
-@app.get("/api/bot/commands")
-def api_bot_commands_poll(
-    request: Request,
-    x_bot_secret: str | None = Header(default=None),
-):
-    secret = _clean_env("BOT_SYNC_SECRET")
-    if secret and x_bot_secret != secret:
-        raise HTTPException(status_code=403, detail="غير مصرح بسحب الأوامر")
-
-    store = _load_store()
-    commands = list(store.get("bot_commands_queue", []))
-    store["bot_commands_queue"] = []
-    _save_store(store)
-    return {
-        "commands": commands,
-        "profile": store.get("bot_profile", DEFAULT_STORE["bot_profile"]),
-        "guild_configs": store.get("guild_configs", {}),
-    }
-
-
-@app.post("/api/bot/ack")
-def api_bot_ack(
-    payload: CommandAckRequest,
-    x_bot_secret: str | None = Header(default=None),
-):
-    secret = _clean_env("BOT_SYNC_SECRET")
-    if secret and x_bot_secret != secret:
-        raise HTTPException(status_code=403, detail="غير مصرح")
-
-    store = _load_store()
-    for item in store.get("command_history", []):
-        if item.get("command_id") == payload.command_id:
-            item["status"] = payload.status
-            item["ack_detail"] = payload.detail
-            item["acked_at"] = _now_iso()
-            break
-    _save_store(store)
-    return {"ok": True, "command_id": payload.command_id}
-
-
-@app.post("/api/bot/profile")
-async def api_bot_profile(payload: BotProfileRequest, request: Request):
-    store = _load_store()
-    _, session = _require_session(request, store)
-    user = session.get("user", {})
-    uid = str(user.get("id", ""))
-
-    sub = _get_subscription_status(store, uid)
-    if not sub.get("active"):
-        raise HTTPException(status_code=403, detail="أوامر البرايم متاحة للمشتركين والمالك فقط")
-
-    name = (payload.name or "ORINA BOT").strip()[:32]
-    avatar_url = payload.avatar_data_url or ""
-
-    store["bot_profile"] = {
-        "name": name,
-        "avatar_data_url": avatar_url,
-        "updated_at": _now_iso(),
-        "updated_by": uid,
-    }
-    _save_store(store)
-
-    discord_res = await _discord_patch_bot_profile(name, avatar_url)
-    return {"ok": True, "profile": store["bot_profile"], "discord": discord_res}
-
-
-@app.get("/api/owner/subscriptions")
-def get_subscriptions(request: Request):
-    store = _load_store()
-    _, session = _require_session(request, store)
-    if not _is_owner_user(session.get("user", {})):
-        raise HTTPException(status_code=403, detail="للمالك فقط")
-    return {"subscriptions": store.get("subscriptions", {})}
-
-
-@app.post("/api/owner/subscriptions")
-def update_subscription(payload: SubscriptionUpdateRequest, request: Request):
-    store = _load_store()
-    _, session = _require_session(request, store)
-    user = session.get("user", {})
-    if not _is_owner_user(user):
-        raise HTTPException(status_code=403, detail="للمالك فقط")
-
-    target_id = _sanitize_snowflake(payload.user_id)
-    if not target_id:
-        raise HTTPException(status_code=400, detail="معرف المستخدم غير صالح")
-
-    if payload.subType == "none":
-        store.setdefault("subscriptions", {})[target_id] = {
-            "subType": "none",
-            "expiresAt": None,
-            "updatedBy": str(user.get("id", "")),
-        }
-    elif payload.subType == "timed":
-        days = max(1, min(3650, int(payload.days or 30)))
-        store.setdefault("subscriptions", {})[target_id] = {
-            "subType": "timed",
-            "expiresAt": (time.time() + days * 86400) * 1000,
-            "updatedBy": str(user.get("id", "")),
-        }
-    else:
-        store.setdefault("subscriptions", {})[target_id] = {
-            "subType": "permanent",
-            "expiresAt": None,
-            "updatedBy": str(user.get("id", "")),
-        }
-
-    _save_store(store)
-    return {"ok": True, "user_id": target_id, "subscription": store["subscriptions"][target_id]}
-
-
-@app.get("/api/owner/inbox")
-def get_owner_inbox(request: Request):
-    store = _load_store()
-    _, session = _require_session(request, store)
-    if not _is_owner_user(session.get("user", {})):
-        raise HTTPException(status_code=403, detail="للمالك فقط")
-    return {"inbox": store.get("owner_inbox", [])}
-
-
-@app.post("/api/owner/inbox")
-def post_owner_inbox(payload: OwnerInboxRequest, request: Request):
-    store = _load_store()
-    _, session = _require_session(request, store)
-    user = session.get("user", {})
-    sender = payload.sender or f"@{user.get('username', 'user')} ({user.get('id', '')})"
-    entry = {
-        "id": payload.id or int(time.time() * 1000),
-        "type": payload.type,
-        "sender": sender,
-        "guild": payload.guild or "default",
-        "content": payload.content,
-        "created_at": _now_iso(),
-    }
-    store.setdefault("owner_inbox", []).insert(0, entry)
-    store["owner_inbox"] = store["owner_inbox"][:500]
-    _save_store(store)
-    return {"ok": True, "entry": entry}
-
-
-@app.delete("/api/owner/inbox/{entry_id}")
-def delete_owner_inbox(entry_id: int, request: Request):
-    store = _load_store()
-    _, session = _require_session(request, store)
-    if not _is_owner_user(session.get("user", {})):
-        raise HTTPException(status_code=403, detail="للمالك فقط")
-    store["owner_inbox"] = [x for x in store.get("owner_inbox", []) if int(x.get("id", -1)) != entry_id]
-    _save_store(store)
-    return {"ok": True}
-
-
-# ==============================================================================
-# خدمة واجهة الداشبورد الكاملة
-# ==============================================================================
-
-@app.get("/dashboard", response_class=HTMLResponse)
-@app.get("/", response_class=HTMLResponse)
-def dashboard_page(request: Request):
-    for candidate in ("dashboard.html", "index.html"):
-        if os.path.exists(candidate):
-            with open(candidate, "r", encoding="utf-8") as f:
-                return HTMLResponse(f.read())
-    return HTMLResponse(
-        """
-        <html lang="ar" dir="rtl">
-          <body style="font-family:sans-serif;background:#0b0d14;color:#fff;padding:40px;">
-            <h2>ملف dashboard.html غير موجود في جذر المستودع</h2>
-            <p>ارفع ملف <code>dashboard.html</code> في الجذر ثم أعد النشر.</p>
-          </body>
-        </html>
-        """,
-        status_code=404,
-    )
+    buildNav();
+    syncFromBackend();
+  </script>
+</body>
+</html>
