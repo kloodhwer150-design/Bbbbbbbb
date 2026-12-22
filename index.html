@@ -1,65 +1,509 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>لوحة تحكم البوت</title>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ORINA BOT — لوحة التحكم</title>
   <style>
+    :root {
+      --bg-1: #040d21;
+      --bg-2: #0a1d44;
+      --card: rgba(11, 27, 62, 0.88);
+      --line: rgba(96, 165, 250, 0.28);
+      --gold: #f5c451;
+      --blue: #3b82f6;
+      --blue-bright: #60a5fa;
+      --text: #eff6ff;
+      --muted: #93c5fd;
+    }
+    * { box-sizing: border-box; }
     body {
       margin: 0;
+      min-height: 100vh;
+      color: var(--text);
       font-family: system-ui, -apple-system, sans-serif;
-      background: #0f1115;
-      color: #f3f4f6;
+      background:
+        radial-gradient(circle at 15% 15%, rgba(59,130,246,0.28), transparent 40%),
+        radial-gradient(circle at 85% 80%, rgba(245,196,81,0.14), transparent 42%),
+        repeating-linear-gradient(45deg, rgba(96,165,250,0.04) 0 2px, transparent 2px 18px),
+        linear-gradient(160deg, var(--bg-1), var(--bg-2));
+    }
+    .hidden { display: none !important; }
+    .gate {
+      min-height: 100vh;
       display: grid;
       place-items: center;
-      min-height: 100vh;
+      padding: 20px;
     }
-    .card {
-      width: min(92vw, 480px);
-      background: #171a21;
-      border: 1px solid #2a2f3a;
-      border-radius: 14px;
-      padding: 24px;
+    .panel {
+      width: 100%;
+      max-width: 480px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      padding: 28px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(245, 196, 81, 0.16);
+      text-align: center;
     }
     .badge {
       display: inline-block;
-      padding: 4px 10px;
+      padding: 5px 14px;
       border-radius: 999px;
-      background: #14532d;
-      color: #86efac;
+      background: rgba(245, 196, 81, 0.15);
+      border: 1px solid rgba(245, 196, 81, 0.45);
+      color: var(--gold);
       font-size: 13px;
+      font-weight: 700;
       margin-bottom: 12px;
     }
-    h1 { margin: 0 0 8px; font-size: 22px; }
-    p { margin: 6px 0; color: #cbd5e1; font-size: 14px; }
-    code {
-      background: #0f1115;
-      padding: 2px 6px;
-      border-radius: 6px;
-      color: #93c5fd;
+    h1, h2, h3 { margin: 0 0 10px; }
+    p { margin: 0 0 14px; color: var(--muted); line-height: 1.6; }
+    button, input, textarea, select {
+      width: 100%;
+      padding: 11px 13px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: rgba(4, 13, 33, 0.85);
+      color: var(--text);
+      font-size: 14px;
+      margin-top: 8px;
+    }
+    button {
+      cursor: pointer;
+      font-weight: 700;
+      background: linear-gradient(135deg, #2563eb, #1d4ed8);
+      border-color: rgba(147, 197, 253, 0.45);
+    }
+    button.gold {
+      background: linear-gradient(135deg, #f5c451, #d97706);
+      color: #091124;
+      border-color: transparent;
+    }
+    button.ghost { background: rgba(30, 58, 138, 0.45); }
+    .app {
+      display: grid;
+      grid-template-columns: 250px 1fr;
+      min-height: 100vh;
+    }
+    aside {
+      background: rgba(5, 15, 38, 0.94);
+      border-left: 1px solid var(--line);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .nav-btn {
+      text-align: right;
+      background: transparent;
+      border: 1px solid transparent;
+      margin-top: 0;
+    }
+    .nav-btn.active {
+      background: rgba(59, 130, 246, 0.22);
+      border-color: var(--blue-bright);
+      color: var(--gold);
+    }
+    main { padding: 20px; display: grid; gap: 16px; align-content: start; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: 18px;
+      box-shadow: inset 0 0 0 1px rgba(245, 196, 81, 0.08);
+    }
+    .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    th, td { text-align: right; padding: 9px; border-bottom: 1px solid var(--line); font-size: 13px; }
+    pre {
+      background: #040b1a;
+      border: 1px solid var(--line);
+      padding: 12px;
+      border-radius: 12px;
+      overflow: auto;
+      font-size: 12px;
+    }
+    @media (max-width: 820px) {
+      .app { grid-template-columns: 1fr; }
+      aside { border-left: none; border-bottom: 1px solid var(--line); }
     }
   </style>
 </head>
 <body>
-  <main class="card">
-    <span class="badge">متصل</span>
-    <h1>لوحة تحكم البوت</h1>
-    <p>الخدمة تعمل على Render.</p>
-    <p>المالك: <code>1306531127242129462</code></p>
-    <p id="status">جاري التحقق من الحالة...</p>
-  </main>
+  <section id="loginGate" class="gate">
+    <div class="panel">
+      <div class="badge">✦ ORINA BOT ✦</div>
+      <h1>لوحة تحكم أورينا</h1>
+      <p>تسجيل دخول المالك يتم تلقائيًا بدون أي خطوات، وبقية الحسابات تتحول تلقائيًا إلى Discord OAuth2.</p>
+      <button class="gold" onclick="ownerInstantLogin()">دخول المالك المباشر (1306531127242129462)</button>
+      <button class="ghost" onclick="startDiscordOAuth(true)">تحويل تلقائي إلى Discord OAuth2</button>
+      <details style="margin-top:14px; text-align:right;">
+        <summary style="cursor:pointer; color:var(--gold); font-size:13px;">إعداد Client ID لـ OAuth2</summary>
+        <input id="oauthClientId" placeholder="Discord Client ID" />
+        <button class="ghost" onclick="saveClientId()">حفظ Client ID</button>
+      </details>
+    </div>
+  </section>
+
+  <section id="appShell" class="app hidden">
+    <aside>
+      <div class="badge" style="text-align:center;">✦ ORINA BOT ✦</div>
+      <div id="userBox" style="font-size:13px; color:var(--muted); margin-bottom:6px;"></div>
+      <button class="nav-btn active" data-tab="overview">الرئيسية والحالة</button>
+      <button class="nav-btn" data-tab="commands">الأوامر والبرودكاست</button>
+      <button class="nav-btn" data-tab="profile">اسم وصورة البوت</button>
+      <button class="nav-btn" data-tab="ratings">التقييمات</button>
+      <button class="nav-btn hidden" id="ownerTabBtn" data-tab="owner">لوحة المالك المخفية</button>
+      <button class="ghost" onclick="logout()">تسجيل الخروج</button>
+    </aside>
+
+    <main>
+      <div class="card row">
+        <div>
+          <h2 id="botTitleView">ORINA BOT</h2>
+          <div id="botMetaView" style="font-size:13px; color:var(--muted);">جاري المزامنة...</div>
+        </div>
+        <button style="width:auto; margin:0;" onclick="syncOverview()">تحديث الحالة</button>
+      </div>
+
+      <section id="tab-overview" class="card">
+        <h3>نظرة عامة</h3>
+        <div class="grid">
+          <div class="card"><strong>الحالة</strong><div id="stOnline">-</div></div>
+          <div class="card"><strong>السيرفرات</strong><div id="stGuilds">-</div></div>
+          <div class="card"><strong>الأعضاء</strong><div id="stUsers">-</div></div>
+          <div class="card"><strong>Ping</strong><div id="stPing">-</div></div>
+        </div>
+      </section>
+
+      <section id="tab-commands" class="card hidden">
+        <h3>الأوامر المؤكدة في البوت</h3>
+        <div class="grid" style="margin-bottom:14px;">
+          <div class="card">
+            <strong>/verify_panel</strong>
+            <p style="font-size:13px; margin-top:6px;">لوحة التحقق في السيرفر.</p>
+            <button onclick="copyCmd('/verify_panel')">نسخ الأمر</button>
+          </div>
+          <div class="card">
+            <strong>DM Broadcast</strong>
+            <p style="font-size:13px; margin-top:6px;">إرسال رسالة خاصة عبر <code>/api/broadcast</code>.</p>
+          </div>
+        </div>
+        <label>مفتاح الإدارة (اختياري)</label>
+        <input id="adminKey" type="password" placeholder="X-Admin-Key" />
+        <label>نص البرودكاست</label>
+        <textarea id="broadcastText" rows="3" placeholder="اكتب الرسالة..."></textarea>
+        <button class="gold" onclick="sendBroadcast()">إرسال البرودكاست</button>
+        <pre id="broadcastOut">بانتظار الإرسال...</pre>
+      </section>
+
+      <section id="tab-profile" class="card hidden">
+        <h3>تغيير اسم وصورة البوت (للمشتركين والمالك فقط)</h3>
+        <div id="profileLockNote" style="color:var(--gold); font-size:13px; margin-bottom:8px;"></div>
+        <input id="botNameInput" placeholder="اسم البوت الجديد" />
+        <input id="botAvatarInput" placeholder="رابط صورة البوت (URL)" />
+        <button id="saveProfileBtn" onclick="saveBotProfile()">حفظ هوية البوت</button>
+      </section>
+
+      <section id="tab-ratings" class="card hidden">
+        <h3>التقييمات</h3>
+        <div id="ratingSubmitBox">
+          <select id="ratingStars">
+            <option value="5">★★★★★ (5)</option>
+            <option value="4">★★★★☆ (4)</option>
+            <option value="3">★★★☆☆ (3)</option>
+          </select>
+          <input id="ratingComment" placeholder="اكتب تقييمك..." />
+          <button onclick="addRating()">إرسال التقييم</button>
+        </div>
+        <table>
+          <thead><tr><th>المستخدم</th><th>التقييم</th><th>التعليق</th><th>إجراء المالك</th></tr></thead>
+          <tbody id="ratingsBody"></tbody>
+        </table>
+      </section>
+
+      <section id="tab-owner" class="card hidden">
+        <h3>لوحة المالك المخفية — الحسابات والاشتراكات</h3>
+        <div class="row">
+          <input id="targetUserId" placeholder="Discord User ID" style="max-width:260px;" />
+          <button class="gold" style="width:auto;" onclick="setSub(true)">منح اشتراك</button>
+          <button class="ghost" style="width:auto;" onclick="setSub(false)">سحب اشتراك</button>
+        </div>
+        <table>
+          <thead><tr><th>ID</th><th>الاسم</th><th>اشتراك</th></tr></thead>
+          <tbody id="accountsBody"></tbody>
+        </table>
+      </section>
+    </main>
+  </section>
 
   <script>
-    fetch("/health")
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((d) => {
-        document.getElementById("status").textContent =
-          "حالة الخادم: " + (d.status || "ok");
-      })
-      .catch(() => {
-        document.getElementById("status").textContent =
-          "الواجهة شغالة (أضف مسار /health في bot.py إذا تحتاجه).";
+    const OWNER_ID = "1306531127242129462";
+    const STORAGE_KEY = "orina_blue_dashboard_v1";
+
+    const defaultState = () => ({
+      session: null,
+      clientId: "",
+      botProfile: { name: "ORINA BOT", avatar: "" },
+      accounts: [
+        { id: OWNER_ID, name: "Owner", subscribed: true }
+      ],
+      ratings: []
+    });
+
+    let state = loadState();
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        return raw ? { ...defaultState(), ...JSON.parse(raw) } : defaultState();
+      } catch {
+        return defaultState();
+      }
+    }
+    function saveState() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    function ensureAccount(id, name = "Discord User") {
+      let acc = state.accounts.find(a => a.id === String(id));
+      if (!acc) {
+        acc = { id: String(id), name, subscribed: String(id) === OWNER_ID };
+        state.accounts.push(acc);
+        saveState();
+      }
+      return acc;
+    }
+
+    function isOwner() {
+      return state.session && state.session.id === OWNER_ID;
+    }
+
+    function hasSubscription() {
+      if (!state.session) return false;
+      if (state.session.id === OWNER_ID) return true;
+      const acc = state.accounts.find(a => a.id === state.session.id);
+      return Boolean(acc && acc.subscribed);
+    }
+
+    function ownerInstantLogin() {
+      ensureAccount(OWNER_ID, "Owner");
+      state.session = { id: OWNER_ID, username: "Owner", role: "owner" };
+      saveState();
+      bootApp();
+    }
+
+    function saveClientId() {
+      state.clientId = document.getElementById("oauthClientId").value.trim();
+      saveState();
+      alert("تم حفظ Client ID");
+    }
+
+    function startDiscordOAuth(autoRedirect = false) {
+      const clientId = state.clientId || document.getElementById("oauthClientId").value.trim();
+      if (!clientId) {
+        alert("أدخل Client ID من قسم إعداد OAuth2 أولًا.");
+        return;
+      }
+      const redirectUri = encodeURIComponent(window.location.origin + window.location.pathname);
+      const url = `https://discord.com/oauth2/authorize?client_id=${encodeURIComponent(clientId)}&response_type=token&scope=identify&redirect_uri=${redirectUri}`;
+      if (autoRedirect) {
+        window.location.replace(url);
+      } else {
+        window.location.href = url;
+      }
+    }
+
+    async function handleOAuthHash() {
+      if (!window.location.hash.includes("access_token=")) return false;
+      const params = new URLSearchParams(window.location.hash.slice(1));
+      const token = params.get("access_token");
+      if (!token) return false;
+      try {
+        const res = await fetch("https://discord.com/api/users/@me", {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        const me = await res.json();
+        if (me && me.id) {
+          const acc = ensureAccount(me.id, me.global_name || me.username || "Discord User");
+          state.session = { id: String(me.id), username: acc.name, role: String(me.id) === OWNER_ID ? "owner" : "user" };
+          saveState();
+          history.replaceState(null, "", window.location.pathname);
+          return true;
+        }
+      } catch {}
+      return false;
+    }
+
+    function logout() {
+      state.session = null;
+      saveState();
+      document.getElementById("appShell").classList.add("hidden");
+      document.getElementById("loginGate").classList.remove("hidden");
+    }
+
+    function bootApp() {
+      document.getElementById("loginGate").classList.add("hidden");
+      document.getElementById("appShell").classList.remove("hidden");
+      document.getElementById("ownerTabBtn").classList.toggle("hidden", !isOwner());
+      document.getElementById("userBox").textContent =
+        `${state.session.username} (${state.session.id}) — ${isOwner() ? "مالك" : hasSubscription() ? "مشترك" : "مجاني"}`;
+      renderProfile();
+      renderRatings();
+      renderAccounts();
+      syncOverview();
+    }
+
+    document.querySelectorAll(".nav-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        const tab = btn.dataset.tab;
+        document.querySelectorAll("main > section").forEach(s => s.classList.add("hidden"));
+        document.getElementById(`tab-${tab}`).classList.remove("hidden");
       });
+    });
+
+    async function syncOverview() {
+      try {
+        const res = await fetch("/api/overview");
+        const d = await res.json();
+        document.getElementById("stOnline").textContent = d.online ? "متصل" : "غير متصل";
+        document.getElementById("stGuilds").textContent = d.guilds_count ?? 0;
+        document.getElementById("stUsers").textContent = d.users_count ?? 0;
+        document.getElementById("stPing").textContent = (d.latency_ms ?? "-") + " ms";
+        document.getElementById("botMetaView").textContent = `المالك: ${d.owner_id || OWNER_ID}`;
+      } catch {
+        document.getElementById("stOnline").textContent = "تعذر الجلب";
+      }
+    }
+
+    function copyCmd(cmd) {
+      navigator.clipboard?.writeText(cmd);
+      alert("تم نسخ " + cmd);
+    }
+
+    async function sendBroadcast() {
+      const message = document.getElementById("broadcastText").value.trim();
+      const adminKey = document.getElementById("adminKey").value.trim();
+      const out = document.getElementById("broadcastOut");
+      if (!message) return (out.textContent = "اكتب رسالة أولًا.");
+      out.textContent = "جاري الإرسال...";
+      try {
+        const res = await fetch("/api/broadcast", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(adminKey ? { "X-Admin-Key": adminKey } : {})
+          },
+          body: JSON.stringify({ message })
+        });
+        out.textContent = JSON.stringify(await res.json(), null, 2);
+      } catch (e) {
+        out.textContent = "خطأ في الإرسال: " + e.message;
+      }
+    }
+
+    function renderProfile() {
+      const allowed = hasSubscription();
+      document.getElementById("profileLockNote").textContent = allowed
+        ? "اشتراكك مفعل: يمكنك تعديل اسم وصورة البوت."
+        : "مقفل: تغيير اسم وصورة البوت متاح للمشتركين والمالك فقط.";
+      document.getElementById("botNameInput").disabled = !allowed;
+      document.getElementById("botAvatarInput").disabled = !allowed;
+      document.getElementById("saveProfileBtn").disabled = !allowed;
+      document.getElementById("botNameInput").value = state.botProfile.name || "";
+      document.getElementById("botAvatarInput").value = state.botProfile.avatar || "";
+      document.getElementById("botTitleView").textContent = state.botProfile.name || "ORINA BOT";
+    }
+
+    async function saveBotProfile() {
+      if (!hasSubscription()) return alert("للمشتركين فقط.");
+      const name = document.getElementById("botNameInput").value.trim();
+      const avatar = document.getElementById("botAvatarInput").value.trim();
+      state.botProfile = { name: name || "ORINA BOT", avatar };
+      saveState();
+      renderProfile();
+      try {
+        await fetch("/api/bot/profile", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(state.botProfile)
+        });
+      } catch {}
+      alert("تم حفظ هوية البوت.");
+    }
+
+    function addRating() {
+      const stars = document.getElementById("ratingStars").value;
+      const comment = document.getElementById("ratingComment").value.trim();
+      if (!comment) return;
+      state.ratings.unshift({
+        id: Date.now(),
+        userId: state.session.id,
+        username: state.session.username,
+        stars,
+        comment
+      });
+      document.getElementById("ratingComment").value = "";
+      saveState();
+      renderRatings();
+    }
+
+    function deleteRating(id) {
+      if (!isOwner()) return;
+      state.ratings = state.ratings.filter(r => r.id !== id);
+      saveState();
+      renderRatings();
+    }
+
+    function renderRatings() {
+      const body = document.getElementById("ratingsBody");
+      if (!state.ratings.length) {
+        body.innerHTML = `<tr><td colspan="4" style="color:var(--muted);">لا توجد تقييمات</td></tr>`;
+        return;
+      }
+      body.innerHTML = state.ratings.map(r => `
+        <tr>
+          <td>${esc(r.username)} (${r.userId})</td>
+          <td>${"★".repeat(Number(r.stars) || 5)}</td>
+          <td>${esc(r.comment)}</td>
+          <td>${isOwner() ? `<button style="width:auto;margin:0;" onclick="deleteRating(${r.id})">حذف</button>` : "للمالك فقط"}</td>
+        </tr>
+      `).join("");
+    }
+
+    function setSub(subscribed) {
+      if (!isOwner()) return;
+      const id = document.getElementById("targetUserId").value.trim();
+      if (!id) return;
+      const acc = ensureAccount(id, "Discord User");
+      acc.subscribed = subscribed;
+      saveState();
+      renderAccounts();
+    }
+
+    function renderAccounts() {
+      const body = document.getElementById("accountsBody");
+      body.innerHTML = state.accounts.map(a => `
+        <tr>
+          <td>${a.id}</td>
+          <td>${esc(a.name)}</td>
+          <td>${a.subscribed ? "مشترك" : "مجاني"}</td>
+        </tr>
+      `).join("");
+    }
+
+    function esc(s) {
+      return String(s).replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+    }
+
+    (async function init() {
+      document.getElementById("oauthClientId").value = state.clientId || "";
+      const fromOAuth = await handleOAuthHash();
+      if (fromOAuth || state.session) bootApp();
+    })();
   </script>
 </body>
 </html>
