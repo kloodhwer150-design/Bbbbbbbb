@@ -3,273 +3,111 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>ORINA BOT Dashboard</title>
+  <title>ORINA BOT - الأوامر</title>
   <style>
-    :root {
-      --bg: #0b1120;
-      --card: #111827;
-      --card-2: #0f172a;
-      --border: #1f2937;
-      --text: #f8fafc;
-      --muted: #94a3b8;
-      --accent: #5865f2;
-      --ok-bg: #064e3b;
-      --ok-fg: #6ee7b7;
-      --err-bg: #450a0a;
-      --err-fg: #fca5a5;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      padding: 24px;
-      font-family: system-ui, -apple-system, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-    }
-    .wrap { max-width: 920px; margin: 0 auto; }
-    .card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 20px;
-      margin-bottom: 16px;
-    }
-    .row {
-      display: flex;
-      gap: 12px;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-    }
-    .badge {
-      padding: 6px 12px;
-      border-radius: 999px;
-      font-size: 13px;
-      font-weight: 700;
-    }
-    .on { background: var(--ok-bg); color: var(--ok-fg); }
-    .off { background: var(--err-bg); color: var(--err-fg); }
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-      gap: 12px;
-      margin-top: 12px;
-    }
-    input, select, textarea, button {
-      width: 100%;
-      border-radius: 10px;
-      border: 1px solid #334155;
-      background: var(--card-2);
-      color: var(--text);
-      padding: 10px 12px;
-      font-size: 14px;
-    }
-    button {
-      width: auto;
-      background: var(--accent);
-      border: 0;
-      font-weight: 700;
-      cursor: pointer;
-    }
+    body { font-family: system-ui, sans-serif; background: #0b1120; color: #f8fafc; margin: 0; padding: 24px; }
+    .box { max-width: 820px; margin: 0 auto; background: #111827; border: 1px solid #1f2937; border-radius: 14px; padding: 24px; }
+    .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+    .badge { padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 700; }
+    .on { background: #064e3b; color: #6ee7b7; }
+    .off { background: #450a0a; color: #fca5a5; }
+    input, select, textarea, button { border-radius: 10px; border: 1px solid #374151; background: #0f172a; color: #fff; padding: 10px 12px; font-size: 14px; }
+    button { background: #5865f2; border: 0; cursor: pointer; font-weight: 700; }
     button.secondary { background: #334155; }
-    .avatar {
-      width: 44px;
-      height: 44px;
-      border-radius: 50%;
-      object-fit: cover;
-    }
-    .muted { color: var(--muted); font-size: 13px; }
-    pre {
-      margin: 0;
-      white-space: pre-wrap;
-      background: var(--card-2);
-      border: 1px solid #1e293b;
-      border-radius: 10px;
-      padding: 12px;
-      font-size: 13px;
-      color: #cbd5e1;
-      max-height: 280px;
-      overflow: auto;
-    }
-    .hidden { display: none; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 14px; }
+    .card { background: #0f172a; border: 1px solid #1e293b; border-radius: 12px; padding: 14px; margin-top: 14px; }
+    pre { white-space: pre-wrap; margin: 0; font-size: 13px; color: #cbd5e1; max-height: 260px; overflow: auto; }
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <div class="card row">
-      <div>
-        <h2 style="margin:0">لوحة تحكم ORINA BOT</h2>
-        <div class="muted" id="statsLine">جارٍ فحص حالة البوت...</div>
-      </div>
-      <span id="botBadge" class="badge off">غير متصل</span>
+  <div class="box">
+    <div class="row">
+      <h2 style="margin:0">لوحة أوامر ORINA BOT</h2>
+      <span id="botBadge" class="badge off">البوت: غير متصل</span>
     </div>
 
-    <div class="card" id="authCard">
-      جارٍ التحقق من الجلسة...
-    </div>
+    <div id="authSection" class="card">جارٍ التحقق من الجلسة...</div>
 
-    <div class="card hidden" id="panelCard">
-      <h3 style="margin-top:0">إرسال أمر إلى البوت</h3>
+    <div id="panelSection" class="card" style="display:none">
       <div class="grid">
         <input id="guildId" placeholder="Guild ID" value="1583842545463599176" />
-        <input id="channelId" placeholder="Channel ID (للبانل أو الرسالة)" />
+        <input id="channelId" placeholder="Channel ID" />
         <select id="cmdName">
-          <option value="ping">ping (فحص الاستجابة)</option>
-          <option value="verify_panel">verify_panel (بانل التحقق)</option>
-          <option value="say">say (رسالة في روم)</option>
-          <option value="broadcast_dm">broadcast_dm (رسالة خاصة)</option>
+          <option value="ping">ping</option>
+          <option value="verify_panel">verify_panel</option>
+          <option value="say">say</option>
+          <option value="broadcast_dm">broadcast_dm</option>
         </select>
-        <input id="targetUserId" placeholder="Target User ID (لـ broadcast_dm)" />
+        <input id="targetUserId" placeholder="User ID (لـ broadcast_dm)" />
       </div>
-      <textarea id="cmdText" rows="3" style="margin-top:12px" placeholder="نص الرسالة أو وصف البانل..."></textarea>
+      <textarea id="cmdText" rows="3" style="width:100%;margin-top:12px;box-sizing:border-box" placeholder="النص أو الوصف..."></textarea>
       <div class="row" style="margin-top:12px;justify-content:flex-start">
-        <button id="sendCmdBtn">تنفيذ الأمر</button>
-        <button class="secondary" id="refreshLogsBtn">تحديث السجل</button>
+        <button id="sendCmdBtn">إرسال الأمر</button>
+        <button class="secondary" id="refreshBtn">تحديث السجل</button>
       </div>
-      <div id="cmdMsg" class="muted" style="margin-top:10px"></div>
-    </div>
-
-    <div class="card hidden" id="feedbackCard">
-      <h3 style="margin-top:0">تقييم / اقتراح / بلاغ مشكلة</h3>
-      <div class="grid">
-        <select id="fbKind">
-          <option value="rating">تقييم</option>
-          <option value="suggestion">اقتراح</option>
-          <option value="issue">بلاغ مشكلة</option>
-        </select>
-        <select id="fbRating">
-          <option value="5">5 نجوم</option>
-          <option value="4">4 نجوم</option>
-          <option value="3">3 نجوم</option>
-          <option value="2">2 نجوم</option>
-          <option value="1">نجمة واحدة</option>
-        </select>
-      </div>
-      <textarea id="fbMessage" rows="2" style="margin-top:12px" placeholder="اكتب رسالتك هنا..."></textarea>
-      <div style="margin-top:12px">
-        <button id="sendFbBtn">إرسال إلى Discord</button>
-        <span id="fbMsg" class="muted" style="margin-inline-start:10px"></span>
-      </div>
-    </div>
-
-    <div class="card hidden" id="primeCard">
-      <h3 style="margin-top:0">إدارة اشتراكات Prime</h3>
-      <div class="grid">
-        <input id="primeUserId" placeholder="Discord User ID" />
-        <input id="primeDays" type="number" value="30" min="1" placeholder="عدد الأيام" />
-        <select id="primeState">
-          <option value="true">تفعيل Prime</option>
-          <option value="false">إلغاء Prime</option>
-        </select>
-      </div>
-      <div class="row" style="margin-top:12px;justify-content:flex-start">
-        <button id="savePrimeBtn">حفظ الاشتراك</button>
-        <button class="secondary" id="loadUsersBtn">عرض المستخدمين</button>
-      </div>
-      <div id="primeMsg" class="muted" style="margin-top:10px"></div>
-      <pre id="usersBox" style="margin-top:12px">لم يتم تحميل المستخدمين بعد.</pre>
+      <div id="cmdStatus" style="margin-top:10px;color:#93c5fd"></div>
     </div>
 
     <div class="card">
-      <h3 style="margin-top:0">سجل تنفيذ الأوامر</h3>
-      <pre id="logsBox">لا توجد سجلات بعد.</pre>
+      <h3 style="margin-top:0">سجل التنفيذ</h3>
+      <pre id="logsBox">لا توجد نتائج بعد.</pre>
     </div>
   </div>
 
   <script>
-    const q = (id) => document.getElementById(id);
-
-    async function loadBotStatus() {
+    async function refreshBotStatus() {
       try {
         const res = await fetch("/api/bot/status", { credentials: "include" });
         const st = await res.json();
-        const badge = q("botBadge");
-        if (st.online) {
-          badge.className = "badge on";
-          badge.textContent = "متصل";
-          q("statsLine").textContent = `${st.bot_name} — ${st.guilds_count} سيرفر — ${st.members_count} عضو`;
-        } else {
-          badge.className = "badge off";
-          badge.textContent = "غير متصل";
-          q("statsLine").textContent = st.seconds_ago != null ? `آخر نبض منذ ${st.seconds_ago} ثانية` : "لم يصل نبض من البوت بعد";
-        }
-      } catch {
-        q("statsLine").textContent = "تعذر جلب حالة البوت";
-      }
+        const b = document.getElementById("botBadge");
+        b.className = st.online ? "badge on" : "badge off";
+        b.textContent = st.online ? `البوت: متصل (${st.guilds_count} سيرفر)` : "البوت: غير متصل";
+      } catch {}
     }
 
-    async function loadLogs() {
+    async function refreshLogs() {
       const res = await fetch("/api/responses", { credentials: "include" });
       if (!res.ok) return;
       const data = await res.json();
-      const list = data.responses || [];
-      q("logsBox").textContent = list.length
-        ? list.map(r => `[${r.ok ? "OK" : "ERR"}] ${r.command} (${r.guild_id || "-"}) -> ${r.message}`).join("\n")
-        : "لا توجد سجلات بعد.";
+      const rows = data.responses || [];
+      document.getElementById("logsBox").textContent = rows.length
+        ? rows.map(r => `[${r.ok ? "OK" : "ERR"}] ${r.command} -> ${r.message}`).join("\n")
+        : "لا توجد نتائج بعد.";
     }
 
     async function init() {
-      await loadBotStatus();
-      const params = new URLSearchParams(location.search);
-      const authErr = params.get("auth_error");
-
+      await refreshBotStatus();
+      const err = new URLSearchParams(location.search).get("auth_error");
       const res = await fetch("/auth/me", { credentials: "include" });
       const me = await res.json();
-      const authCard = q("authCard");
+      const authSec = document.getElementById("authSection");
 
       if (!me.authenticated) {
-        authCard.innerHTML = `
-          <div class="row">
-            <div>
-              <h3 style="margin:0">تسجيل الدخول</h3>
-              <div class="muted">${authErr ? `تعذر الدخول (${authErr})` : "سجّل بحساب Discord للوصول إلى لوحة التحكم."}</div>
-            </div>
-            <a href="/auth/discord/login"><button>دخول عبر Discord</button></a>
-          </div>
-        `;
+        authSec.innerHTML = `<p>${err ? `تعذر الدخول (${err})` : "سجّل بحساب Discord للدخول إلى الأوامر."}</p><a href="/auth/discord/login"><button>دخول عبر Discord</button></a>`;
         return;
       }
 
       const name = me.global_name || me.username || me.user_id;
-      const avatar = me.avatar
-        ? `https://cdn.discordapp.com/avatars/${me.user_id}/${me.avatar}.png?size=128`
-        : "https://cdn.discordapp.com/embed/avatars/0.png";
-
-      authCard.innerHTML = `
-        <div class="row">
-          <div class="row" style="justify-content:flex-start">
-            <img class="avatar" src="${avatar}" alt="avatar" />
-            <div>
-              <b>${name}</b>
-              <div class="muted">ID: ${me.user_id} ${me.is_admin ? "• مشرف" : ""}</div>
-            </div>
-          </div>
-          <button class="secondary" id="logoutBtn">تسجيل الخروج</button>
-        </div>
-      `;
-      q("logoutBtn").onclick = async () => {
+      authSec.innerHTML = `<div class="row"><div>مرحباً <b>${name}</b> (${me.user_id})</div><button class="secondary" id="logoutBtn">خروج</button></div>`;
+      document.getElementById("logoutBtn").onclick = async () => {
         await fetch("/auth/logout", { method: "POST", credentials: "include" });
         location.href = "/";
       };
 
-      q("feedbackCard").classList.remove("hidden");
-      if (me.is_admin) {
-        q("panelCard").classList.remove("hidden");
-        q("primeCard").classList.remove("hidden");
-        await loadLogs();
-      }
+      document.getElementById("panelSection").style.display = "block";
+      await refreshLogs();
 
-      q("sendCmdBtn").onclick = async () => {
-        const text = q("cmdText").value.trim();
+      document.getElementById("sendCmdBtn").onclick = async () => {
+        const text = document.getElementById("cmdText").value.trim();
         const payload = {
-          guild_id: q("guildId").value.trim() || "1583842545463599176",
-          channel_id: q("channelId").value.trim(),
-          command: q("cmdName").value,
+          guild_id: document.getElementById("guildId").value.trim() || "1583842545463599176",
+          channel_id: document.getElementById("channelId").value.trim(),
+          command: document.getElementById("cmdName").value,
           data: {
-            user_id: q("targetUserId").value.trim(),
+            user_id: document.getElementById("targetUserId").value.trim(),
             text,
-            title: "لوحة التحقق",
-            description: text || "اضغط للتحقق من حسابك."
+            title: "التحقق",
+            description: text || "اضغط للتحقق."
           }
         };
         const r = await fetch("/api/commands", {
@@ -279,52 +117,15 @@
           body: JSON.stringify(payload)
         });
         const out = await r.json();
-        q("cmdMsg").textContent = r.ok ? `تم إرسال الأمر (${out.command_id})` : (out.detail || "فشل الإرسال");
-        setTimeout(loadLogs, 2000);
+        document.getElementById("cmdStatus").textContent = r.ok ? `تم الإرسال: ${out.command_id}` : (out.detail || "فشل الإرسال");
+        setTimeout(refreshLogs, 2000);
       };
 
-      q("refreshLogsBtn").onclick = loadLogs;
-
-      q("sendFbBtn").onclick = async () => {
-        const kind = q("fbKind").value;
-        const r = await fetch("/api/feedback", {
-          method: "POST",
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            kind,
-            rating: kind === "rating" ? Number(q("fbRating").value) : null,
-            message: q("fbMessage").value.trim()
-          })
-        });
-        const out = await r.json();
-        q("fbMsg").textContent = r.ok ? "تم الإرسال إلى Discord" : (out.detail || "تعذر الإرسال");
-      };
-
-      q("savePrimeBtn").onclick = async () => {
-        const r = await fetch("/api/admin/prime", {
-          method: "POST",
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            user_id: q("primeUserId").value.trim(),
-            prime: q("primeState").value === "true",
-            days: Number(q("primeDays").value || 30)
-          })
-        });
-        const out = await r.json();
-        q("primeMsg").textContent = r.ok ? "تم حفظ الاشتراك" : (out.detail || "تعذر الحفظ");
-      };
-
-      q("loadUsersBtn").onclick = async () => {
-        const r = await fetch("/api/admin/users", { credentials: "include" });
-        const out = await r.json();
-        q("usersBox").textContent = JSON.stringify(out.users || [], null, 2);
-      };
+      document.getElementById("refreshBtn").onclick = refreshLogs;
     }
 
     init();
-    setInterval(loadBotStatus, 10000);
+    setInterval(refreshBotStatus, 10000);
   </script>
 </body>
 </html>
