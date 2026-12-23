@@ -149,6 +149,21 @@ def _is_prime_user(user_id: str) -> bool:
     return float(entry.get("expires_at", 0)) > time.time()
 
 
+@router.get("/auth/discord/check")
+def auth_discord_check():
+    params = urlencode({
+        "client_id": DISCORD_CLIENT_ID,
+        "redirect_uri": DISCORD_REDIRECT_URI,
+        "response_type": "code",
+        "scope": "identify",
+    })
+    return {
+        "client_id": DISCORD_CLIENT_ID,
+        "redirect_uri": DISCORD_REDIRECT_URI,
+        "authorize_url": f"https://discord.com/oauth2/authorize?{params}",
+    }
+
+
 @router.get("/auth/discord/invite")
 def auth_discord_invite():
     params = urlencode({
