@@ -596,12 +596,27 @@ def get_guild_meta(guild_id: str, session: Dict[str, Any] = Depends(_get_session
     return meta
 
 
+def _normalize_command_name(cmd: str, data: Dict[str, Any]) -> str:
+    c = (cmd or "").strip()
+    if c in ("interior_fines_panel", "interior_panel"):
+        mode = (data.get("panel_mode") or "").strip()
+        if mode in ("citizen_pay_objection", "payment_panel", "07_payment_panel"):
+            return "07_payment_panel"
+    if c in ("payment_panel", "/07_payment_panel"):
+        return "07_payment_panel"
+    if c == "ticket_panel":
+        return "16_ticket_panel"
+    if c == "verify":
+        return "verify_panel"
+    return c
+
+
 def _validate_command_requirements(cmd: str, data: Dict[str, Any]) -> None:
     if cmd == "bot_avatar":
         if not data.get("avatar_base64"):
             raise HTTPException(status_code=400, detail="اختر صورة من الألبوم أولاً")
         return
-    if cmd in ("verify_panel", "verify"):
+    if cmd == "verify_panel":
         if not data.get("channel_id"):
             raise HTTPException(status_code=400, detail="تحديد الروم مطلوب")
         if not data.get("role_id"):
@@ -617,8 +632,8 @@ def _validate_command_requirements(cmd: str, data: Dict[str, Any]) -> None:
             raise HTTPException(status_code=400, detail="اختر الروم داخل السيرفر مطلوب")
         if not data.get("role_id"):
             raise HTTPException(status_code=400, detail="الرتبه التلقائيه 1 الزام مطلوبة")
-    elif cmd in ("16_ticket_panel", "ticket_panel"):
-        menus = [m for m in (data.get("menus") or data.get("options") or []) if str(m).strip()]
+    elif cmd == "16_ticket_panel":
+        menus = [str(m).strip() for m in (data.get("menus") or data.get("options") or []) if str(m).strip()]
         roles = [r for r in (data.get("admin_roles") or data.get("roles") or []) if r]
         if not data.get("channel_id"):
             raise HTTPException(status_code=400, detail="اختر روم ارسال البانل مطلوب")
@@ -629,11 +644,11 @@ def _validate_command_requirements(cmd: str, data: Dict[str, Any]) -> None:
     elif cmd in ("05_bank_panel", "bank_panel"):
         if not data.get("service_channel_id") and not data.get("admin_channel_id"):
             raise HTTPException(status_code=400, detail="اختر روم البنك مطلوب")
-    elif cmd in ("interior_fines_panel", "interior_panel"):
-        mode = (data.get("panel_mode") or "fines_report").strip()
-        if mode == "citizen_pay_objection" and not (data.get("citizen_channel_id") or data.get("channel_id")):
+    elif cmd == "07_payment_panel":
+        if not (data.get("citizen_channel_id") or data.get("channel_id")):
             raise HTTPException(status_code=400, detail="اختر روم بانل تسديد واعتراض المخالفات")
-        if mode == "fines_report" and not (data.get("fines_channel_id") or data.get("channel_id")):
+    elif cmd in ("interior_fines_panel", "interior_panel"):
+        if not (data.get("fines_channel_id") or data.get("channel_id")):
             raise HTTPException(status_code=400, detail="اختر روم بانل رصد المخالفات")
     elif cmd in ("08_phone_panel", "phone_panel"):
         if not data.get("channel_id"):
@@ -658,12 +673,26 @@ def enqueue_dashboard_command(payload: DashboardCommandPayload, session: Dict[st
     gid = str(payload.guild_id).strip()
     _check_guild_access(session, gid)
 
-    cmd = payload.command.strip()
     data = dict(payload.data or {})
+    cmd = _normalize_command_name(payload.command, data)
+
     if "message" in data and isinstance(data["message"], str):
         data["message"] = data["message"].replace("{serve}", "{server}")
     if payload.channel_id and not data.get("channel_id"):
         data["channel_id"] = payload.channel_id
+
+    if cmd == "16_ticket_panel":
+        menus = [str(m).strip() for m in (data.get("menus") or data.get("options") or []) if str(m).strip()][:6]
+        data["menus"] = menus
+        data["options"] = menus
+        roles = [str(r).strip() for r in (data.get("admin_roles") or data.get("roles") or []) if str(r).strip()]
+        data["admin_roles"] = roles
+        data["roles"] = roles
+    elif cmd == "07_payment_panel":
+        ch = str(data.get("citizen_channel_id") or data.get("channel_id") or "").strip()
+        data["channel_id"] = ch
+        data["citizen_channel_id"] = ch
+        data["panel_mode"] = "payment_panel"
 
     _validate_command_requirements(cmd, data)
 
