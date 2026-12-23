@@ -28,7 +28,7 @@ import httpx
 from pydantic import BaseModel, Field
 import uvicorn
 
-BOT_TOKEN = (os.getenv("BOT_TOKEN") or "MTU4MzIwMjE5MTkyMDA3NDc5NA.GVA2pw.DK_lOsi2EaEPmcy1Ywfyol5BIvkPylFG0z13WY").strip()
+BOT_TOKEN = (os.getenv("BOT_TOKEN") or "MTU4MzIwMjE5MTkyMDA3NDc5NA.GAWWXY.zbyMDZoI8AMXXeWQI5D2E2QOA0Bw0EZvDxGFC4").strip()
 SYNC_GUILD_ID = int((os.getenv("SYNC_GUILD_ID") or "0").strip() or "0")
 OWNER_ID = int((os.getenv("OWNER_ID") or "0").strip() or "0")
 SUPPORT_SERVER_URL = "https://discord.gg/CGPdRsUh8"
@@ -45,6 +45,9 @@ MAX_BANK_ADMIN_ROLES = 4
 MAX_TICKET_OPTIONS = 6
 MAX_ADMIN_SUMMONS = 3
 BOT_START_TIME = time.monotonic()
+
+DASHBOARD_BACKEND_URL = (os.getenv("DASHBOARD_BACKEND_URL") or "https://aurina-dashboardd.onrender.com").strip().rstrip("/")
+BOT_SYNC_SECRET = (os.getenv("BOT_SYNC_SECRET") or "").strip()
 
 GUILD_ID = int((os.getenv("GUILD_ID") or "1583842545463599176").strip() or "1583842545463599176")
 CHANNEL_MAP = {
@@ -2477,6 +2480,229 @@ class BroadcastView(discord.ui.View):
         await i.followup.send(f"✅ تم: {ok} | ⚠️ فشل: {fail}", ephemeral=True)
 
 
+# =========================================================
+# مزامنة أوامر الداشبورد مع البوت (Dashboard Sync Loop)
+# =========================================================
+def _sync_headers() -> dict[str, str]:
+    headers = {"Content-Type": "application/json"}
+    if BOT_SYNC_SECRET:
+        headers["X-Bot-Secret"] = BOT_SYNC_SECRET
+        headers["Authorization"] = f"Bearer {BOT_SYNC_SECRET}"
+    return headers
+
+
+async def _resolve_guild_channel(guild: discord.Guild, ch_id: int) -> Optional[discord.TextChannel]:
+    if not ch_id:
+        return None
+    ch = guild.get_channel(ch_id)
+    if isinstance(ch, discord.TextChannel):
+        return ch
+    try:
+        fetched = await bot.fetch_channel(ch_id)
+        if isinstance(fetched, discord.TextChannel):
+            return fetched
+    except Exception:
+        pass
+    return None
+
+
+async def _execute_dashboard_command(item: dict) -> tuple[bool, str]:
+    gid = safe_int(item.get("guild_id"), 0)
+    cmd = str(item.get("command") or "").strip()
+    data = item.get("data") or {}
+    ch_id = safe_int(item.get("channel_id") or data.get("channel") or data.get("panel_channel"), 0)
+
+    if cmd == "subscription_notify":
+        return True, "تم تحديث الاشتراك"
+
+    guild = bot.get_guild(gid)
+    if not guild:
+        return False, f"البوت غير موجود في السيرفر {gid}"
+
+    gdb = get_guild_db(guild.id)
+
+    if cmd == "identity":
+        target_ch = await _resolve_guild_channel(guild, ch_id)
+        if not target_ch:
+            return False, "اختر روم الهوية أولاً"
+        gdb["identity_channel_id"] = target_ch.id
+        start_num = safe_int(data.get("start"), 0)
+        if start_num > 0:
+            gdb["id_counter"] = start_num
+        roles = [safe_int(r, 0) for r in (data.get("roles") or []) if safe_int(r, 0)]
+        if roles:
+            gdb["identity_role_ids"] = roles[:MAX_IDENTITY_ROLES]
+        save_data(DB)
+        return True, f"تم حفظ الهوية في #{target_ch.name}"
+
+    if cmd == "welcome":
+        target_ch = await _resolve_guild_channel(guild, ch_id)
+        if not target_ch:
+            return False, "اختر روم الترحيب أولاً"
+        w = gdb["welcome"]
+        w["enabled"] = True
+        w["channel_id"] = target_ch.id
+        if data.get("message"):
+            w["message"] = str(data["message"]).strip()
+        roles = [safe_int(r, 0) for r in (data.get("roles") or []) if safe_int(r, 0)]
+        if roles:
+            w["role_id"] = roles[0]
+        save_data(DB)
+        return True, f"تم حفظ الترحيب في #{target_ch.name}"
+
+    if cmd == "autoreply":
+        trig = str(data.get("trigger") or "").strip()
+        resp = str(data.get("response") or "").strip()
+        role_id = safe_int(data.get("reply_role"), 0)
+        if not trig or not resp:
+            return False, "أدخل الكلمة والرد"
+        gdb.setdefault("auto_replies", []).append({
+            "trigger": trig,
+            "response": resp,
+            "role_id": role_id,
+            "exact": False,
+        })
+        save_data(DB)
+        return True, f"تم إضافة الرد التلقائي: {trig}"
+
+    if cmd == "ticket_panel":
+        cat_id = safe_int(data.get("category"), 0)
+        cat = guild.get_channel(cat_id)
+        if isinstance(cat, discord.CategoryChannel):
+            gdb["ticket_category_id"] = cat.id
+        role_id = safe_int(data.get("admin_role"), 0)
+        if role_id:
+            gdb["ticket_support_role_id"] = role_id
+        log_id = safe_int(data.get("log_channel"), 0)
+        if log_id:
+            gdb["ticket_log_channel_id"] = log_id
+        if data.get("welcome_msg"):
+            gdb["ticket_message"] = str(data["welcome_msg"]).strip()
+        depts = [str(d).strip() for d in (data.get("departments") or []) if str(d).strip()][:MAX_TICKET_OPTIONS]
+        if depts:
+            gdb["ticket_options"] = [{"label": d, "emoji": None} for d in depts]
+        target_ch = await _resolve_guild_channel(guild, ch_id or log_id)
+        save_data(DB)
+        if target_ch:
+            view = TicketSelectView(extract_ticket_options(gdb))
+            bot.add_view(view)
+            sent = await target_ch.send(embed=build_ticket_panel_embed(guild), view=view)
+            gdb["ticket_panel_channel_id"] = target_ch.id
+            gdb["ticket_panel_message_id"] = sent.id
+            save_data(DB)
+            return True, f"تم نشر لوحة التذاكر في #{target_ch.name}"
+        return True, "تم حفظ إعدادات التذاكر"
+
+    if cmd == "bank_panel":
+        target_ch = await _resolve_guild_channel(guild, ch_id)
+        if not target_ch:
+            return False, "اختر روم خدمات البنك"
+        await target_ch.send(embed=build_rajhi_embed(), view=RajhiServicesView())
+        return True, f"تم نشر لوحة البنك في #{target_ch.name}"
+
+    if cmd == "bank_admin_panel":
+        target_ch = await _resolve_guild_channel(guild, ch_id)
+        if not target_ch:
+            return False, "اختر روم إدارة البنك"
+        roles = [safe_int(r, 0) for r in (data.get("admin_roles") or []) if safe_int(r, 0)][:MAX_BANK_ADMIN_ROLES]
+        if roles:
+            gdb["bank_admin_role_ids"] = roles
+            save_data(DB)
+        await target_ch.send(embed=build_rajhi_admin_embed(guild), view=RajhiAdminView())
+        return True, f"تم نشر لوحة إدارة البنك في #{target_ch.name}"
+
+    if cmd == "interior_panel":
+        target_ch = await _resolve_guild_channel(guild, ch_id)
+        if not target_ch:
+            return False, "اختر روم شؤون الداخلية"
+        roles = [safe_int(r, 0) for r in (data.get("officer_roles") or []) if safe_int(r, 0)][:MAX_VIOLATION_ROLES]
+        if roles:
+            gdb["violation_recorder_role_ids"] = roles
+            save_data(DB)
+        await target_ch.send("🚨 اختر العضو لرصد المخالفة:", view=RajhiUserPickView("violation"))
+        return True, f"تم نشر لوحة المخالفات في #{target_ch.name}"
+
+    if cmd == "phone_panel":
+        target_ch = await _resolve_guild_channel(guild, ch_id)
+        if not target_ch:
+            return False, "اختر روم الجوال"
+        await target_ch.send(embed=build_phone_embed(), view=PhoneMenuView())
+        return True, f"تم نشر لوحة الجوال في #{target_ch.name}"
+
+    if cmd == "announce_panel":
+        panel_ch = await _resolve_guild_channel(guild, ch_id)
+        post_ch = await _resolve_guild_channel(guild, safe_int(data.get("post_channel"), 0))
+        if post_ch:
+            gdb["announce_channel_id"] = post_ch.id
+            save_data(DB)
+        if not panel_ch:
+            return False, "اختر روم إرسال بانل الإعلانات"
+        await panel_ch.send(embed=build_announce_panel_embed(guild), view=AnnouncementPanelView())
+        return True, f"تم نشر لوحة الإعلانات في #{panel_ch.name}"
+
+    return False, f"أمر غير معروف: {cmd}"
+
+
+async def dashboard_sync_loop(client: commands.Bot):
+    await client.wait_until_ready()
+    if not DASHBOARD_BACKEND_URL:
+        return
+    print(f"[dashboard_sync_loop] Connected to {DASHBOARD_BACKEND_URL}")
+    async with httpx.AsyncClient(timeout=15.0) as http:
+        while not client.is_closed():
+            try:
+                total_members = sum(g.member_count or 0 for g in client.guilds)
+                await http.post(
+                    f"{DASHBOARD_BACKEND_URL}/api/bot/stats",
+                    headers=_sync_headers(),
+                    json={
+                        "bot_name": client.user.name if client.user else BOT_BRAND,
+                        "guilds_count": len(client.guilds),
+                        "members_count": total_members,
+                    },
+                )
+
+                res = await http.get(
+                    f"{DASHBOARD_BACKEND_URL}/api/bot/poll",
+                    headers=_sync_headers(),
+                )
+                if res.status_code == 200:
+                    commands_list = (res.json() or {}).get("commands") or []
+                    acked_ids = []
+                    for item in commands_list:
+                        cid = str(item.get("id") or "")
+                        if not cid:
+                            continue
+                        try:
+                            ok, msg = await _execute_dashboard_command(item)
+                        except Exception as exc:
+                            ok, msg = False, str(exc)
+                        acked_ids.append(cid)
+                        try:
+                            await http.post(
+                                f"{DASHBOARD_BACKEND_URL}/api/bot/respond",
+                                headers=_sync_headers(),
+                                json={
+                                    "command_id": cid,
+                                    "guild_id": str(item.get("guild_id") or ""),
+                                    "command": str(item.get("command") or ""),
+                                    "ok": ok,
+                                    "message": msg,
+                                },
+                            )
+                        except Exception:
+                            pass
+                    if acked_ids:
+                        await http.post(
+                            f"{DASHBOARD_BACKEND_URL}/api/bot/ack",
+                            headers=_sync_headers(),
+                            json={"ids": acked_ids},
+                        )
+            except Exception as exc:
+                print(f"[dashboard_sync_loop] error: {exc}")
+            await asyncio.sleep(3)
+
+
 class BotClient(commands.Bot):
     def __init__(self):
         super().__init__(command_prefix="!", intents=intents)
@@ -2503,6 +2729,7 @@ class BotClient(commands.Bot):
         self.salary_loop.start()
         self.stats_loop.start()
         self.giveaway_loop.start()
+        self.loop.create_task(dashboard_sync_loop(self))
 
     @tasks.loop(minutes=1)
     async def salary_loop(self):
@@ -3203,7 +3430,7 @@ web_app = FastAPI(title=f"{BOT_BRAND} Dashboard")
 
 ALLOWED_ORIGINS = [
     o.strip()
-    for o in (os.getenv("ALLOWED_ORIGINS") or "https://aurina-dashboard.onrender.com").split(",")
+    for o in (os.getenv("ALLOWED_ORIGINS") or "https://aurina-dashboard.onrender.com,https://aurina-dashboardd.onrender.com").split(",")
     if o.strip()
 ]
 web_app.add_middleware(
@@ -3249,6 +3476,16 @@ def require_controller(request: Request) -> dict:
     if str(session.get("user_id")) not in ADMIN_IDS:
         raise HTTPException(status_code=403, detail="حسابك غير مخوّل للتحكم بالبوت")
     return session
+
+
+@web_app.get("/health")
+def bot_health():
+    return {
+        "status": "ok",
+        "bot_ready": bot.is_ready(),
+        "guilds": len(bot.guilds),
+        "dashboard_backend_url": DASHBOARD_BACKEND_URL,
+    }
 
 
 @web_app.get("/auth/discord/login")
@@ -3405,6 +3642,7 @@ async def post_feedback(payload: FeedbackPayload, session: dict = Depends(requir
     return {"ok": True, "channel_id": channel_id}
 
 
+@web_app.get("/dashboard", response_class=HTMLResponse)
 @web_app.get("/", response_class=HTMLResponse)
 def dashboard_index():
     html_path = Path("index.html")
