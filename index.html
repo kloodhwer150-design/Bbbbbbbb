@@ -1,505 +1,742 @@
-<!doctype html>
+import base64
+import json
+import os
+import re
+import secrets
+import threading
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlencode
+
+import httpx
+from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from pydantic import BaseModel, Field
+
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
+APP_TITLE = "ORINA BOT Dashboard"
+DISCORD_API_BASE = "https://discord.com/api/v10"
+DEFAULT_REDIRECT_URI = "https://aurina-dashboardd.onrender.com/auth/discord/callback"
+BOT_CLIENT_ID = "1583202191920074794"
+OWNER_ID = "1306531127242129462"
+OWNER_HANDLE = "xn_9o"
+DATA_FILE = Path(os.getenv("ORINA_DATA_FILE", "orina_data.json"))
+SESSION_COOKIE_NAME = "orina_session"
+SESSION_MAX_AGE = 86400 * 7
+
+STATE_LOCK = threading.Lock()
+OAUTH_STATES: dict[str, float] = {}
+
+DEFAULT_STORE: dict[str, Any] = {
+    "sessions": {},
+    "guild_configs": {},
+    "bot_commands_queue": [],
+    "owner_inbox": [],
+    "bot_profile": {"name": "ORINA BOT", "avatar_data_url": ""},
+}
+
+
+def _clean_env(*names: str) -> str:
+    for n in names:
+        v = os.getenv(n)
+        if v and v.strip():
+            return v.strip()
+    return ""
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _load_store() -> dict[str, Any]:
+    with STATE_LOCK:
+        if not DATA_FILE.exists():
+            store = json.loads(json.dumps(DEFAULT_STORE))
+            DATA_FILE.write_text(json.dumps(store, ensure_ascii=False, indent=2), encoding="utf-8")
+            return store
+        try:
+            raw = json.loads(DATA_FILE.read_text(encoding="utf-8"))
+            merged = json.loads(json.dumps(DEFAULT_STORE))
+            merged.update(raw)
+            return merged
+        except Exception:
+            return json.loads(json.dumps(DEFAULT_STORE))
+
+
+def _save_store(store: dict[str, Any]) -> None:
+    with STATE_LOCK:
+        tmp = DATA_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(store, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(DATA_FILE)
+
+
+def _bot_headers() -> dict[str, str] | None:
+    token = _clean_env("DISCORD_BOT_TOKEN", "BOT_TOKEN")
+    return {"Authorization": f"Bot {token}"} if token else None
+
+
+def _snowflake(val: str | None) -> str:
+    s = re.sub(r"\D", "", str(val or ""))
+    return s if len(s) >= 15 else ""
+
+
+def get_oauth_config() -> dict[str, str]:
+    client_id = _clean_env("DISCORD_CLIENT_ID", "CLIENT_ID", "APPLICATION_ID") or BOT_CLIENT_ID
+    client_secret = _clean_env("DISCORD_CLIENT_SECRET", "CLIENT_SECRET")
+    redirect_uri = _clean_env("DISCORD_REDIRECT_URI", "REDIRECT_URI") or DEFAULT_REDIRECT_URI
+    if not client_id or not client_secret:
+        raise HTTPException(status_code=500, detail="إعدادات Discord OAuth2 غير مكتملة")
+    return {"client_id": client_id, "client_secret": client_secret, "redirect_uri": redirect_uri}
+
+
+def _get_session(request: Request, store: dict[str, Any]) -> dict[str, Any] | None:
+    sid = request.cookies.get(SESSION_COOKIE_NAME)
+    if not sid:
+        return None
+    sess = store.get("sessions", {}).get(sid)
+    if not sess:
+        return None
+    if time.time() - sess.get("created_at", time.time()) > SESSION_MAX_AGE:
+        store["sessions"].pop(sid, None)
+        _save_store(store)
+        return None
+    return sess
+
+
+async def _discord_post_message(channel_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    headers = _bot_headers()
+    cid = _snowflake(channel_id)
+    if not headers or not cid:
+        return {"ok": False, "reason": "missing_bot_token_or_channel"}
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        res = await client.post(
+            f"{DISCORD_API_BASE}/channels/{cid}/messages",
+            headers={**headers, "Content-Type": "application/json"},
+            json=payload,
+        )
+        return {"ok": res.status_code in (200, 201), "status": res.status_code}
+
+
+async def _discord_patch_avatar(avatar_data_url: str) -> dict[str, Any]:
+    headers = _bot_headers()
+    if not headers or not avatar_data_url:
+        return {"ok": False, "reason": "missing_bot_token_or_image"}
+    m = re.match(r"^data:(image/[a-zA-Z0-9+.-]+);base64,(.+)$", avatar_data_url)
+    if not m:
+        return {"ok": False, "reason": "invalid_image"}
+    mime, b64 = m.group(1), m.group(2)
+    try:
+        raw = base64.b64decode(b64, validate=True)
+        if len(raw) > 8 * 1024 * 1024:
+            return {"ok": False, "reason": "image_too_large"}
+    except Exception:
+        return {"ok": False, "reason": "decode_error"}
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        res = await client.patch(
+            f"{DISCORD_API_BASE}/users/@me",
+            headers={**headers, "Content-Type": "application/json"},
+            json={"avatar": f"data:{mime};base64,{b64}"},
+        )
+        return {"ok": res.status_code == 200, "status": res.status_code}
+
+
+class CommandPayload(BaseModel):
+    guild_id: str = "default"
+    command: str
+    channel_id: str | None = None
+    data: dict[str, Any] = Field(default_factory=dict)
+
+
+class PrimeAvatarPayload(BaseModel):
+    avatar_data_url: str
+
+
+class InboxPayload(BaseModel):
+    kind: str  # rating | issue | suggestion
+    guild_id: str = "default"
+    title: str = ""
+    message: str = ""
+    stars: int | None = None
+
+
+app = FastAPI(title=APP_TITLE)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "bot": "ORINA BOT", "bot_token_configured": bool(_bot_headers())}
+
+
+@app.get("/auth/discord/login")
+def discord_login():
+    cfg = get_oauth_config()
+    state = secrets.token_urlsafe(24)
+    OAUTH_STATES[state] = time.time()
+    params = urlencode({
+        "client_id": cfg["client_id"],
+        "response_type": "code",
+        "redirect_uri": cfg["redirect_uri"],
+        "scope": "identify guilds",
+        "state": state,
+    })
+    return RedirectResponse(f"https://discord.com/api/oauth2/authorize?{params}")
+
+
+@app.get("/auth/discord/callback")
+async def discord_callback(code: str | None = None, state: str | None = None, error: str | None = None):
+    if error:
+        raise HTTPException(status_code=400, detail=f"رفض Discord: {error}")
+    cfg = get_oauth_config()
+    ts = OAUTH_STATES.pop(state or "", None)
+    if not code or not ts or time.time() - ts > 900:
+        raise HTTPException(status_code=400, detail="رمز التحقق غير صالح أو منتهي")
+
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        tok = await client.post(
+            f"{DISCORD_API_BASE}/oauth2/token",
+            data={
+                "client_id": cfg["client_id"],
+                "client_secret": cfg["client_secret"],
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": cfg["redirect_uri"],
+            },
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+        )
+        if tok.status_code != 200:
+            raise HTTPException(status_code=400, detail="فشل تبديل الكود مع Discord")
+        access = tok.json().get("access_token")
+        headers = {"Authorization": f"Bearer {access}"}
+        user_res = await client.get(f"{DISCORD_API_BASE}/users/@me", headers=headers)
+        guilds_res = await client.get(f"{DISCORD_API_BASE}/users/@me/guilds", headers=headers)
+
+    store = _load_store()
+    sid = secrets.token_urlsafe(32)
+    store["sessions"][sid] = {
+        "user": user_res.json() if user_res.status_code == 200 else {},
+        "guilds": guilds_res.json() if guilds_res.status_code == 200 else [],
+        "created_at": time.time(),
+    }
+    _save_store(store)
+
+    res = RedirectResponse(url="/dashboard")
+    res.set_cookie(SESSION_COOKIE_NAME, sid, httponly=True, secure=True, samesite="lax", max_age=SESSION_MAX_AGE)
+    return res
+
+
+@app.get("/auth/discord/logout")
+def logout(request: Request):
+    store = _load_store()
+    sid = request.cookies.get(SESSION_COOKIE_NAME)
+    if sid and sid in store.get("sessions", {}):
+        store["sessions"].pop(sid, None)
+        _save_store(store)
+    res = RedirectResponse(url="/")
+    res.delete_cookie(SESSION_COOKIE_NAME)
+    return res
+
+
+@app.get("/api/me")
+def api_me(request: Request):
+    store = _load_store()
+    sess = _get_session(request, store)
+    if not sess:
+        raise HTTPException(status_code=401, detail="غير مسجل دخول")
+    user = sess.get("user", {})
+    is_owner = str(user.get("id")) == OWNER_ID or str(user.get("username", "")).lower() == OWNER_HANDLE
+    return {"user": user, "is_owner": is_owner, "guilds": sess.get("guilds", [])}
+
+
+@app.get("/api/overview")
+async def api_overview(request: Request):
+    store = _load_store()
+    sess = _get_session(request, store)
+    if not sess:
+        raise HTTPException(status_code=401, detail="غير مسجل دخول")
+
+    headers = _bot_headers()
+    guilds_out: list[dict[str, Any]] = []
+    if headers:
+        async with httpx.AsyncClient(timeout=12.0) as client:
+            g_res = await client.get(f"{DISCORD_API_BASE}/users/@me/guilds", headers=headers)
+            if g_res.status_code == 200:
+                for g in g_res.json()[:35]:
+                    gid = str(g["id"])
+                    c_res = await client.get(f"{DISCORD_API_BASE}/guilds/{gid}/channels", headers=headers)
+                    chans = []
+                    if c_res.status_code == 200:
+                        for c in c_res.json():
+                            if c.get("type") in (0, 4, 5):
+                                prefix = "📁 " if c.get("type") == 4 else "# "
+                                chans.append({"id": str(c["id"]), "name": f"{prefix}{c.get('name', '')}"})
+                    icon = f"https://cdn.discordapp.com/icons/{gid}/{g['icon']}.png?size=128" if g.get("icon") else ""
+                    guilds_out.append({"id": gid, "name": g.get("name", gid), "icon": icon, "channels": chans})
+
+    if not guilds_out:
+        for g in sess.get("guilds", []):
+            gid = str(g["id"])
+            icon = f"https://cdn.discordapp.com/icons/{gid}/{g['icon']}.png?size=128" if g.get("icon") else ""
+            guilds_out.append({"id": gid, "name": g.get("name", gid), "icon": icon, "channels": []})
+
+    return {"guilds": guilds_out, "configs": store.get("guild_configs", {})}
+
+
+@app.post("/api/command")
+async def api_command(payload: CommandPayload, request: Request):
+    store = _load_store()
+    sess = _get_session(request, store)
+    if not sess:
+        raise HTTPException(status_code=401, detail="غير مسجل دخول")
+
+    gid = str(payload.guild_id or "default")
+    cmd = payload.command
+    data = payload.data or {}
+
+    if cmd == "ticket_panel":
+        depts = [str(x).strip() for x in (data.get("departments") or []) if str(x).strip()][:7]
+        extras = [str(x) for x in (data.get("extra_fields") or [])][:15]
+        while len(extras) < 15:
+            extras.append("")
+        data["departments"] = depts
+        data["extra_fields"] = extras
+
+    if cmd == "bank_admin_panel":
+        roles = [str(x).strip() for x in (data.get("admin_roles") or []) if str(x).strip()][:5]
+        data["admin_roles"] = roles
+
+    if cmd == "interior_panel":
+        roles = [str(x).strip() for x in (data.get("officer_roles") or []) if str(x).strip()][:5]
+        data["officer_roles"] = roles
+
+    gcfg = store.setdefault("guild_configs", {}).setdefault(gid, {})
+    gcfg[cmd] = {**data, "updated_at": _now_iso(), "updated_by": str(sess.get("user", {}).get("id", ""))}
+
+    queue_item = {"id": secrets.token_hex(8), "guild_id": gid, "command": cmd, "channel_id": payload.channel_id, "data": data, "at": _now_iso()}
+    store["bot_commands_queue"].append(queue_item)
+    _save_store(store)
+
+    target_ch = payload.channel_id or data.get("panel_channel") or data.get("channel") or data.get("log_channel") or ""
+    discord_res = {"ok": False}
+    if _snowflake(target_ch) and _bot_headers():
+        embed = {"title": f"ORINA BOT — {cmd}", "description": f"تم تحديث وإرسال إعدادات **{cmd}** من اللوحة.", "color": 0xF5C451}
+        discord_res = await _discord_post_message(str(target_ch), {"embeds": [embed]})
+
+    return {"ok": True, "queued": queue_item, "discord": discord_res}
+
+
+@app.post("/api/prime/avatar")
+async def api_prime_avatar(payload: PrimeAvatarPayload, request: Request):
+    store = _load_store()
+    sess = _get_session(request, store)
+    if not sess:
+        raise HTTPException(status_code=401, detail="غير مسجل دخول")
+    store["bot_profile"]["avatar_data_url"] = payload.avatar_data_url
+    _save_store(store)
+    discord_res = await _discord_patch_avatar(payload.avatar_data_url)
+    return {"ok": True, "discord": discord_res}
+
+
+@app.post("/api/inbox")
+async def api_inbox(payload: InboxPayload, request: Request):
+    store = _load_store()
+    sess = _get_session(request, store)
+    if not sess:
+        raise HTTPException(status_code=401, detail="غير مسجل دخول")
+    user = sess.get("user", {})
+    entry = {
+        "id": int(time.time() * 1000),
+        "kind": payload.kind,
+        "guild_id": payload.guild_id,
+        "sender": f"@{user.get('username', 'user')} ({user.get('id', '')})",
+        "title": payload.title,
+        "stars": payload.stars,
+        "message": payload.message,
+        "at": _now_iso(),
+    }
+    store["owner_inbox"].insert(0, entry)
+    store["owner_inbox"] = store["owner_inbox"][:500]
+    _save_store(store)
+    return {"ok": True}
+
+
+@app.get("/api/owner/inbox")
+def api_owner_inbox(request: Request):
+    store = _load_store()
+    sess = _get_session(request, store)
+    if not sess:
+        raise HTTPException(status_code=401, detail="غير مسجل دخول")
+    user = sess.get("user", {})
+    is_owner = str(user.get("id")) == OWNER_ID or str(user.get("username", "")).lower() == OWNER_HANDLE
+    if not is_owner:
+        raise HTTPException(status_code=403, detail="للمالك فقط")
+    return {"inbox": store.get("owner_inbox", [])}
+
+
+@app.get("/api/bot/commands")
+def api_bot_commands(x_bot_secret: str | None = Header(default=None)):
+    secret = _clean_env("BOT_SYNC_SECRET")
+    if secret and x_bot_secret != secret:
+        raise HTTPException(status_code=403, detail="غير مصرح")
+    store = _load_store()
+    items = list(store.get("bot_commands_queue", []))
+    store["bot_commands_queue"] = []
+    _save_store(store)
+    return {"commands": items, "configs": store.get("guild_configs", {})}
+
+
+DASHBOARD_HTML = """<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>ORINA BOT — لوحة التحكم</title>
+  <title>ORINA BOT</title>
   <style>
     :root {
-      --bg-top: #071633;
-      --bg-bot: #030917;
-      --card: rgba(10, 28, 66, 0.92);
-      --card-2: rgba(5, 16, 40, 0.92);
-      --line: rgba(96, 165, 250, 0.25);
-      --gold: #f5c451;
-      --blue: #2563eb;
-      --blue-2: #3b82f6;
-      --text: #eff6ff;
-      --muted: #93c5fd;
+      --bg:#060c1b; --card:#0d1933; --card2:#071024; --line:rgba(96,165,250,.24);
+      --gold:#f5c451; --blue:#2563eb; --text:#f3f4f6; --muted:#93c5fd;
     }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      min-height: 100vh;
-      color: var(--text);
-      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-      background:
-        radial-gradient(circle at 20% 10%, rgba(59,130,246,0.22), transparent 45%),
-        linear-gradient(180deg, var(--bg-top), var(--bg-bot));
-    }
-    .hidden { display: none !important; }
-
-    /* شريط علوي */
-    header.topbar {
-      position: sticky; top: 0; z-index: 40;
-      display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      padding: 12px 16px;
-      background: rgba(4, 12, 30, 0.94);
-      border-bottom: 1px solid var(--line);
-      backdrop-filter: blur(10px);
-    }
-    .brand-row { display: flex; align-items: center; gap: 10px; }
-    .icon-btn {
-      width: 40px; height: 40px; border-radius: 11px;
-      border: 1px solid var(--line); background: var(--card);
-      color: var(--text); font-size: 18px; cursor: pointer;
-    }
-    .brand-title { font-weight: 800; font-size: 16px; }
-    .brand-sub { font-size: 11px; color: var(--muted); }
-
-    /* القائمة الجانبية */
-    .drawer-backdrop {
-      position: fixed; inset: 0; background: rgba(0,0,0,0.65);
-      z-index: 60; display: none;
-    }
-    .drawer-backdrop.open { display: block; }
-    aside.drawer {
-      position: fixed; top: 0; right: -320px; width: 300px; height: 100vh;
-      background: #06122b; border-left: 1px solid var(--line);
-      z-index: 70; padding: 14px; overflow-y: auto;
-      transition: right 0.2s ease;
-    }
-    aside.drawer.open { right: 0; }
-    .drawer-head {
-      display: flex; align-items: center; justify-content: space-between;
-      padding-bottom: 10px; border-bottom: 1px solid var(--line); margin-bottom: 10px;
-    }
-    .drawer-search {
-      width: 100%; padding: 9px 12px; border-radius: 10px;
-      border: 1px solid var(--line); background: var(--card-2); color: var(--text);
-      margin-bottom: 10px;
-    }
-    .drawer-group { font-size: 11px; color: var(--gold); margin: 12px 4px 6px; font-weight: 700; }
-    .nav-item {
-      width: 100%; text-align: right; padding: 10px 12px; border-radius: 10px;
-      border: 1px solid transparent; background: transparent; color: var(--text);
-      font-size: 13px; cursor: pointer; display: flex; justify-content: space-between; align-items: center;
-      margin-bottom: 3px;
-    }
-    .nav-item:hover { background: rgba(59,130,246,0.14); }
-    .nav-item.active {
-      background: rgba(59,130,246,0.24); border-color: var(--blue-2); color: var(--gold); font-weight: 700;
-    }
-
-    /* الحاوية الرئيسية */
-    main { max-width: 780px; margin: 0 auto; padding: 16px 14px 60px; display: grid; gap: 14px; }
-    .card {
-      background: var(--card); border: 1px solid var(--line);
-      border-radius: 18px; padding: 18px;
-      box-shadow: 0 14px 36px rgba(0,0,0,0.35);
-    }
-    .hero-card { text-align: center; padding: 26px 18px; }
-    .pill {
-      display: inline-block; padding: 4px 12px; border-radius: 999px;
-      background: rgba(245,196,81,0.15); border: 1px solid rgba(245,196,81,0.4);
-      color: var(--gold); font-size: 12px; font-weight: 700; margin-bottom: 10px;
-    }
-    h1, h2, h3 { margin: 0 0 8px; }
-    p { margin: 0 0 12px; color: var(--muted); font-size: 14px; line-height: 1.6; }
-
-    label { display: block; font-size: 13px; color: var(--muted); margin-top: 12px; margin-bottom: 4px; }
-    input, select, textarea {
-      width: 100%; padding: 11px 12px; border-radius: 12px;
-      border: 1px solid var(--line); background: var(--card-2); color: var(--text); font-size: 14px;
-    }
-    .btn {
-      width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(147,197,253,0.4);
-      background: linear-gradient(135deg, var(--blue-2), var(--blue));
-      color: #fff; font-weight: 700; font-size: 14px; cursor: pointer; margin-top: 10px;
-      text-decoration: none; display: inline-block; text-align: center;
-    }
-    .btn.gold { background: linear-gradient(135deg, #f5c451, #d97706); color: #081124; border-color: transparent; }
-    .btn.ghost { background: rgba(30,58,138,0.45); }
-    .btn.danger { background: rgba(153,27,27,0.75); border-color: rgba(248,113,113,0.5); }
-
-    .seg-tabs { display: flex; gap: 8px; margin: 10px 0 14px; }
-    .seg-btn {
-      flex: 1; padding: 10px; border-radius: 11px; border: 1px solid var(--line);
-      background: var(--card-2); color: var(--muted); font-weight: 700; cursor: pointer;
-    }
-    .seg-btn.active { background: var(--blue-2); color: #fff; border-color: transparent; }
-
-    /* محرر صورة الترحيب بالسحب */
-    .canvas-stage {
-      position: relative; width: 100%; aspect-ratio: 16 / 9;
-      border-radius: 14px; overflow: hidden; border: 1px solid var(--line);
-      background: #040d21; margin-top: 10px; user-select: none; touch-action: none;
-    }
-    .canvas-stage img.bg { width: 100%; height: 100%; object-fit: cover; display: block; }
-    .draggable-user {
-      position: absolute; left: 22%; top: 55%; transform: translate(-50%, -50%);
-      display: flex; align-items: center; gap: 10px; cursor: grab;
-      background: rgba(3, 9, 23, 0.55); padding: 6px 12px; border-radius: 999px;
-      border: 1px solid rgba(245,196,81,0.6);
-    }
-    .draggable-user img { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; }
-
-    .grid-2 { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
-    .stats-grid { display: grid; gap: 10px; grid-template-columns: repeat(2, 1fr); }
-    .stat-box { background: var(--card-2); border: 1px solid var(--line); border-radius: 14px; padding: 14px; text-align: center; }
-    .stat-num { font-size: 22px; font-weight: 800; color: var(--gold); }
-    .toast {
-      position: fixed; bottom: 18px; left: 18px; right: 18px; max-width: 420px; margin: 0 auto;
-      background: #0f172a; border: 1px solid var(--gold); color: var(--text);
-      padding: 12px 14px; border-radius: 12px; text-align: center; z-index: 90;
-    }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:linear-gradient(180deg,#0b1d42,var(--bg)); color:var(--text); }
+    .hidden { display:none !important; }
+    .wrap { max-width:760px; margin:0 auto; padding:18px 14px 60px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:18px; margin-bottom:14px; }
+    .center { text-align:center; padding:34px 20px; }
+    .btn { display:block; width:100%; padding:13px 14px; border-radius:12px; border:1px solid rgba(147,197,253,.35); background:var(--blue); color:#fff; font-weight:700; text-decoration:none; cursor:pointer; margin-top:10px; }
+    .btn.gold { background:var(--gold); color:#091124; border-color:transparent; }
+    .btn.ghost { background:var(--card2); }
+    label { display:block; font-size:13px; color:var(--muted); margin-top:12px; }
+    input, select, textarea { width:100%; padding:11px 12px; border-radius:12px; border:1px solid var(--line); background:var(--card2); color:var(--text); margin-top:6px; font-size:14px; }
+    .tabs { display:flex; flex-wrap:wrap; gap:7px; margin-bottom:14px; }
+    .tab { padding:9px 12px; border-radius:11px; border:1px solid var(--line); background:var(--card2); color:var(--text); cursor:pointer; font-size:13px; font-weight:700; }
+    .tab.active { background:var(--gold); color:#091124; border-color:transparent; }
+    .preview { margin-top:10px; max-width:220px; max-height:150px; border-radius:12px; border:1px solid var(--line); object-fit:cover; display:block; }
+    .grid2 { display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); }
+    .row { display:flex; gap:8px; align-items:center; margin-top:8px; }
+    .toast { position:fixed; bottom:18px; left:18px; right:18px; max-width:420px; margin:0 auto; background:#0f172a; border:1px solid var(--gold); padding:12px; border-radius:12px; text-align:center; z-index:99; }
+    table { width:100%; border-collapse:collapse; margin-top:10px; }
+    th, td { border-bottom:1px solid var(--line); padding:8px; text-align:right; font-size:13px; }
   </style>
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand-row">
-      <button class="icon-btn" onclick="toggleDrawer(true)">☰</button>
-      <div>
-        <div class="brand-title">ORINA BOT</div>
-        <div class="brand-sub" id="activeServerLabel">اختر سيرفرًا من القائمة</div>
-      </div>
-    </div>
-    <button class="icon-btn" style="width:auto;padding:0 12px;font-size:13px;" onclick="syncFromBackend()">تحديث</button>
-  </header>
-
-  <div id="drawerBackdrop" class="drawer-backdrop" onclick="toggleDrawer(false)"></div>
-  <aside id="drawer" class="drawer">
-    <div class="drawer-head">
-      <strong>أقسام لوحة التحكم</strong>
-      <button class="icon-btn" style="width:32px;height:32px;font-size:14px;" onclick="toggleDrawer(false)">✕</button>
-    </div>
-    <input id="navSearch" class="drawer-search" placeholder="ابحث في الأقسام..." oninput="filterNav()" />
-    <div id="navList"></div>
-    <button class="btn danger" onclick="logout()">تسجيل الخروج</button>
-  </aside>
-
-  <main>
-    <!-- بوابة الدخول -->
-    <section id="loginCard" class="card hero-card">
-      <div class="pill">CONSOLE &amp; MANAGEMENT</div>
-      <h1>لوحة تحكم أورينا</h1>
-      <p>إدارة كاملة لسيرفرك عبر ديسكورد: الترحيب والمغادرة، التفعيل، التذاكر، الهوية، البنك، الحماية، والآراء.</p>
+  <div class="wrap">
+    <section id="loginView" class="card center">
+      <h2 style="margin:0 0 10px;">ORINA BOT</h2>
+      <p style="color:var(--muted);margin:0 0 18px;">سجّل دخولك عبر ديسكورد للوصول إلى أوامر اللوحة</p>
       <a class="btn gold" href="/auth/discord/login">تسجيل الدخول عبر Discord</a>
-      <a class="btn ghost" target="_blank" rel="noopener"
-         href="https://discord.com/oauth2/authorize?client_id=1583202191920074794&permissions=8&scope=bot%20applications.commands">
-        إضافة البوت إلى السيرفر
-      </a>
     </section>
 
-    <!-- اختيار السيرفر -->
-    <section id="serverCard" class="card hidden">
-      <label>السيرفر النشط</label>
-      <select id="guildSelect" onchange="onGuildChange()"></select>
-      <div class="stats-grid" style="margin-top:12px;">
-        <div class="stat-box"><div class="stat-num" id="stGuilds">-</div><div class="brand-sub">السيرفرات</div></div>
-        <div class="stat-box"><div class="stat-num" id="stPing">-</div><div class="brand-sub">الاستجابة</div></div>
+    <section id="appView" class="hidden">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <strong id="userLabel">ORINA BOT</strong>
+          <a class="btn ghost" style="width:auto;margin:0;padding:8px 14px;" href="/auth/discord/logout">خروج</a>
+        </div>
+        <label>السيرفر</label>
+        <select id="guildSelect" onchange="onGuildChange()"></select>
+      </div>
+
+      <div class="tabs" id="tabsBar"></div>
+      <div id="panelHost"></div>
+      <div id="ownerInboxCard" class="card hidden">
+        <h3>وارد المالك</h3>
+        <table><thead><tr><th>النوع</th><th>المرسل</th><th>النص</th></tr></thead><tbody id="inboxBody"></tbody></table>
       </div>
     </section>
-
-    <!-- الأقسام الديناميكية -->
-    <section id="sectionHost" class="hidden"></section>
-  </main>
-
+  </div>
   <div id="toast" class="toast hidden"></div>
 
   <script>
-    const SECTIONS = [
-      { id: "welcome", group: "الترحيب والتلقائي", label: "الترحيب والمغادرة 👋" },
-      { id: "autorole", group: "الترحيب والتلقائي", label: "الرتبة التلقائية 🏷️" },
-      { id: "autoreply", group: "الترحيب والتلقائي", label: "الردود التلقائية AR 🤖" },
-      { id: "shortcuts", group: "الترحيب والتلقائي", label: "الاختصارات SC ⚡" },
-      { id: "embed", group: "الترحيب والتلقائي", label: "إرسال إيمبد نصي 📝" },
-      { id: "logs", group: "الترحيب والتلقائي", label: "اللوقات 📜" },
-      { id: "azkar", group: "الترحيب والتلقائي", label: "الأذكار 📿" },
-      { id: "levels", group: "الترحيب والتلقائي", label: "المستويات 📊" },
-
-      { id: "security", group: "أدوات الحماية", label: "أنظمة الحماية SEC 🛡️" },
-      { id: "badwords", group: "أدوات الحماية", label: "الكلمات المحظورة BW 🚫" },
-
-      { id: "activation", group: "الأنظمة الإدارية", label: "التفعيل ✅" },
-      { id: "tickets", group: "الأنظمة الإدارية", label: "التذاكر 🎫" },
-      { id: "applications", group: "الأنظمة الإدارية", label: "التقديمات 📋" },
-      { id: "warnings", group: "الأنظمة الإدارية", label: "التحذيرات ⚠️" },
-      { id: "admin_status", group: "الأنظمة الإدارية", label: "حالة الإدارة 👑" },
-      { id: "admin_points", group: "الأنظمة الإدارية", label: "نقاط الإدارة ⭐" },
-
-      { id: "identity", group: "أنظمة الرول بلاي", label: "الهوية 🪪" },
-      { id: "bank", group: "أنظمة الرول بلاي", label: "البنك 🏦" },
-      { id: "traffic", group: "أنظمة الرول بلاي", label: "المرور والمخالفات 🚓" },
-      { id: "properties", group: "أنظمة الرول بلاي", label: "العقارات 🏠" },
-      { id: "weapons", group: "أنظمة الرول بلاي", label: "الأسلحة 🔫" },
-      { id: "crafting", group: "أنظمة الرول بلاي", label: "تصنيع الأسلحة 🛠️" },
-      { id: "inventory", group: "أنظمة الرول بلاي", label: "الحقيبة 🎒" },
-      { id: "military", group: "أنظمة الرول بلاي", label: "الشؤون العسكرية 🎖️" },
-      { id: "justice", group: "أنظمة الرول بلاي", label: "وزارة العدل ⚖️" },
-      { id: "reports", group: "أنظمة الرول بلاي", label: "المحاضر 📄" },
-
-      { id: "premium", group: "الحساب والاشتراك", label: "اشتراك Premium ✨" },
-      { id: "access_code", group: "الحساب والاشتراك", label: "رمز الوصول 🔑" },
-      { id: "rate_site", group: "آراء المستخدمين", label: "تقييم الموقع ★" },
-      { id: "reviews", group: "آراء المستخدمين", label: "التقييمات 💬" }
+    const ORDER = [
+      ["identity", "الهوية 🪪"],
+      ["welcome", "الترحيب 🛬"],
+      ["ticket", "التكت 🎫"],
+      ["autoreply", "الرد التلقائي 🤖"],
+      ["bank", "البنك 🏦"],
+      ["interior", "شؤون الداخليه 👮"],
+      ["phone", "الجوال 📱"],
+      ["announce", "ارسل إعلانك 📣"],
+      ["rating", "تـقـيـيـم الـبوت 🤍"],
+      ["issue", "رفع مشكله ⚠️"],
+      ["suggestion", "اقتراحاتكم 🗳️"],
+      ["prime", "البرايم ✨"]
     ];
 
-    let state = {
-      user: null,
-      guilds: [],
-      selectedGuildId: "",
-      activeSection: "welcome",
-      welcomeMode: "welcome",
-      configs: {}
-    };
+    let state = { user: null, isOwner: false, guilds: [], guildId: "", tab: "identity", configs: {} };
 
     function toast(msg) {
       const el = document.getElementById("toast");
-      el.textContent = msg;
-      el.classList.remove("hidden");
-      clearTimeout(toast._t);
-      toast._t = setTimeout(() => el.classList.add("hidden"), 2500);
+      el.textContent = msg; el.classList.remove("hidden");
+      clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.add("hidden"), 2500);
     }
 
-    function toggleDrawer(open) {
-      document.getElementById("drawer").classList.toggle("open", open);
-      document.getElementById("drawerBackdrop").classList.toggle("open", open);
-    }
-
-    function buildNav() {
-      const host = document.getElementById("navList");
-      let currentGroup = "";
-      host.innerHTML = SECTIONS.map(s => {
-        const grp = s.group !== currentGroup ? `<div class="drawer-group">${(currentGroup = s.group)}</div>` : "";
-        return `${grp}<button class="nav-item ${s.id === state.activeSection ? "active" : ""}" data-label="${s.label}" onclick="selectSection('${s.id}')"><span>${s.label}</span></button>`;
-      }).join("");
-    }
-
-    function filterNav() {
-      const q = document.getElementById("navSearch").value.trim().toLowerCase();
-      document.querySelectorAll("#navList .nav-item").forEach(btn => {
-        btn.classList.toggle("hidden", q && !btn.dataset.label.toLowerCase().includes(q));
-      });
-    }
-
-    function selectSection(id) {
-      state.activeSection = id;
-      toggleDrawer(false);
-      buildNav();
-      renderSection();
-    }
-
-    function channelOptions(selected = "") {
-      const g = state.guilds.find(x => String(x.id) === String(state.selectedGuildId));
-      const chans = g?.channels || [];
-      let html = `<option value="">— بدون —</option>`;
-      for (const c of chans) {
-        const sel = String(c.id) === String(selected) ? "selected" : "";
-        html += `<option value="${c.id}" ${sel}># ${c.name}</option>`;
-      }
-      return html;
-    }
-
-    function currentCfg() {
-      const gid = state.selectedGuildId || "default";
-      if (!state.configs[gid]) state.configs[gid] = {};
-      if (!state.configs[gid][state.activeSection]) state.configs[gid][state.activeSection] = {};
-      return state.configs[gid][state.activeSection];
-    }
-
-    function renderSection() {
-      const host = document.getElementById("sectionHost");
-      const sec = SECTIONS.find(s => s.id === state.activeSection) || SECTIONS[0];
-      const cfg = currentCfg();
-
-      if (state.activeSection === "welcome") {
-        const mode = state.welcomeMode;
-        const sub = cfg[mode] || {};
-        host.innerHTML = `
-          <div class="card">
-            <h3>${sec.label}</h3>
-            <div class="seg-tabs">
-              <button class="seg-btn ${mode === "welcome" ? "active" : ""}" onclick="state.welcomeMode='welcome';renderSection();">الترحيب</button>
-              <button class="seg-btn ${mode === "leave" ? "active" : ""}" onclick="state.welcomeMode='leave';renderSection();">المغادرة</button>
-            </div>
-            <label>روم الرسالة</label>
-            <select id="f_channel">${channelOptions(sub.channel)}</select>
-            <div class="grid-2">
-              <div>
-                <label>اللون</label>
-                <select id="f_color">
-                  <option value="blue" ${sub.color === "blue" ? "selected" : ""}>أزرق</option>
-                  <option value="gold" ${sub.color === "gold" ? "selected" : ""}>ذهبي</option>
-                  <option value="dark" ${sub.color === "dark" ? "selected" : ""}>داكن</option>
-                </select>
-              </div>
-              <div>
-                <label>طريقة إرسال الرسالة</label>
-                <select id="f_style">
-                  <option value="container" ${sub.style === "container" ? "selected" : ""}>Container — رسالة داخل حاوية ديسكورد</option>
-                  <option value="embed" ${sub.style === "embed" ? "selected" : ""}>Embed — بطاقة</option>
-                </select>
-              </div>
-            </div>
-            <label>صورة خلفية الترحيب من الألبوم</label>
-            <input type="file" accept="image/*" onchange="onWelcomeBgUpload(this)" />
-            <div class="canvas-stage" id="welcomeStage">
-              ${sub.bg ? `<img class="bg" src="${sub.bg}" alt="bg" />` : ""}
-              <div class="draggable-user" id="dragUser" style="left:${sub.posX ?? 25}%;top:${sub.posY ?? 55}%;">
-                <img src="${state.user?.avatar_url || "https://cdn.discordapp.com/embed/avatars/0.png"}" alt="" />
-                <span>${state.user?.username || "xn_9o"}</span>
-              </div>
-            </div>
-            <label>نص الرسالة</label>
-            <textarea id="f_msg" rows="3" placeholder="أهلًا بك {user} في {server}">${sub.msg || ""}</textarea>
-            <label>النص الإضافي (اختياري)</label>
-            <input id="f_extra" value="${sub.extra || ""}" placeholder="مثال: رقم العضو #{count}" />
-            <button class="btn" onclick="saveWelcome()">حفظ الإعدادات</button>
-          </div>
-        `;
-        enableDrag();
-        return;
-      }
-
-      if (state.activeSection === "activation") {
-        host.innerHTML = `
-          <div class="card">
-            <h3>${sec.label}</h3>
-            <label>روم إرسال بانل التفعيل</label>
-            <select id="a_panel">${channelOptions(cfg.panelChannel)}</select>
-            <label>روم استقبال طلبات الإدارة</label>
-            <select id="a_inbox">${channelOptions(cfg.inboxChannel)}</select>
-            <label>رتبة الإدارة التي يتم منشنها</label>
-            <input id="a_staff" value="${cfg.staffRole || ""}" placeholder="Role ID" />
-            <div class="grid-2">
-              <div><label>رتبة تُعطى عند القبول</label><input id="a_add" value="${cfg.addRole || ""}" placeholder="Role ID" /></div>
-              <div><label>رتبة تُسحب عند القبول</label><input id="a_rem" value="${cfg.removeRole || ""}" placeholder="Role ID" /></div>
-            </div>
-            <label>عنوان بانل التفعيل</label>
-            <input id="a_title" value="${cfg.title || ""}" placeholder="تفعيل الحساب" />
-            <label>وصف بانل التفعيل</label>
-            <textarea id="a_desc" rows="3">${cfg.desc || ""}</textarea>
-            <button class="btn" onclick="saveGeneric({ panelChannel: v('a_panel'), inboxChannel: v('a_inbox'), staffRole: v('a_staff'), addRole: v('a_add'), removeRole: v('a_rem'), title: v('a_title'), desc: v('a_desc') })">حفظ الإعدادات</button>
-          </div>
-        `;
-        return;
-      }
-
-      host.innerHTML = `
-        <div class="card">
-          <h3>${sec.label}</h3>
-          <label>الروم المرتبط</label>
-          <select id="g_channel">${channelOptions(cfg.channel)}</select>
-          <label>الإعدادات / النص / القيم</label>
-          <textarea id="g_notes" rows="4" placeholder="أدخل إعدادات ${sec.label}...">${cfg.notes || ""}</textarea>
-          <button class="btn" onclick="saveGeneric({ channel: v('g_channel'), notes: v('g_notes') })">حفظ وإرسال إلى البوت</button>
-        </div>
-      `;
-    }
-
-    function v(id) { return document.getElementById(id)?.value?.trim() || ""; }
-
-    function onWelcomeBgUpload(input) {
-      const file = input.files?.[0];
-      if (!file) return;
+    function fileToDataUrl(input, cb) {
+      const f = input.files?.[0];
+      if (!f) return;
       const r = new FileReader();
-      r.onload = () => {
-        const cfg = currentCfg();
-        cfg[state.welcomeMode] = { ...(cfg[state.welcomeMode] || {}), bg: String(r.result) };
-        renderSection();
-      };
-      r.readAsDataURL(file);
+      r.onload = () => cb(String(r.result || ""));
+      r.readAsDataURL(f);
     }
 
-    function enableDrag() {
-      const el = document.getElementById("dragUser");
-      const stage = document.getElementById("welcomeStage");
-      if (!el || !stage) return;
-      let dragging = false;
-      el.onpointerdown = e => { dragging = true; el.setPointerCapture(e.pointerId); };
-      el.onpointermove = e => {
-        if (!dragging) return;
-        const rect = stage.getBoundingClientRect();
-        const x = Math.max(10, Math.min(90, ((e.clientX - rect.left) / rect.width) * 100));
-        const y = Math.max(12, Math.min(88, ((e.clientY - rect.top) / rect.height) * 100));
-        el.style.left = x + "%"; el.style.top = y + "%";
-        const cfg = currentCfg();
-        cfg[state.welcomeMode] = { ...(cfg[state.welcomeMode] || {}), posX: Math.round(x), posY: Math.round(y) };
-      };
-      el.onpointerup = () => { dragging = false; };
+    function channelOpts(selected = "") {
+      const g = state.guilds.find(x => String(x.id) === String(state.guildId));
+      const chans = g?.channels || [];
+      return `<option value="">— اختر الروم —</option>` + chans.map(c => `<option value="${c.id}" ${String(c.id)===String(selected)?"selected":""}>${c.name}</option>`).join("");
     }
 
-    async function saveWelcome() {
-      const cfg = currentCfg();
-      const prev = cfg[state.welcomeMode] || {};
-      cfg[state.welcomeMode] = {
-        ...prev,
-        channel: v("f_channel"),
-        color: v("f_color"),
-        style: v("f_style"),
-        msg: v("f_msg"),
-        extra: v("f_extra")
-      };
-      await postCommand("welcome", cfg);
+    function gcfg(key) {
+      return (state.configs?.[state.guildId]?.[key]) || {};
     }
 
-    async function saveGeneric(payload) {
-      const cfg = Object.assign(currentCfg(), payload);
-      await postCommand(state.activeSection, cfg);
+    function renderTabs() {
+      document.getElementById("tabsBar").innerHTML = ORDER.map(([k, label]) =>
+        `<button class="tab ${state.tab===k?"active":""}" onclick="state.tab='${k}';renderTabs();renderPanel();">${label}</button>`
+      ).join("");
     }
 
-    async function postCommand(command, config) {
-      try {
-        const res = await fetch("/api/bot/command", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({ guild_id: state.selectedGuildId || "default", command, config })
-        });
-        toast(res.ok ? "تم حفظ وإرسال الإعدادات للبوت" : "تعذر الإرسال، تحقق من الجلسة");
-      } catch {
-        toast("تعذر الاتصال بالخادم");
+    function renderPanel() {
+      const host = document.getElementById("panelHost");
+      const t = state.tab;
+
+      if (t === "identity") {
+        const c = gcfg("identity");
+        host.innerHTML = `<div class="card">
+          <h3>الهوية 🪪</h3>
+          <label>روم الهوية</label><select id="id_ch">${channelOpts(c.channel)}</select>
+          <label>بداية الهويات</label><input id="id_start" value="${c.start || ""}" placeholder="1000" />
+          <label>صورة الهوية من المعرض</label><input type="file" accept="image/*" onchange="fileToDataUrl(this,u=>{window._idImg=u;document.getElementById('id_prev').src=u;})" />
+          <img id="id_prev" class="preview" src="${c.image || ""}" />
+          <button class="btn gold" onclick="sendCmd('identity',{channel:val('id_ch'),start:val('id_start'),image:window._idImg||gcfg('identity').image||''},val('id_ch'))">حفظ وإرسال</button>
+        </div>`;
+      } else if (t === "welcome") {
+        const c = gcfg("welcome");
+        host.innerHTML = `<div class="card">
+          <h3>الترحيب 🛬</h3>
+          <label>روم الترحيب</label><select id="w_ch">${channelOpts(c.channel)}</select>
+          <label>رسالة الترحيب</label><textarea id="w_msg" rows="3">${c.message || ""}</textarea>
+          <label>صورة الترحيب من المعرض</label><input type="file" accept="image/*" onchange="fileToDataUrl(this,u=>{window._wImg=u;document.getElementById('w_prev').src=u;})" />
+          <img id="w_prev" class="preview" src="${c.image || ""}" />
+          <button class="btn gold" onclick="sendCmd('welcome',{channel:val('w_ch'),message:val('w_msg'),image:window._wImg||gcfg('welcome').image||''},val('w_ch'))">حفظ وإرسال</button>
+        </div>`;
+      } else if (t === "ticket") {
+        const c = gcfg("ticket_panel");
+        const depts = c.departments || [""];
+        const extras = c.extra_fields || Array(15).fill("");
+        host.innerHTML = `<div class="card">
+          <h3>التكت 🎫 — /16_ticket_panel (20 فراغ)</h3>
+          <div class="grid2">
+            <div><label>1. تحديد الكتاقوري</label><select id="tk_cat">${channelOpts(c.category)}</select></div>
+            <div><label>2. رتبة الإدارة</label><input id="tk_role" value="${c.admin_role||""}" placeholder="Role ID" /></div>
+            <div><label>3. لوق التكت</label><select id="tk_log">${channelOpts(c.log_channel)}</select></div>
+            <div><label>4. رسالة ترحيب التكت</label><input id="tk_wel" value="${c.welcome_msg||""}" /></div>
+          </div>
+          <label>5. أسماء الأقسام (الحد الأقصى 7)</label>
+          <div id="tk_depts">${depts.slice(0,7).map((d,i)=>`<input class="tk_dept_in" value="${d||""}" placeholder="قسم ${i+1}" />`).join("")}</div>
+          <button class="btn ghost" onclick="addDept()">إضافة قسم (حد أقصى 7)</button>
+          <div class="grid2" style="margin-top:8px;">
+            ${extras.slice(0,15).map((x,i)=>`<div><label>فراغ ${i+6}</label><input class="tk_ex_in" value="${x||""}" /></div>`).join("")}
+          </div>
+          <button class="btn gold" onclick="saveTicket()">حفظ وإرسال /16_ticket_panel</button>
+        </div>`;
+      } else if (t === "autoreply") {
+        const c = gcfg("autoreply");
+        host.innerHTML = `<div class="card">
+          <h3>الرد التلقائي 🤖</h3>
+          <label>الكلمة</label><input id="ar_k" value="${c.trigger||""}" />
+          <label>الرد</label><textarea id="ar_v" rows="3">${c.response||""}</textarea>
+          <button class="btn gold" onclick="sendCmd('autoreply',{trigger:val('ar_k'),response:val('ar_v')})">حفظ الرد التلقائي</button>
+        </div>`;
+      } else if (t === "bank") {
+        const cCitizen = gcfg("bank_panel");
+        const cAdmin = gcfg("bank_admin_panel");
+        const roles = cAdmin.admin_roles || [""];
+        host.innerHTML = `<div class="card">
+          <h3>البنك 🏦</h3>
+          <label>خدمات المواطنين — /05_bank_panel (روم إرسال البانل)</label>
+          <select id="bk_c_ch">${channelOpts(cCitizen.channel)}</select>
+          <button class="btn gold" onclick="sendCmd('bank_panel',{channel:val('bk_c_ch')},val('bk_c_ch'))">إرسال /05_bank_panel</button>
+          <hr style="border-color:var(--line);margin:18px 0;" />
+          <label>إدارة البنك — /06_bank_admin_panel (تحديد الروم)</label>
+          <select id="bk_a_ch">${channelOpts(cAdmin.channel)}</select>
+          <label>رتب صلاحيات إدارة البنك (حد أقصى 5 — الأول إلزامي)</label>
+          <div id="bk_roles">${roles.slice(0,5).map((r,i)=>`<input class="bk_role_in" value="${r||""}" placeholder="${i===0?'رتبة إلزامية':'رتبة اختيارية'}" />`).join("")}</div>
+          <button class="btn ghost" onclick="addRoleBox('bk_roles',5,'bk_role_in','رتبة اختيارية')">إضافة رتبة</button>
+          <button class="btn gold" onclick="saveBankAdmin()">حفظ وإرسال /06_bank_admin_panel</button>
+        </div>`;
+      } else if (t === "interior") {
+        const c = gcfg("interior_panel");
+        const roles = c.officer_roles || [""];
+        host.innerHTML = `<div class="card">
+          <h3>شؤون الداخليه 👮 — بانل المخالفات</h3>
+          <label>رتبة العسكري (حد أقصى 5 — الأول إلزامي)</label>
+          <div id="in_roles">${roles.slice(0,5).map((r,i)=>`<input class="in_role_in" value="${r||""}" placeholder="${i===0?'رتبة عسكري إلزامية':'رتبة عسكري اختيارية'}" />`).join("")}</div>
+          <button class="btn ghost" onclick="addRoleBox('in_roles',5,'in_role_in','رتبة عسكري اختيارية')">إضافة رتبة عسكري</button>
+          <label>روم إرسال بانل المخالفة</label>
+          <select id="in_ch">${channelOpts(c.channel)}</select>
+          <button class="btn gold" onclick="saveInterior()">إرسال بانل المخالفات</button>
+        </div>`;
+      } else if (t === "phone") {
+        const c = gcfg("phone_panel");
+        host.innerHTML = `<div class="card">
+          <h3>الجوال 📱 — /08_phone_panel</h3>
+          <label>تحديد الروم</label><select id="ph_ch">${channelOpts(c.channel)}</select>
+          <button class="btn gold" onclick="sendCmd('phone_panel',{channel:val('ph_ch')},val('ph_ch'))">إرسال /08_phone_panel</button>
+        </div>`;
+      } else if (t === "announce") {
+        const c = gcfg("announce_panel");
+        host.innerHTML = `<div class="card">
+          <h3>ارسل إعلانك 📣 — /17_announce_panel</h3>
+          <label>روم إرسال البانل</label><select id="an_p">${channelOpts(c.panel_channel)}</select>
+          <label>روم إرسال الإعلان</label><select id="an_s">${channelOpts(c.post_channel)}</select>
+          <button class="btn gold" onclick="sendCmd('announce_panel',{panel_channel:val('an_p'),post_channel:val('an_s')},val('an_p'))">حفظ وإرسال /17_announce_panel</button>
+        </div>`;
+      } else if (t === "prime") {
+        host.innerHTML = `<div class="card">
+          <h3>البرايم ✨</h3>
+          <label>اختيار صورة من المعرض فقط</label>
+          <input type="file" accept="image/*" onchange="fileToDataUrl(this,u=>{window._prImg=u;document.getElementById('pr_prev').src=u;})" />
+          <img id="pr_prev" class="preview" />
+          <button class="btn gold" onclick="savePrimeAvatar()">تطبيق الصورة</button>
+        </div>`;
+      } else {
+        const map = { rating: ["تـقـيـيـم الـبوت 🤍", "rating"], issue: ["رفع مشكله ⚠️", "issue"], suggestion: ["اقتراحاتكم 🗳️", "suggestion"] };
+        const [title, kind] = map[t];
+        host.innerHTML = `<div class="card">
+          <h3>${title}</h3>
+          ${kind==="rating"?`<label>التقييم</label><select id="ib_stars"><option value="5">5 ★</option><option value="4">4 ★</option><option value="3">3 ★</option><option value="2">2 ★</option><option value="1">1 ★</option></select>`:""}
+          <label>العنوان</label><input id="ib_t" />
+          <label>التفاصيل</label><textarea id="ib_m" rows="3"></textarea>
+          <button class="btn gold" onclick="sendInbox('${kind}')">إرسال</button>
+        </div>`;
       }
+    }
+
+    function val(id) { return document.getElementById(id)?.value?.trim() || ""; }
+
+    function addDept() {
+      const box = document.getElementById("tk_depts");
+      const n = box.querySelectorAll("input").length;
+      if (n >= 7) return toast("الحد الأقصى 7 أقسام");
+      const inp = document.createElement("input");
+      inp.className = "tk_dept_in"; inp.placeholder = `قسم ${n+1}`;
+      box.appendChild(inp);
+    }
+
+    function addRoleBox(boxId, max, cls, ph) {
+      const box = document.getElementById(boxId);
+      const n = box.querySelectorAll("input").length;
+      if (n >= max) return toast(`الحد الأقصى ${max} رتب`);
+      const inp = document.createElement("input");
+      inp.className = cls; inp.placeholder = ph;
+      box.appendChild(inp);
+    }
+
+    function saveTicket() {
+      const departments = [...document.querySelectorAll(".tk_dept_in")].map(i=>i.value.trim()).filter(Boolean).slice(0,7);
+      const extra_fields = [...document.querySelectorAll(".tk_ex_in")].map(i=>i.value.trim()).slice(0,15);
+      sendCmd("ticket_panel", {
+        category: val("tk_cat"), admin_role: val("tk_role"), log_channel: val("tk_log"),
+        welcome_msg: val("tk_wel"), departments, extra_fields
+      }, val("tk_log") || val("tk_cat"));
+    }
+
+    function saveBankAdmin() {
+      const admin_roles = [...document.querySelectorAll(".bk_role_in")].map(i=>i.value.trim()).filter(Boolean).slice(0,5);
+      if (!admin_roles.length) return toast("الرتبة الأولى إلزامية");
+      sendCmd("bank_admin_panel", { channel: val("bk_a_ch"), admin_roles }, val("bk_a_ch"));
+    }
+
+    function saveInterior() {
+      const officer_roles = [...document.querySelectorAll(".in_role_in")].map(i=>i.value.trim()).filter(Boolean).slice(0,5);
+      if (!officer_roles.length) return toast("رتبة العسكري الأولى إلزامية");
+      sendCmd("interior_panel", { channel: val("in_ch"), officer_roles }, val("in_ch"));
+    }
+
+    async function sendCmd(command, data, channel_id = "") {
+      const res = await fetch("/api/command", {
+        method: "POST", headers: {"Content-Type":"application/json"}, credentials: "include",
+        body: JSON.stringify({ guild_id: state.guildId || "default", command, channel_id, data })
+      });
+      if (res.ok) {
+        state.configs[state.guildId] = state.configs[state.guildId] || {};
+        state.configs[state.guildId][command] = data;
+        toast("تم الحفظ والإرسال");
+      } else toast("تعذر الإرسال");
+    }
+
+    async function savePrimeAvatar() {
+      if (!window._prImg) return toast("اختر صورة من المعرض أولًا");
+      const res = await fetch("/api/prime/avatar", {
+        method: "POST", headers: {"Content-Type":"application/json"}, credentials: "include",
+        body: JSON.stringify({ avatar_data_url: window._prImg })
+      });
+      toast(res.ok ? "تم تحديث صورة البوت" : "تعذر التحديث");
+    }
+
+    async function sendInbox(kind) {
+      const res = await fetch("/api/inbox", {
+        method: "POST", headers: {"Content-Type":"application/json"}, credentials: "include",
+        body: JSON.stringify({ kind, guild_id: state.guildId || "default", title: val("ib_t"), message: val("ib_m"), stars: Number(val("ib_stars")||0)||null })
+      });
+      toast(res.ok ? "تم الإرسال" : "تعذر الإرسال");
     }
 
     function onGuildChange() {
-      state.selectedGuildId = document.getElementById("guildSelect").value;
-      const g = state.guilds.find(x => String(x.id) === String(state.selectedGuildId));
-      document.getElementById("activeServerLabel").textContent = g ? g.name : state.selectedGuildId;
-      renderSection();
+      state.guildId = document.getElementById("guildSelect").value;
+      renderPanel();
     }
 
-    async function syncFromBackend() {
-      try {
-        const meRes = await fetch("/api/auth/me", { credentials: "include" });
-        if (!meRes.ok) {
-          document.getElementById("loginCard").classList.remove("hidden");
-          document.getElementById("serverCard").classList.add("hidden");
-          document.getElementById("sectionHost").classList.add("hidden");
-          return;
-        }
-        state.user = await meRes.json();
-        document.getElementById("loginCard").classList.add("hidden");
-        document.getElementById("serverCard").classList.remove("hidden");
-        document.getElementById("sectionHost").classList.remove("hidden");
+    async function init() {
+      const me = await fetch("/api/me", { credentials: "include" });
+      if (!me.ok) { document.getElementById("loginView").classList.remove("hidden"); return; }
+      const m = await me.json();
+      state.user = m.user; state.isOwner = m.isOwner || m.is_owner;
+      document.getElementById("loginView").classList.add("hidden");
+      document.getElementById("appView").classList.remove("hidden");
+      document.getElementById("userLabel").textContent = `${m.user?.username || "مستخدم"} (${m.user?.id || ""})`;
 
-        const ovRes = await fetch("/api/overview", { credentials: "include" });
-        if (ovRes.ok) {
-          const ov = await ovRes.json();
-          state.guilds = ov.guilds || [];
-          document.getElementById("stGuilds").textContent = ov.guilds_count ?? state.guilds.length;
-          document.getElementById("stPing").textContent = ov.latency_ms ? `${ov.latency_ms}ms` : "-";
-          const sel = document.getElementById("guildSelect");
-          sel.innerHTML = state.guilds.map(g => `<option value="${g.id}">${g.name}</option>`).join("");
-          if (!state.selectedGuildId && state.guilds[0]) state.selectedGuildId = String(state.guilds[0].id);
-          sel.value = state.selectedGuildId;
-          const g = state.guilds.find(x => String(x.id) === String(state.selectedGuildId));
-          document.getElementById("activeServerLabel").textContent = g ? g.name : "ORINA BOT";
+      const ov = await fetch("/api/overview", { credentials: "include" });
+      if (ov.ok) {
+        const d = await ov.json();
+        state.guilds = d.guilds || [];
+        state.configs = d.configs || {};
+        const sel = document.getElementById("guildSelect");
+        sel.innerHTML = state.guilds.map(g => `<option value="${g.id}">${g.name}</option>`).join("");
+        state.guildId = state.guilds[0]?.id || "default";
+        sel.value = state.guildId;
+      }
+      renderTabs(); renderPanel();
+      if (state.isOwner) {
+        const ir = await fetch("/api/owner/inbox", { credentials: "include" });
+        if (ir.ok) {
+          const idata = await ir.json();
+          document.getElementById("ownerInboxCard").classList.remove("hidden");
+          document.getElementById("inboxBody").innerHTML = (idata.inbox || []).map(x => `<tr><td>${x.kind}</td><td>${x.sender}</td><td>${x.title} ${x.message}</td></tr>`).join("");
         }
-        buildNav();
-        renderSection();
-      } catch {
-        toast("خطأ أثناء مزامنة البيانات");
       }
     }
-
-    function logout() {
-      window.location.href = "/auth/discord/logout";
-    }
-
-    buildNav();
-    syncFromBackend();
+    init();
   </script>
 </body>
 </html>
+"""
+
+
+@app.get("/dashboard", response_class=HTMLResponse)
+@app.get("/", response_class=HTMLResponse)
+def dashboard():
+    return HTMLResponse(DASHBOARD_HTML)
