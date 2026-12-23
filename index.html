@@ -1,120 +1,346 @@
-import asyncio
-import os
-from pathlib import Path
-import discord
-import httpx
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>ORINA BOT Dashboard</title>
+  <style>
+    :root { --bg:#0c111d; --card:#131a2a; --inp:#0b101b; --bd:#263248; --txt:#f8fafc; --mut:#94a3b8; --acc:#5865f2; }
+    * { box-sizing:border-box; }
+    body { margin:0; padding:18px; font-family:system-ui,sans-serif; background:var(--bg); color:var(--txt); }
+    .wrap { max-width:940px; margin:0 auto; }
+    .card { background:var(--card); border:1px solid var(--bd); border-radius:14px; padding:16px; margin-bottom:14px; }
+    .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; justify-content:space-between; }
+    .badge { padding:5px 12px; border-radius:999px; font-size:12px; font-weight:700; background:#064e3b; color:#6ee7b7; }
+    .tabs { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px; }
+    .tab { background:var(--inp); border:1px solid var(--bd); color:var(--txt); padding:8px 12px; border-radius:10px; cursor:pointer; font-size:13px; }
+    .tab.active { background:var(--acc); border-color:var(--acc); font-weight:700; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:10px; margin-top:10px; }
+    input, textarea, select { width:100%; background:var(--inp); border:1px solid var(--bd); color:var(--txt); border-radius:10px; padding:10px; font-size:13px; }
+    button.btn { background:var(--acc); border:0; color:#fff; padding:10px 16px; border-radius:10px; font-weight:700; cursor:pointer; }
+    button.sec { background:#334155; }
+    .preview { margin-top:8px; max-height:150px; border-radius:10px; display:none; border:1px solid var(--bd); }
+    .muted { color:var(--mut); font-size:12px; }
+    pre { background:var(--inp); border:1px solid var(--bd); border-radius:10px; padding:12px; white-space:pre-wrap; font-size:12px; max-height:240px; overflow:auto; }
+    .hidden { display:none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card row">
+      <div>
+        <h3 style="margin:0">لوحة أوامر ORINA BOT</h3>
+        <div class="muted" id="statusLine">جارٍ التحقق...</div>
+      </div>
+      <span id="botBadge" class="badge">البوت: فحص</span>
+    </div>
 
-DASHBOARD_BACKEND_URL = (os.getenv("DASHBOARD_BACKEND_URL") or "https://aurina-dashboardd.onrender.com").rstrip("/")
-BOT_SYNC_SECRET = (os.getenv("BOT_SYNC_SECRET") or "").strip()
-DATA_DIR = Path((os.getenv("DATA_DIR") or ".").strip())
-UPLOADS_DIR = DATA_DIR / "uploads"
+    <div class="card" id="authBox">جارٍ التحقق من الجلسة...</div>
 
+    <div id="mainPanel" class="hidden">
+      <div class="tabs" id="tabsBar"></div>
 
-def _headers() -> dict[str, str]:
-    h = {"Content-Type": "application/json"}
-    if BOT_SYNC_SECRET:
-        h["X-Bot-Secret"] = BOT_SYNC_SECRET
-    return h
+      <!-- 1. الهوية -->
+      <div class="card sec-panel" data-sec="id">
+        <h3 style="margin-top:0">الهوية 🪪</h3>
+        <div class="grid">
+          <input id="idChannel" placeholder="روم إرسال بانل الهوية" />
+          <input id="idTitle" placeholder="عنوان الهوية" />
+        </div>
+        <label class="muted" style="display:block;margin-top:10px">صورة الهوية من المعرض</label>
+        <input type="file" accept="image/*" data-upload="id" data-target="idImage" />
+        <img id="idPreview" class="preview" />
+        <input type="hidden" id="idImage" />
+        <div style="margin-top:10px"><button class="btn" onclick="sendCmd('id_panel', {channel_id:v('idChannel'), title:v('idTitle'), image_url:v('idImage')}, 'idChannel')">إرسال بانل الهوية</button></div>
+      </div>
 
+      <!-- 2. الترحيب -->
+      <div class="card sec-panel hidden" data-sec="welcome">
+        <h3 style="margin-top:0">الترحيب 🛬</h3>
+        <div class="grid">
+          <input id="welChannel" placeholder="روم الترحيب" />
+          <input id="welMsg" placeholder="رسالة الترحيب" />
+        </div>
+        <label class="muted" style="display:block;margin-top:10px">صورة الترحيب من المعرض</label>
+        <input type="file" accept="image/*" data-upload="welcome" data-target="welImage" />
+        <img id="welPreview" class="preview" />
+        <input type="hidden" id="welImage" />
+        <div style="margin-top:10px"><button class="btn" onclick="sendCmd('welcome_panel', {channel_id:v('welChannel'), message:v('welMsg'), image_url:v('welImage')}, 'welChannel')">حفظ وإرسال الترحيب</button></div>
+      </div>
 
-def _file_from_url(image_url: str | None) -> discord.File | None:
-    if not image_url or not image_url.startswith("/uploads/"):
-        return None
-    p = UPLOADS_DIR / Path(image_url).name
-    return discord.File(p) if p.exists() else None
+      <!-- 3. التكت /16_ticket_panel (20 فراغ) -->
+      <div class="card sec-panel hidden" data-sec="ticket">
+        <h3 style="margin-top:0">التكت 🎫 — /16_ticket_panel (20 فراغ)</h3>
+        <div class="grid">
+          <input id="t1" placeholder="1. تحديد الكاتاقوري (Category ID)" />
+          <input id="t2" placeholder="2. رتبة الإدارة (Admin Role ID)" />
+          <input id="t3" placeholder="3. لوق التكت (Log Channel ID)" />
+          <input id="t4" placeholder="4. رسالة ترحيب التكت" />
+          <input id="t5" maxlength="7" placeholder="5. اسم القسم (حد أقصى 7 أحرف)" />
+          <input id="t6" placeholder="6. روم إرسال البانل (Channel ID)" />
+          <input id="t7" placeholder="7. عنوان البانل" />
+          <input id="t8" placeholder="8. وصف البانل" />
+          <input id="t9" placeholder="9. نص زر الفتح" />
+          <input id="t10" placeholder="10. إيموجي الزر" />
+          <input id="t11" placeholder="11. لون الإمبد (HEX)" />
+          <input id="t12" placeholder="12. رتبة إضافية 1" />
+          <input id="t13" placeholder="13. رتبة إضافية 2" />
+          <input id="t14" placeholder="14. حد التذاكر لكل عضو" />
+          <input id="t15" placeholder="15. اسم روم التذكرة" />
+          <input id="t16" placeholder="16. رسالة الإغلاق" />
+          <input id="t17" placeholder="17. روم النسخ الاحتياطي" />
+          <input id="t18" placeholder="18. فوتر البانل" />
+          <input id="t19" placeholder="19. ملاحظة داخلية" />
+          <input id="t20" placeholder="20. تفعيل المنشن (نعم/لا)" />
+        </div>
+        <label class="muted" style="display:block;margin-top:10px">صورة بانل التكت من المعرض</label>
+        <input type="file" accept="image/*" data-upload="ticket" data-target="tImage" />
+        <img id="tPreview" class="preview" />
+        <input type="hidden" id="tImage" />
+        <div style="margin-top:10px"><button class="btn" onclick="submitTicket()">إرسال /16_ticket_panel</button></div>
+      </div>
 
+      <!-- 4. الرد التلقائي -->
+      <div class="card sec-panel hidden" data-sec="autoreply">
+        <h3 style="margin-top:0">الرد التلقائي 🤖</h3>
+        <div class="grid">
+          <input id="arTrigger" placeholder="الكلمة المفتاحية" />
+          <input id="arReply" placeholder="نص الرد التلقائي" />
+          <input id="arChannel" placeholder="روم الاختبار (اختياري)" />
+        </div>
+        <label class="muted" style="display:block;margin-top:10px">صورة الرد التلقائي من المعرض</label>
+        <input type="file" accept="image/*" data-upload="autoreply" data-target="arImage" />
+        <img id="arPreview" class="preview" />
+        <input type="hidden" id="arImage" />
+        <div style="margin-top:10px"><button class="btn" onclick="sendCmd('auto_reply_panel', {channel_id:v('arChannel'), trigger:v('arTrigger'), reply:v('arReply'), image_url:v('arImage')}, 'arChannel')">حفظ الرد التلقائي</button></div>
+      </div>
 
-async def _send_panel(bot: discord.Client, channel_id: int, title: str, desc: str, image_url: str | None = None, color: int = 0x5865F2) -> str:
-    ch = bot.get_channel(channel_id) or await bot.fetch_channel(channel_id)
-    embed = discord.Embed(title=title, description=desc, color=color)
-    f = _file_from_url(image_url)
-    if f:
-        embed.set_image(url=f"attachment://{f.filename}")
-        await ch.send(embed=embed, file=f)
-    else:
-        await ch.send(embed=embed)
-    return f"أُرسل إلى #{getattr(ch, 'name', channel_id)}"
+      <!-- 5. البنك -->
+      <div class="card sec-panel hidden" data-sec="bank">
+        <h3 style="margin-top:0">البنك 🏦</h3>
+        <div class="card" style="margin:8px 0">
+          <b>خدمات المواطنين (/05_bank_panel)</b>
+          <div class="grid">
+            <input id="bankCitCh" placeholder="روم إرسال بانل خدمات المواطنين" />
+          </div>
+          <label class="muted" style="display:block;margin-top:8px">صورة من المعرض</label>
+          <input type="file" accept="image/*" data-upload="bank_cit" data-target="bankCitImg" />
+          <img id="bankCitPreview" class="preview" />
+          <input type="hidden" id="bankCitImg" />
+          <div style="margin-top:8px"><button class="btn" onclick="sendCmd('05_bank_panel', {channel_id:v('bankCitCh'), image_url:v('bankCitImg')}, 'bankCitCh')">إرسال خدمات المواطنين</button></div>
+        </div>
+        <div class="card" style="margin:8px 0">
+          <b>إدارة البنك (/06_bank_admin_panel) — حد أقصى 5 رتب (1 إلزامي، 4 اختياري)</b>
+          <div class="grid">
+            <input id="bankAdmCh" placeholder="روم إرسال بانل إدارة البنك" />
+            <input id="bankR1" placeholder="رتبة 1 (إلزامي)" />
+            <input id="bankR2" placeholder="رتبة 2 (اختياري)" />
+            <input id="bankR3" placeholder="رتبة 3 (اختياري)" />
+            <input id="bankR4" placeholder="رتبة 4 (اختياري)" />
+            <input id="bankR5" placeholder="رتبة 5 (اختياري)" />
+          </div>
+          <label class="muted" style="display:block;margin-top:8px">صورة من المعرض</label>
+          <input type="file" accept="image/*" data-upload="bank_adm" data-target="bankAdmImg" />
+          <img id="bankAdmPreview" class="preview" />
+          <input type="hidden" id="bankAdmImg" />
+          <div style="margin-top:8px"><button class="btn" onclick="submitBankAdmin()">إرسال إدارة البنك</button></div>
+        </div>
+      </div>
 
+      <!-- 6. شؤون الداخليه -->
+      <div class="card sec-panel hidden" data-sec="interior">
+        <h3 style="margin-top:0">شؤون الداخليه 👮 — بانل المخالفات</h3>
+        <div class="grid">
+          <input id="intCh" placeholder="روم إرسال بانل المخالفات" />
+          <input id="intR1" placeholder="رتبة العسكري 1 (إلزامي)" />
+          <input id="intR2" placeholder="رتبة 2 (اختياري)" />
+          <input id="intR3" placeholder="رتبة 3 (اختياري)" />
+          <input id="intR4" placeholder="رتبة 4 (اختياري)" />
+          <input id="intR5" placeholder="رتبة 5 (اختياري)" />
+        </div>
+        <label class="muted" style="display:block;margin-top:10px">صورة من المعرض</label>
+        <input type="file" accept="image/*" data-upload="interior" data-target="intImg" />
+        <img id="intPreview" class="preview" />
+        <input type="hidden" id="intImg" />
+        <div style="margin-top:10px"><button class="btn" onclick="submitInterior()">إرسال بانل المخالفات</button></div>
+      </div>
 
-async def run_bridge_loop(bot: discord.Client) -> None:
-    await bot.wait_until_ready()
-    async with httpx.AsyncClient(timeout=15) as http:
-        while not bot.is_closed():
-            try:
-                await http.post(
-                    f"{DASHBOARD_BACKEND_URL}/api/bot/stats",
-                    headers=_headers(),
-                    json={
-                        "bot_name": bot.user.name if bot.user else "ORINA BOT",
-                        "guilds_count": len(bot.guilds),
-                        "members_count": sum((g.member_count or 0) for g in bot.guilds),
-                    },
-                )
-                res = await http.get(f"{DASHBOARD_BACKEND_URL}/api/bot/poll", headers=_headers())
-                if res.status_code == 200:
-                    cmds = (res.json() or {}).get("commands") or []
-                    acked = []
-                    for item in cmds:
-                        cmd_id = str(item.get("id") or "")
-                        cmd = str(item.get("command") or "")
-                        guild_id = str(item.get("guild_id") or "")
-                        data = item.get("data") or {}
-                        ch_id = int(data.get("channel_id") or item.get("channel_id") or 0)
-                        ok, msg = True, "تم التنفيذ"
-                        try:
-                            if cmd == "ping":
-                                msg = f"Pong ({round(bot.latency * 1000)}ms)"
-                            elif cmd == "id_panel":
-                                msg = await _send_panel(bot, ch_id, data.get("title") or "الهوية 🪪", "لوحة الهوية", data.get("image_url"))
-                            elif cmd == "welcome_panel":
-                                msg = await _send_panel(bot, ch_id, "الترحيب 🛬", data.get("message") or "أهلاً بك", data.get("image_url"))
-                            elif cmd == "16_ticket_panel":
-                                desc = f"القسم: {data.get('section_name','')}\n{data.get('welcome_message','')}\nالكاتاقوري: {data.get('category_id','')} | الإدارة: {data.get('admin_role_id','')}"
-                                msg = await _send_panel(bot, ch_id, "التكت 🎫", desc, data.get("image_url"))
-                            elif cmd == "auto_reply_panel":
-                                msg = await _send_panel(bot, ch_id, "الرد التلقائي 🤖", f"الكلمة: {data.get('trigger','')}\nالرد: {data.get('reply','')}", data.get("image_url"))
-                            elif cmd == "05_bank_panel":
-                                msg = await _send_panel(bot, ch_id, "البنك 🏦 — خدمات المواطنين", "اختر الخدمة المطلوبة", data.get("image_url"))
-                            elif cmd == "06_bank_admin_panel":
-                                roles = ", ".join(data.get("roles") or [])
-                                msg = await _send_panel(bot, ch_id, "البنك 🏦 — إدارة البنك", f"الرتب: {roles}", data.get("image_url"))
-                            elif cmd == "interior_fines_panel":
-                                roles = ", ".join(data.get("roles") or [])
-                                msg = await _send_panel(bot, ch_id, "شؤون الداخليه 👮 — المخالفات", f"رتب العساكر: {roles}", data.get("image_url"))
-                            elif cmd == "08_phone_panel":
-                                msg = await _send_panel(bot, ch_id, "الجوال 📱", "لوحة الجوال", data.get("image_url"))
-                            elif cmd == "17_announce_panel":
-                                msg = await _send_panel(bot, ch_id, "ارسل إعلانك 📣", f"روم الإعلان: {data.get('announce_channel_id','')}", data.get("image_url"))
-                            elif cmd == "say":
-                                ch = bot.get_channel(ch_id) or await bot.fetch_channel(ch_id)
-                                await ch.send(data.get("text") or "")
-                                msg = f"أُرسلت إلى #{getattr(ch, 'name', ch_id)}"
-                            elif cmd == "broadcast_dm":
-                                uid = int(data.get("user_id") or 0)
-                                u = bot.get_user(uid) or await bot.fetch_user(uid)
-                                await u.send(data.get("text") or "")
-                                msg = f"أُرسلت رسالة خاصة إلى {uid}"
-                                await asyncio.sleep(1.2)
-                            else:
-                                ok, msg = False, f"أمر غير مدعوم: {cmd}"
-                        except Exception as exc:
-                            ok, msg = False, str(exc)
+      <!-- 7. الجوال -->
+      <div class="card sec-panel hidden" data-sec="phone">
+        <h3 style="margin-top:0">الجوال 📱 — /08_phone_panel</h3>
+        <div class="grid"><input id="phoneCh" placeholder="روم إرسال بانل الجوال" /></div>
+        <label class="muted" style="display:block;margin-top:10px">صورة من المعرض</label>
+        <input type="file" accept="image/*" data-upload="phone" data-target="phoneImg" />
+        <img id="phonePreview" class="preview" />
+        <input type="hidden" id="phoneImg" />
+        <div style="margin-top:10px"><button class="btn" onclick="sendCmd('08_phone_panel', {channel_id:v('phoneCh'), image_url:v('phoneImg')}, 'phoneCh')">إرسال بانل الجوال</button></div>
+      </div>
 
-                        await http.post(
-                            f"{DASHBOARD_BACKEND_URL}/api/bot/respond",
-                            headers=_headers(),
-                            json={"command_id": cmd_id, "guild_id": guild_id, "command": cmd, "ok": ok, "message": msg},
-                        )
-                        if cmd_id:
-                            acked.append(cmd_id)
-                    if acked:
-                        await http.post(f"{DASHBOARD_BACKEND_URL}/api/bot/ack", headers=_headers(), json={"ids": acked})
-            except Exception as exc:
-                print(f"[bridge] {exc}")
-            await asyncio.sleep(5)
+      <!-- 8. ارسل إعلانك -->
+      <div class="card sec-panel hidden" data-sec="announce">
+        <h3 style="margin-top:0">ارسل إعلانك 📣 — /17_announce_panel</h3>
+        <div class="grid">
+          <input id="annPanelCh" placeholder="روم إرسال البانل" />
+          <input id="annTargetCh" placeholder="روم إرسال الإعلان" />
+        </div>
+        <label class="muted" style="display:block;margin-top:10px">صورة الإعلان من المعرض</label>
+        <input type="file" accept="image/*" data-upload="announce" data-target="annImg" />
+        <img id="annPreview" class="preview" />
+        <input type="hidden" id="annImg" />
+        <div style="margin-top:10px"><button class="btn" onclick="sendCmd('17_announce_panel', {channel_id:v('annPanelCh'), announce_channel_id:v('annTargetCh'), image_url:v('annImg')}, 'annPanelCh')">إرسال بانل الإعلان</button></div>
+      </div>
 
+      <!-- 9. تقييم البوت -->
+      <div class="card sec-panel hidden" data-sec="rating">
+        <h3 style="margin-top:0">تـقـيـيـم الـبوت 🤍</h3>
+        <select id="rateVal"><option value="5">5 ⭐</option><option value="4">4 ⭐</option><option value="3">3 ⭐</option><option value="2">2 ⭐</option><option value="1">1 ⭐</option></select>
+        <textarea id="rateTxt" rows="3" style="margin-top:10px" placeholder="اكتب تقييمك..."></textarea>
+        <input type="file" accept="image/*" data-upload="rating" data-target="rateImg" style="margin-top:8px" />
+        <img id="ratePreview" class="preview" />
+        <input type="hidden" id="rateImg" />
+        <div style="margin-top:10px"><button class="btn" onclick="sendFeedback('rating','rateTxt','rateImg','rateVal')">إرسال التقييم</button></div>
+      </div>
 
-def start_bridge_task(bot: discord.Client) -> None:
-    if not getattr(bot, "_bridge_started", False):
-        bot._bridge_started = True
-        bot.loop.create_task(run_bridge_loop(bot))
+      <!-- 10. رفع مشكله -->
+      <div class="card sec-panel hidden" data-sec="issue">
+        <h3 style="margin-top:0">رفع مشكله ⚠️</h3>
+        <textarea id="issueTxt" rows="3" placeholder="اشرح المشكلة..."></textarea>
+        <input type="file" accept="image/*" data-upload="issue" data-target="issueImg" style="margin-top:8px" />
+        <img id="issuePreview" class="preview" />
+        <input type="hidden" id="issueImg" />
+        <div style="margin-top:10px"><button class="btn" onclick="sendFeedback('issue','issueTxt','issueImg')">إرسال البلاغ</button></div>
+      </div>
+
+      <!-- 11. اقتراحاتكم -->
+      <div class="card sec-panel hidden" data-sec="suggestion">
+        <h3 style="margin-top:0">اقتراحاتكم 🗳️</h3>
+        <textarea id="sugTxt" rows="3" placeholder="اكتب اقتراحك..."></textarea>
+        <input type="file" accept="image/*" data-upload="suggestion" data-target="sugImg" style="margin-top:8px" />
+        <img id="sugPreview" class="preview" />
+        <input type="hidden" id="sugImg" />
+        <div style="margin-top:10px"><button class="btn" onclick="sendFeedback('suggestion','sugTxt','sugImg')">إرسال الاقتراح</button></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row"><h4 style="margin:0">سجل التنفيذ</h4><button class="btn sec" onclick="loadLogs()">تحديث</button></div>
+      <div id="msgBox" class="muted" style="margin:8px 0"></div>
+      <pre id="logsBox">لا توجد نتائج بعد.</pre>
+    </div>
+  </div>
+
+  <script>
+    const SECTIONS = [
+      ["id","الهوية 🪪"],["welcome","الترحيب 🛬"],["ticket","التكت 🎫"],["autoreply","الرد التلقائي 🤖"],
+      ["bank","البنك 🏦"],["interior","شؤون الداخليه 👮"],["phone","الجوال 📱"],["announce","ارسل إعلانك 📣"],
+      ["rating","تـقـيـيـم الـبوت 🤍"],["issue","رفع مشكله ⚠️"],["suggestion","اقتراحاتكم 🗳️"]
+    ];
+    const GUILD_DEFAULT = "1583842545463599176";
+    const v = (id) => (document.getElementById(id)?.value || "").trim();
+    const setMsg = (t) => { document.getElementById("msgBox").textContent = t; };
+
+    function renderTabs() {
+      const bar = document.getElementById("tabsBar");
+      bar.innerHTML = SECTIONS.map(([k, lbl], i) => `<button class="tab ${i===0?'active':''}" data-k="${k}">${lbl}</button>`).join("");
+      bar.querySelectorAll(".tab").forEach(btn => btn.onclick = () => {
+        bar.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        document.querySelectorAll(".sec-panel").forEach(p => p.classList.toggle("hidden", p.dataset.sec !== btn.dataset.k));
+      });
+    }
+
+    document.querySelectorAll('input[type="file"][data-upload]').forEach(inp => {
+      inp.onchange = async () => {
+        const file = inp.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = async () => {
+          const r = await fetch("/api/upload-image", {
+            method:"POST", credentials:"include", headers:{"Content-Type":"application/json"},
+            body: JSON.stringify({ data_url: reader.result, section: inp.dataset.upload })
+          });
+          const out = await r.json();
+          if (!r.ok) return setMsg(out.detail || "فشل رفع الصورة");
+          document.getElementById(inp.dataset.target).value = out.url;
+          const prev = inp.nextElementSibling;
+          if (prev && prev.tagName === "IMG") { prev.src = out.url; prev.style.display = "block"; }
+          setMsg("تم رفع الصورة من المعرض");
+        };
+        reader.readAsDataURL(file);
+      };
+    });
+
+    async function sendCmd(command, data, chInputId) {
+      const channel_id = data.channel_id || (chInputId ? v(chInputId) : "");
+      const r = await fetch("/api/commands", {
+        method:"POST", credentials:"include", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({ guild_id: GUILD_DEFAULT, channel_id, command, data })
+      });
+      const out = await r.json();
+      setMsg(r.ok ? `تم إرسال ${command} (${out.command_id})` : (out.detail || "فشل الإرسال"));
+      setTimeout(loadLogs, 2000);
+    }
+
+    function submitTicket() {
+      const sectionName = v("t5");
+      if (!sectionName || sectionName.length > 7) return setMsg("اسم القسم مطلوب وبحد أقصى 7 أحرف");
+      const fields = Array.from({length:20}, (_,i) => v(`t${i+1}`));
+      sendCmd("16_ticket_panel", {
+        channel_id: fields[5], category_id: fields[0], admin_role_id: fields[1],
+        log_channel_id: fields[2], welcome_message: fields[3], section_name: sectionName,
+        fields, image_url: v("tImage")
+      }, "t6");
+    }
+
+    function submitBankAdmin() {
+      const roles = ["bankR1","bankR2","bankR3","bankR4","bankR5"].map(v).filter(Boolean).slice(0,5);
+      if (!roles.length) return setMsg("رتبة إدارة البنك الأولى إلزامية");
+      sendCmd("06_bank_admin_panel", { channel_id: v("bankAdmCh"), roles, image_url: v("bankAdmImg") }, "bankAdmCh");
+    }
+
+    function submitInterior() {
+      const roles = ["intR1","intR2","intR3","intR4","intR5"].map(v).filter(Boolean).slice(0,5);
+      if (!roles.length) return setMsg("رتبة العسكري الأولى إلزامية");
+      sendCmd("interior_fines_panel", { channel_id: v("intCh"), roles, image_url: v("intImg") }, "intCh");
+    }
+
+    async function sendFeedback(kind, txtId, imgId, rateId) {
+      const r = await fetch("/api/feedback", {
+        method:"POST", credentials:"include", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({ kind, message: v(txtId), image_url: v(imgId) || null, rating: rateId ? Number(v(rateId)) : null })
+      });
+      const out = await r.json();
+      setMsg(r.ok ? "تم الإرسال إلى Discord" : (out.detail || "تعذر الإرسال"));
+    }
+
+    async function loadLogs() {
+      const r = await fetch("/api/responses", { credentials:"include" });
+      if (!r.ok) return;
+      const d = await r.json();
+      const rows = d.responses || [];
+      document.getElementById("logsBox").textContent = rows.length
+        ? rows.map(x => `[${x.ok ? "OK" : "ERR"}] ${x.command} -> ${x.message}`).join("\n")
+        : "لا توجد نتائج بعد.";
+    }
+
+    async function init() {
+      renderTabs();
+      try {
+        const st = await (await fetch("/api/bot/status")).json();
+        document.getElementById("botBadge").textContent = st.online ? `البوت: متصل (${st.guilds_count} سيرفر)` : "البوت: غير متصل";
+        document.getElementById("statusLine").textContent = st.bot_name || "ORINA BOT";
+      } catch {}
+      const me = await (await fetch("/auth/me", { credentials:"include" })).json();
+      const authBox = document.getElementById("authBox");
+      if (!me.authenticated) {
+        authBox.innerHTML = `<div class="row"><span>سجّل دخولك بحساب Discord</span><a href="/auth/discord/login"><button class="btn">دخول Discord</button></a></div>`;
+        return;
+      }
+      authBox.innerHTML = `<div class="row"><div>مرحباً <b>${me.global_name || me.username}</b> (${me.user_id})</div><button class="btn sec" onclick="fetch('/auth/logout',{method:'POST',credentials:'include'}).then(()=>location.href='/')">خروج</button></div>`;
+      document.getElementById("mainPanel").classList.remove("hidden");
+      await loadLogs();
+    }
+    init();
+  </script>
+</body>
+</html>
