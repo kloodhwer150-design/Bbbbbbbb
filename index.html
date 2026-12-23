@@ -370,26 +370,29 @@
       </div>
 
       <div class="drawer-title">أوامر البوت (كل أمر لحاله)</div>
-      <button class="drawer-item active" type="button" data-nav="cmd_id_panel" onclick="switchSection('cmd_id_panel')">
-        <span>1. 🪪 الهوية</span><span>←</span>
+      <button class="drawer-item active" type="button" data-nav="cmd_verify_panel" onclick="switchSection('cmd_verify_panel')">
+        <span>1. ✅ التفعيل</span><span>←</span>
+      </button>
+      <button class="drawer-item" type="button" data-nav="cmd_id_panel" onclick="switchSection('cmd_id_panel')">
+        <span>2. 🪪 الهوية</span><span>←</span>
       </button>
       <button class="drawer-item" type="button" data-nav="cmd_welcome_panel" onclick="switchSection('cmd_welcome_panel')">
-        <span>2. 🎉 الترحيب</span><span>←</span>
+        <span>3. 🎉 الترحيب</span><span>←</span>
       </button>
       <button class="drawer-item" type="button" data-nav="cmd_16_ticket_panel" onclick="switchSection('cmd_16_ticket_panel')">
-        <span>3. 🎫 التذاكر</span><span>←</span>
+        <span>4. 🎫 التذاكر</span><span>←</span>
       </button>
       <button class="drawer-item" type="button" data-nav="cmd_05_bank_panel" onclick="switchSection('cmd_05_bank_panel')">
-        <span>4. 🏦 البنك</span><span>←</span>
+        <span>5. 🏦 البنك</span><span>←</span>
       </button>
       <button class="drawer-item" type="button" data-nav="cmd_interior_fines_panel" onclick="switchSection('cmd_interior_fines_panel')">
-        <span>5.👮 شؤون الداخلية</span><span>←</span>
+        <span>6. 🚨 شؤون الداخلية</span><span>←</span>
       </button>
       <button class="drawer-item" type="button" data-nav="cmd_08_phone_panel" onclick="switchSection('cmd_08_phone_panel')">
-        <span>6. 📱 الجوال</span><span>←</span>
+        <span>7. 📱 الجوال</span><span>←</span>
       </button>
       <button class="drawer-item" type="button" data-nav="cmd_17_announce_panel" onclick="switchSection('cmd_17_announce_panel')">
-        <span>7. 📢 ارسل الإعلانك</span><span>←</span>
+        <span>8. 📢 الإعلانات</span><span>←</span>
       </button>
 
       <div class="drawer-title">الدعم والتفاعل</div>
@@ -458,11 +461,34 @@
         </select>
         <button id="refreshMetaBtn" class="btn secondary" type="button">تحديث الرومات والرتب 🔄</button>
       </div>
-      <div id="metaStatus" class="muted">بانتظار تحميل الرومات والرتب...</div>
+      <div id="metaStatus" class="muted">يُسمح فقط لمالك السيرفر أو أصحاب الرتب العالية.</div>
     </div>
 
-    <!-- 1. الهوية -->
-    <section id="sec_cmd_id_panel" class="card">
+    <!-- 1. التفعيل -->
+    <section id="sec_cmd_verify_panel" class="card">
+      <div class="card-head">
+        <div class="card-title"><span class="em anim-emoji">✅</span> التفعيل</div>
+      </div>
+      <label class="check-row">
+        <input id="verifyEnabled" type="checkbox" checked />
+        <span>التفعيل ✅</span>
+      </label>
+      <div>
+        <label>الروم الذي سينرسل إليه البانل</label>
+        <div class="muted" style="margin-bottom:5px;">تحديد الروم</div>
+        <select class="ch-select" data-key="verify_channel"></select>
+      </div>
+      <div>
+        <label>الرتبه الذي ستأخذ أثناء التفعيل</label>
+        <div class="muted" style="margin-bottom:5px;">تحديد الرتبه</div>
+        <select class="role-select" id="verifyRole"></select>
+      </div>
+      <button class="btn" onclick="sendCmd('verify_panel', collectVerify)">إرسال / verify_panel</button>
+      <div class="msg" id="msg_verify_panel"></div>
+    </section>
+
+    <!-- 2. الهوية -->
+    <section id="sec_cmd_id_panel" class="card hidden">
       <div class="card-head">
         <div class="card-title"><span class="em anim-emoji">🪪</span> الهوية</div>
       </div>
@@ -498,7 +524,7 @@
       <div class="msg" id="msg_id_panel"></div>
     </section>
 
-    <!-- 2. الترحيب -->
+    <!-- 3. الترحيب -->
     <section id="sec_cmd_welcome_panel" class="card hidden">
       <div class="card-head">
         <div class="card-title"><span class="em anim-emoji">🎉</span> الترحيب</div>
@@ -523,7 +549,7 @@
       <div class="msg" id="msg_welcome_panel"></div>
     </section>
 
-    <!-- 3. التذاكر -->
+    <!-- 4. التذاكر -->
     <section id="sec_cmd_16_ticket_panel" class="card hidden">
       <div class="card-head">
         <div class="card-title"><span class="em anim-emoji">🎫</span> التذاكر</div>
@@ -552,7 +578,7 @@
       <div class="msg" id="msg_16_ticket_panel"></div>
     </section>
 
-    <!-- 4. البنك -->
+    <!-- 5. البنك -->
     <section id="sec_cmd_05_bank_panel" class="card hidden">
       <div class="card-head">
         <div class="card-title"><span class="em anim-emoji">🏦</span> البنك</div>
@@ -581,7 +607,7 @@
       <div class="msg" id="msg_05_bank_panel"></div>
     </section>
 
-    <!-- 5. شؤون الداخلية -->
+    <!-- 6. شؤون الداخلية -->
     <section id="sec_cmd_interior_fines_panel" class="card hidden">
       <div class="card-head">
         <div class="card-title"><span class="em anim-emoji">🚨</span> شؤون الداخلية</div>
@@ -610,7 +636,7 @@
       <div class="msg" id="msg_interior_fines_panel"></div>
     </section>
 
-    <!-- 6. الجوال -->
+    <!-- 7. الجوال -->
     <section id="sec_cmd_08_phone_panel" class="card hidden">
       <div class="card-head">
         <div class="card-title"><span class="em anim-emoji">📱</span> الجوال</div>
@@ -639,7 +665,7 @@
       <div class="msg" id="msg_08_phone_panel"></div>
     </section>
 
-    <!-- 7. الإعلانات -->
+    <!-- 8. الإعلانات -->
     <section id="sec_cmd_17_announce_panel" class="card hidden">
       <div class="card-head">
         <div class="card-title"><span class="em anim-emoji">📢</span> الإعلانات</div>
@@ -812,7 +838,7 @@
 
     function switchSection(key) {
       const sections = [
-        "cmd_id_panel", "cmd_welcome_panel", "cmd_16_ticket_panel",
+        "cmd_verify_panel", "cmd_id_panel", "cmd_welcome_panel", "cmd_16_ticket_panel",
         "cmd_05_bank_panel", "cmd_interior_fines_panel", "cmd_08_phone_panel",
         "cmd_17_announce_panel", "rate", "issues", "suggestions",
         "owner_stats", "owner_users", "owner_prime", "owner_logs"
@@ -851,6 +877,19 @@
       return Array.from(document.querySelectorAll(`.${cls}`))
         .map(s => s.value)
         .filter(Boolean);
+    }
+
+    function collectVerify() {
+      const ch = document.querySelector('[data-key="verify_channel"]').value;
+      const role = document.getElementById("verifyRole").value;
+      if (!ch) throw new Error("اختر الروم الذي سينرسل إليه البانل");
+      if (!role) throw new Error("اختر الرتبه الذي ستأخذ أثناء التفعيل");
+      return {
+        enabled: document.getElementById("verifyEnabled").checked,
+        channel_id: ch,
+        role_id: role,
+        roles: [role],
+      };
     }
 
     function collectIdentity() {
@@ -977,9 +1016,15 @@
       const res = await api("/api/guilds");
       const sel = document.getElementById("guildSelect");
       const guilds = res.guilds || [];
+      if (!guilds.length) {
+        sel.innerHTML = `<option value="">لا يوجد سيرفر تملك فيه صلاحية عالية</option>`;
+        document.getElementById("metaStatus").textContent =
+          res.reason || "مسموح فقط لمالك السيرفر أو أصحاب الرتب العالية.";
+        return;
+      }
       sel.innerHTML = `<option value="">اختر السيرفر...</option>` +
         guilds.map((g, i) => `<option value="${g.id}">${formatGuildLabel(g, i)}</option>`).join("");
-      if (guilds.length && !sel.value) {
+      if (!sel.value) {
         sel.value = guilds[0].id;
         await loadGuildMeta(guilds[0].id);
       }
@@ -987,9 +1032,13 @@
 
     async function loadGuildMeta(guildId) {
       if (!guildId) return;
-      const res = await api(`/api/guild/${guildId}/meta`);
-      guildMeta = { channels: res.channels || [], roles: res.roles || [] };
-      populateSelects();
+      try {
+        const res = await api(`/api/guild/${guildId}/meta`);
+        guildMeta = { channels: res.channels || [], roles: res.roles || [] };
+        populateSelects();
+      } catch (err) {
+        document.getElementById("metaStatus").textContent = err.message;
+      }
     }
 
     async function setPrime(active) {
