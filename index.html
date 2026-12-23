@@ -1,375 +1,330 @@
-import base64
-from datetime import datetime, timedelta, timezone
-import hashlib
-import hmac
-import json
-import os
-from pathlib import Path
-import time
-from typing import Any, Literal
-from urllib.parse import urlencode
-
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
-import httpx
-from pydantic import BaseModel, Field
-
-BOT_BRAND = "𝐎𝐑𝐈𝐍𝐀 𝐁𝐎𝐓"
-DATA_DIR = Path((os.getenv("DATA_DIR") or ".").strip())
-SUBS_FILE = Path((os.getenv("SUBS_FILE_PATH") or str(DATA_DIR / "orina_subscriptions.json")).strip())
-STATE_FILE = Path((os.getenv("SYNC_STATE_FILE_PATH") or str(DATA_DIR / "orina_backend_state.json")).strip())
-
-GUILD_ID = int((os.getenv("GUILD_ID") or "1583842545463599176").strip() or "1583842545463599176")
-BOT_TOKEN = (os.getenv("BOT_TOKEN") or "").strip()
-BOT_SYNC_SECRET = (os.getenv("BOT_SYNC_SECRET") or "").strip()
-DISCORD_CLIENT_ID = (os.getenv("DISCORD_CLIENT_ID") or "").strip()
-DISCORD_CLIENT_SECRET = (os.getenv("DISCORD_CLIENT_SECRET") or "").strip()
-DISCORD_REDIRECT_URI = (os.getenv("DISCORD_REDIRECT_URI") or "").strip()
-SESSION_SECRET = (os.getenv("SESSION_SECRET") or "change-me-in-production").encode("utf-8")
-ADMIN_IDS = {x.strip() for x in (os.getenv("ADMIN_IDS") or "").split(",") if x.strip()}
-ONLINE_WINDOW_SECONDS = int((os.getenv("BOT_ONLINE_WINDOW") or "35").strip() or "35")
-COOKIE_NAME = "orina_session"
-
-ALLOWED_ORIGINS = [
-    o.strip()
-    for o in (
-        os.getenv("ALLOWED_ORIGINS")
-        or "https://aurina-dashboardd.onrender.com,https://aurina-dashboard.onrender.com"
-    ).split(",")
-    if o.strip()
-]
-
-app = FastAPI(title=f"{BOT_BRAND} Backend")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=ALLOWED_ORIGINS,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-
-def _load_json(path: Path, default: Any) -> Any:
-    if not path.exists():
-        return default
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
-        return default
-
-
-def _save_json(path: Path, data: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(f"{path.suffix}.tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(path)
-
-
-def load_subs() -> dict:
-    raw = _load_json(SUBS_FILE, {})
-    return raw if isinstance(raw, dict) else {}
-
-
-def save_subs(data: dict) -> None:
-    _save_json(SUBS_FILE, data)
-
-
-def load_state() -> dict:
-    raw = _load_json(STATE_FILE, {})
-    if not isinstance(raw, dict):
-        raw = {}
-    raw.setdefault("bot_stats", {"bot_name": BOT_BRAND, "guilds_count": 0, "members_count": 0, "last_seen": 0.0})
-    raw.setdefault("queue", [])
-    raw.setdefault("responses", [])
-    return raw
-
-
-def save_state(data: dict) -> None:
-    _save_json(STATE_FILE, data)
-
-
-def sign_session(data: dict) -> str:
-    payload = base64.urlsafe_b64encode(json.dumps(data).encode("utf-8")).decode("ascii")
-    sig = hmac.new(SESSION_SECRET, payload.encode("utf-8"), hashlib.sha256).hexdigest()
-    return f"{payload}.{sig}"
-
-
-def verify_session(token: str | None) -> dict | None:
-    if not token or "." not in token:
-        return None
-    payload, sig = token.rsplit(".", 1)
-    expected = hmac.new(SESSION_SECRET, payload.encode("utf-8"), hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(sig, expected):
-        return None
-    try:
-        data = json.loads(base64.urlsafe_b64decode(payload.encode("utf-8")).decode("utf-8"))
-    except Exception:
-        return None
-    if data.get("exp", 0) < time.time():
-        return None
-    return data
-
-
-def require_auth(request: Request) -> dict:
-    session = verify_session(request.cookies.get(COOKIE_NAME))
-    if not session:
-        raise HTTPException(status_code=401, detail="سجّل دخولك بحساب Discord أولاً")
-    return session
-
-
-def require_controller(request: Request) -> dict:
-    session = require_auth(request)
-    if ADMIN_IDS and str(session.get("user_id")) not in ADMIN_IDS:
-        raise HTTPException(status_code=403, detail="حسابك غير مخوّل للتحكم باللوحة")
-    return session
-
-
-def verify_bot_secret(
-    x_bot_secret: str | None = Header(default=None),
-    authorization: str | None = Header(default=None),
-) -> None:
-    if not BOT_SYNC_SECRET:
-        return
-    token = (x_bot_secret or "").strip()
-    if not token and authorization and authorization.lower().startswith("bearer "):
-        token = authorization[7:].strip()
-    if not token or not hmac.compare_digest(token, BOT_SYNC_SECRET):
-        raise HTTPException(status_code=401, detail="رمز مزامنة البوت غير صحيح")
-
-
-def get_bot_status() -> dict:
-    state = load_state()
-    stats = state.get("bot_stats") or {}
-    last_seen = float(stats.get("last_seen") or 0.0)
-    age = max(0.0, time.time() - last_seen) if last_seen > 0 else None
-    online = bool(last_seen > 0 and age <= ONLINE_WINDOW_SECONDS)
-    return {
-        "online": online,
-        "bot_configured": bool(online or BOT_TOKEN),
-        "last_seen": last_seen,
-        "seconds_ago": round(age, 1) if age is not None else None,
-        "bot_name": stats.get("bot_name") or BOT_BRAND,
-        "guilds_count": int(stats.get("guilds_count") or 0),
-        "members_count": int(stats.get("members_count") or 0),
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>ORINA BOT Dashboard</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --card: #111827;
+      --card-2: #0f172a;
+      --border: #1f2937;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #5865f2;
+      --ok-bg: #064e3b;
+      --ok-fg: #6ee7b7;
+      --err-bg: #450a0a;
+      --err-fg: #fca5a5;
     }
-
-
-@app.get("/health")
-def health():
-    return {"status": "ok", **get_bot_status()}
-
-
-@app.get("/api/bot/status")
-def api_bot_status():
-    return get_bot_status()
-
-
-class BotStatsPayload(BaseModel):
-    bot_name: str = BOT_BRAND
-    guilds_count: int = 0
-    members_count: int = 0
-
-
-@app.post("/api/bot/stats", dependencies=[Depends(verify_bot_secret)])
-def api_bot_stats(payload: BotStatsPayload):
-    state = load_state()
-    state["bot_stats"] = {
-        "bot_name": payload.bot_name or BOT_BRAND,
-        "guilds_count": max(0, int(payload.guilds_count)),
-        "members_count": max(0, int(payload.members_count)),
-        "last_seen": time.time(),
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
     }
-    save_state(state)
-    return {"ok": True, **get_bot_status()}
+    .wrap { max-width: 920px; margin: 0 auto; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+    .row {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .badge {
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .on { background: var(--ok-bg); color: var(--ok-fg); }
+    .off { background: var(--err-bg); color: var(--err-fg); }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+    input, select, textarea, button {
+      width: 100%;
+      border-radius: 10px;
+      border: 1px solid #334155;
+      background: var(--card-2);
+      color: var(--text);
+      padding: 10px 12px;
+      font-size: 14px;
+    }
+    button {
+      width: auto;
+      background: var(--accent);
+      border: 0;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button.secondary { background: #334155; }
+    .avatar {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      object-fit: cover;
+    }
+    .muted { color: var(--muted); font-size: 13px; }
+    pre {
+      margin: 0;
+      white-space: pre-wrap;
+      background: var(--card-2);
+      border: 1px solid #1e293b;
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 13px;
+      color: #cbd5e1;
+      max-height: 280px;
+      overflow: auto;
+    }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card row">
+      <div>
+        <h2 style="margin:0">لوحة تحكم ORINA BOT</h2>
+        <div class="muted" id="statsLine">جارٍ فحص حالة البوت...</div>
+      </div>
+      <span id="botBadge" class="badge off">غير متصل</span>
+    </div>
 
+    <div class="card" id="authCard">
+      جارٍ التحقق من الجلسة...
+    </div>
 
-@app.get("/api/bot/poll", dependencies=[Depends(verify_bot_secret)])
-@app.get("/api/bot/commands", dependencies=[Depends(verify_bot_secret)])
-def api_bot_poll():
-    state = load_state()
-    pending = [item for item in (state.get("queue") or []) if not item.get("acked")]
-    return {"commands": pending[:25]}
+    <div class="card hidden" id="panelCard">
+      <h3 style="margin-top:0">إرسال أمر إلى البوت</h3>
+      <div class="grid">
+        <input id="guildId" placeholder="Guild ID" value="1583842545463599176" />
+        <input id="channelId" placeholder="Channel ID (للبانل أو الرسالة)" />
+        <select id="cmdName">
+          <option value="ping">ping (فحص الاستجابة)</option>
+          <option value="verify_panel">verify_panel (بانل التحقق)</option>
+          <option value="say">say (رسالة في روم)</option>
+          <option value="broadcast_dm">broadcast_dm (رسالة خاصة)</option>
+        </select>
+        <input id="targetUserId" placeholder="Target User ID (لـ broadcast_dm)" />
+      </div>
+      <textarea id="cmdText" rows="3" style="margin-top:12px" placeholder="نص الرسالة أو وصف البانل..."></textarea>
+      <div class="row" style="margin-top:12px;justify-content:flex-start">
+        <button id="sendCmdBtn">تنفيذ الأمر</button>
+        <button class="secondary" id="refreshLogsBtn">تحديث السجل</button>
+      </div>
+      <div id="cmdMsg" class="muted" style="margin-top:10px"></div>
+    </div>
 
+    <div class="card hidden" id="feedbackCard">
+      <h3 style="margin-top:0">تقييم / اقتراح / بلاغ مشكلة</h3>
+      <div class="grid">
+        <select id="fbKind">
+          <option value="rating">تقييم</option>
+          <option value="suggestion">اقتراح</option>
+          <option value="issue">بلاغ مشكلة</option>
+        </select>
+        <select id="fbRating">
+          <option value="5">5 نجوم</option>
+          <option value="4">4 نجوم</option>
+          <option value="3">3 نجوم</option>
+          <option value="2">2 نجوم</option>
+          <option value="1">نجمة واحدة</option>
+        </select>
+      </div>
+      <textarea id="fbMessage" rows="2" style="margin-top:12px" placeholder="اكتب رسالتك هنا..."></textarea>
+      <div style="margin-top:12px">
+        <button id="sendFbBtn">إرسال إلى Discord</button>
+        <span id="fbMsg" class="muted" style="margin-inline-start:10px"></span>
+      </div>
+    </div>
 
-class BotAckPayload(BaseModel):
-    ids: list[str] = Field(default_factory=list)
+    <div class="card hidden" id="primeCard">
+      <h3 style="margin-top:0">إدارة اشتراكات Prime</h3>
+      <div class="grid">
+        <input id="primeUserId" placeholder="Discord User ID" />
+        <input id="primeDays" type="number" value="30" min="1" placeholder="عدد الأيام" />
+        <select id="primeState">
+          <option value="true">تفعيل Prime</option>
+          <option value="false">إلغاء Prime</option>
+        </select>
+      </div>
+      <div class="row" style="margin-top:12px;justify-content:flex-start">
+        <button id="savePrimeBtn">حفظ الاشتراك</button>
+        <button class="secondary" id="loadUsersBtn">عرض المستخدمين</button>
+      </div>
+      <div id="primeMsg" class="muted" style="margin-top:10px"></div>
+      <pre id="usersBox" style="margin-top:12px">لم يتم تحميل المستخدمين بعد.</pre>
+    </div>
 
+    <div class="card">
+      <h3 style="margin-top:0">سجل تنفيذ الأوامر</h3>
+      <pre id="logsBox">لا توجد سجلات بعد.</pre>
+    </div>
+  </div>
 
-@app.post("/api/bot/ack", dependencies=[Depends(verify_bot_secret)])
-def api_bot_ack(payload: BotAckPayload):
-    ids_set = {str(x) for x in payload.ids if str(x)}
-    state = load_state()
-    queue = state.get("queue") or []
-    acked = 0
-    for item in queue:
-        if str(item.get("id")) in ids_set:
-            item["acked"] = True
-            acked += 1
-    state["queue"] = queue[-300:]
-    save_state(state)
-    return {"ok": True, "acked": acked}
+  <script>
+    const q = (id) => document.getElementById(id);
 
-
-class BotRespondPayload(BaseModel):
-    command_id: str
-    guild_id: str = ""
-    command: str = ""
-    ok: bool = True
-    message: str = ""
-
-
-@app.post("/api/bot/respond", dependencies=[Depends(verify_bot_secret)])
-def api_bot_respond(payload: BotRespondPayload):
-    state = load_state()
-    responses = state.get("responses") or []
-    responses.append(
-        {
-            "command_id": payload.command_id,
-            "guild_id": payload.guild_id,
-            "command": payload.command,
-            "ok": payload.ok,
-            "message": payload.message,
-            "ts": time.time(),
+    async function loadBotStatus() {
+      try {
+        const res = await fetch("/api/bot/status", { credentials: "include" });
+        const st = await res.json();
+        const badge = q("botBadge");
+        if (st.online) {
+          badge.className = "badge on";
+          badge.textContent = "متصل";
+          q("statsLine").textContent = `${st.bot_name} — ${st.guilds_count} سيرفر — ${st.members_count} عضو`;
+        } else {
+          badge.className = "badge off";
+          badge.textContent = "غير متصل";
+          q("statsLine").textContent = st.seconds_ago != null ? `آخر نبض منذ ${st.seconds_ago} ثانية` : "لم يصل نبض من البوت بعد";
         }
-    )
-    state["responses"] = responses[-300:]
-    save_state(state)
-    return {"ok": True}
-
-
-class EnqueueCommandPayload(BaseModel):
-    guild_id: str = str(GUILD_ID)
-    channel_id: str = ""
-    command: Literal["verify_panel", "say", "ping", "broadcast_dm"]
-    data: dict[str, Any] = Field(default_factory=dict)
-
-
-@app.post("/api/commands")
-@app.post("/api/command")
-def enqueue_command(payload: EnqueueCommandPayload, user: dict = Depends(require_controller)):
-    state = load_state()
-    queue = state.get("queue") or []
-    cmd_id = f"cmd_{int(time.time() * 1000)}_{len(queue) + 1}"
-    queue.append(
-        {
-            "id": cmd_id,
-            "guild_id": str(payload.guild_id or GUILD_ID),
-            "channel_id": str(payload.channel_id or ""),
-            "command": payload.command,
-            "data": payload.data,
-            "by": str(user["user_id"]),
-            "created_at": time.time(),
-            "acked": False,
-        }
-    )
-    state["queue"] = queue[-300:]
-    save_state(state)
-    return {"ok": True, "command_id": cmd_id}
-
-
-@app.get("/api/responses")
-def list_responses(user: dict = Depends(require_auth)):
-    state = load_state()
-    return {"responses": list(reversed((state.get("responses") or [])[-50:]))}
-
-
-@app.get("/auth/discord/login")
-def discord_login():
-    if not DISCORD_CLIENT_ID or not DISCORD_REDIRECT_URI:
-        raise HTTPException(status_code=500, detail="إعدادات Discord OAuth2 غير مكتملة")
-    params = urlencode(
-        {
-            "client_id": DISCORD_CLIENT_ID,
-            "redirect_uri": DISCORD_REDIRECT_URI,
-            "response_type": "code",
-            "scope": "identify guilds",
-        }
-    )
-    return RedirectResponse(f"https://discord.com/oauth2/authorize?{params}")
-
-
-@app.get("/auth/discord/callback")
-async def discord_callback(code: str, request: Request):
-    async with httpx.AsyncClient(timeout=15) as client:
-        tok = await client.post(
-            "https://discord.com/api/oauth2/token",
-            data={
-                "client_id": DISCORD_CLIENT_ID,
-                "client_secret": DISCORD_CLIENT_SECRET,
-                "grant_type": "authorization_code",
-                "code": code,
-                "redirect_uri": DISCORD_REDIRECT_URI,
-            },
-            headers={"Content-Type": "application/x-www-form-urlencoded"},
-        )
-        if tok.status_code != 200:
-            return RedirectResponse("/?auth_error=token_failed")
-        access_token = tok.json().get("access_token")
-        headers = {"Authorization": f"Bearer {access_token}"}
-        user = (await client.get("https://discord.com/api/users/@me", headers=headers)).json()
-        guilds = (await client.get("https://discord.com/api/users/@me/guilds", headers=headers)).json()
-
-    uid = str(user["id"])
-    is_admin = (uid in ADMIN_IDS) if ADMIN_IDS else True
-    session_data = {
-        "user_id": uid,
-        "username": user.get("username"),
-        "global_name": user.get("global_name"),
-        "avatar": user.get("avatar"),
-        "in_guild": any(int(g.get("id") or 0) == GUILD_ID for g in guilds) if isinstance(guilds, list) else False,
-        "is_admin": is_admin,
-        "exp": int(time.time()) + 86400 * 7,
+      } catch {
+        q("statsLine").textContent = "تعذر جلب حالة البوت";
+      }
     }
 
-    subs = load_subs()
-    subs[uid] = {
-        "user_id": uid,
-        "username": session_data["username"] or "مستخدم",
-        "avatar": session_data["avatar"],
-        "in_guild": session_data["in_guild"],
-        "is_admin": is_admin,
-        "prime": bool(subs.get(uid, {}).get("prime", False)),
-        "prime_expires_at": subs.get(uid, {}).get("prime_expires_at"),
-        "last_login": datetime.now(timezone.utc).isoformat(),
+    async function loadLogs() {
+      const res = await fetch("/api/responses", { credentials: "include" });
+      if (!res.ok) return;
+      const data = await res.json();
+      const list = data.responses || [];
+      q("logsBox").textContent = list.length
+        ? list.map(r => `[${r.ok ? "OK" : "ERR"}] ${r.command} (${r.guild_id || "-"}) -> ${r.message}`).join("\n")
+        : "لا توجد سجلات بعد.";
     }
-    save_subs(subs)
 
-    is_https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
-    resp = RedirectResponse("/?logged_in=1")
-    resp.set_cookie(
-        COOKIE_NAME,
-        sign_session(session_data),
-        httponly=True,
-        secure=is_https,
-        samesite="lax",
-        path="/",
-        max_age=86400 * 7,
-    )
-    return resp
+    async function init() {
+      await loadBotStatus();
+      const params = new URLSearchParams(location.search);
+      const authErr = params.get("auth_error");
 
+      const res = await fetch("/auth/me", { credentials: "include" });
+      const me = await res.json();
+      const authCard = q("authCard");
 
-@app.get("/auth/me")
-def auth_me(request: Request):
-    session = verify_session(request.cookies.get(COOKIE_NAME))
-    if not session:
-        return JSONResponse({"authenticated": False, "is_admin": False}, status_code=200)
-    uid = str(session["user_id"])
-    is_admin = (uid in ADMIN_IDS) if ADMIN_IDS else True
-    return {"authenticated": True, **session, "is_admin": is_admin}
+      if (!me.authenticated) {
+        authCard.innerHTML = `
+          <div class="row">
+            <div>
+              <h3 style="margin:0">تسجيل الدخول</h3>
+              <div class="muted">${authErr ? `تعذر الدخول (${authErr})` : "سجّل بحساب Discord للوصول إلى لوحة التحكم."}</div>
+            </div>
+            <a href="/auth/discord/login"><button>دخول عبر Discord</button></a>
+          </div>
+        `;
+        return;
+      }
 
+      const name = me.global_name || me.username || me.user_id;
+      const avatar = me.avatar
+        ? `https://cdn.discordapp.com/avatars/${me.user_id}/${me.avatar}.png?size=128`
+        : "https://cdn.discordapp.com/embed/avatars/0.png";
 
-@app.post("/auth/logout")
-def auth_logout():
-    resp = JSONResponse({"ok": True})
-    resp.delete_cookie(COOKIE_NAME, path="/")
-    return resp
+      authCard.innerHTML = `
+        <div class="row">
+          <div class="row" style="justify-content:flex-start">
+            <img class="avatar" src="${avatar}" alt="avatar" />
+            <div>
+              <b>${name}</b>
+              <div class="muted">ID: ${me.user_id} ${me.is_admin ? "• مشرف" : ""}</div>
+            </div>
+          </div>
+          <button class="secondary" id="logoutBtn">تسجيل الخروج</button>
+        </div>
+      `;
+      q("logoutBtn").onclick = async () => {
+        await fetch("/auth/logout", { method: "POST", credentials: "include" });
+        location.href = "/";
+      };
 
+      q("feedbackCard").classList.remove("hidden");
+      if (me.is_admin) {
+        q("panelCard").classList.remove("hidden");
+        q("primeCard").classList.remove("hidden");
+        await loadLogs();
+      }
 
-@app.get("/dashboard", response_class=HTMLResponse)
-@app.get("/", response_class=HTMLResponse)
-def dashboard_index():
-    html_file = Path("index.html")
-    if html_file.exists():
-        return html_file.read_text(encoding="utf-8")
-    return HTMLResponse("<h1>index.html غير موجود</h1>", status_code=404)
+      q("sendCmdBtn").onclick = async () => {
+        const text = q("cmdText").value.trim();
+        const payload = {
+          guild_id: q("guildId").value.trim() || "1583842545463599176",
+          channel_id: q("channelId").value.trim(),
+          command: q("cmdName").value,
+          data: {
+            user_id: q("targetUserId").value.trim(),
+            text,
+            title: "لوحة التحقق",
+            description: text || "اضغط للتحقق من حسابك."
+          }
+        };
+        const r = await fetch("/api/commands", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const out = await r.json();
+        q("cmdMsg").textContent = r.ok ? `تم إرسال الأمر (${out.command_id})` : (out.detail || "فشل الإرسال");
+        setTimeout(loadLogs, 2000);
+      };
+
+      q("refreshLogsBtn").onclick = loadLogs;
+
+      q("sendFbBtn").onclick = async () => {
+        const kind = q("fbKind").value;
+        const r = await fetch("/api/feedback", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            kind,
+            rating: kind === "rating" ? Number(q("fbRating").value) : null,
+            message: q("fbMessage").value.trim()
+          })
+        });
+        const out = await r.json();
+        q("fbMsg").textContent = r.ok ? "تم الإرسال إلى Discord" : (out.detail || "تعذر الإرسال");
+      };
+
+      q("savePrimeBtn").onclick = async () => {
+        const r = await fetch("/api/admin/prime", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            user_id: q("primeUserId").value.trim(),
+            prime: q("primeState").value === "true",
+            days: Number(q("primeDays").value || 30)
+          })
+        });
+        const out = await r.json();
+        q("primeMsg").textContent = r.ok ? "تم حفظ الاشتراك" : (out.detail || "تعذر الحفظ");
+      };
+
+      q("loadUsersBtn").onclick = async () => {
+        const r = await fetch("/api/admin/users", { credentials: "include" });
+        const out = await r.json();
+        q("usersBox").textContent = JSON.stringify(out.users || [], null, 2);
+      };
+    }
+
+    init();
+    setInterval(loadBotStatus, 10000);
+  </script>
+</body>
+</html>
