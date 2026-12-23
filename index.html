@@ -13,7 +13,7 @@ from urllib.parse import urlencode
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 try:
@@ -40,7 +40,7 @@ DEFAULT_STORE: dict[str, Any] = {
     "guild_configs": {},
     "bot_commands_queue": [],
     "owner_inbox": [],
-    "bot_profile": {"name": "ORINA BOT", "avatar_data_url": ""},
+    "bot_profile": {"avatar_data_url": ""},
 }
 
 
@@ -270,12 +270,12 @@ async def api_overview(request: Request):
         raise HTTPException(status_code=401, detail="غير مسجل دخول")
 
     headers = _bot_headers()
-    guilds_out: list[dict[str, Any]] = []
+    bot_guild_map: dict[str, dict[str, Any]] = {}
     if headers:
         async with httpx.AsyncClient(timeout=12.0) as client:
             g_res = await client.get(f"{DISCORD_API_BASE}/users/@me/guilds", headers=headers)
             if g_res.status_code == 200:
-                for g in g_res.json()[:35]:
+                for g in g_res.json()[:60]:
                     gid = str(g["id"])
                     c_res = await client.get(f"{DISCORD_API_BASE}/guilds/{gid}/channels", headers=headers)
                     chans = []
@@ -284,14 +284,35 @@ async def api_overview(request: Request):
                             if c.get("type") in (0, 4, 5):
                                 prefix = "📁 " if c.get("type") == 4 else "# "
                                 chans.append({"id": str(c["id"]), "name": f"{prefix}{c.get('name', '')}"})
-                    icon = f"https://cdn.discordapp.com/icons/{gid}/{g['icon']}.png?size=128" if g.get("icon") else ""
-                    guilds_out.append({"id": gid, "name": g.get("name", gid), "icon": icon, "channels": chans})
+                    bot_guild_map[gid] = {"channels": chans, "bot_in": True}
 
-    if not guilds_out:
-        for g in sess.get("guilds", []):
-            gid = str(g["id"])
-            icon = f"https://cdn.discordapp.com/icons/{gid}/{g['icon']}.png?size=128" if g.get("icon") else ""
-            guilds_out.append({"id": gid, "name": g.get("name", gid), "icon": icon, "channels": []})
+    user_guilds = sess.get("guilds", [])
+    guilds_out: list[dict[str, Any]] = []
+    for g in user_guilds:
+        gid = str(g["id"])
+        perms = int(g.get("permissions", "0") or 0)
+        can_manage = bool(g.get("owner") or (perms & 0x8) or (perms & 0x20))
+        icon = f"https://cdn.discordapp.com/icons/{gid}/{g['icon']}.png?size=128" if g.get("icon") else ""
+        info = bot_guild_map.get(gid, {"channels": [], "bot_in": False})
+        guilds_out.append({
+            "id": gid,
+            "name": g.get("name", gid),
+            "icon": icon,
+            "can_manage": can_manage,
+            "bot_in": info["bot_in"],
+            "channels": info["channels"],
+        })
+
+    if not guilds_out and bot_guild_map:
+        for gid, info in bot_guild_map.items():
+            guilds_out.append({
+                "id": gid,
+                "name": gid,
+                "icon": "",
+                "can_manage": True,
+                "bot_in": True,
+                "channels": info["channels"],
+            })
 
     return {"guilds": guilds_out, "configs": store.get("guild_configs", {})}
 
@@ -326,14 +347,25 @@ async def api_command(payload: CommandPayload, request: Request):
     gcfg = store.setdefault("guild_configs", {}).setdefault(gid, {})
     gcfg[cmd] = {**data, "updated_at": _now_iso(), "updated_by": str(sess.get("user", {}).get("id", ""))}
 
-    queue_item = {"id": secrets.token_hex(8), "guild_id": gid, "command": cmd, "channel_id": payload.channel_id, "data": data, "at": _now_iso()}
+    queue_item = {
+        "id": secrets.token_hex(8),
+        "guild_id": gid,
+        "command": cmd,
+        "channel_id": payload.channel_id,
+        "data": data,
+        "at": _now_iso(),
+    }
     store["bot_commands_queue"].append(queue_item)
     _save_store(store)
 
     target_ch = payload.channel_id or data.get("panel_channel") or data.get("channel") or data.get("log_channel") or ""
     discord_res = {"ok": False}
     if _snowflake(target_ch) and _bot_headers():
-        embed = {"title": f"ORINA BOT — {cmd}", "description": f"تم تحديث وإرسال إعدادات **{cmd}** من اللوحة.", "color": 0xF5C451}
+        embed = {
+            "title": f"ORINA BOT — {cmd}",
+            "description": f"تم تحديث وإرسال إعدادات **{cmd}** من اللوحة.",
+            "color": 0xF5C451,
+        }
         discord_res = await _discord_post_message(str(target_ch), {"embeds": [embed]})
 
     return {"ok": True, "queued": queue_item, "discord": discord_res}
@@ -407,18 +439,27 @@ DASHBOARD_HTML = """<!doctype html>
   <title>ORINA BOT</title>
   <style>
     :root {
-      --bg:#060c1b; --card:#0d1933; --card2:#071024; --line:rgba(96,165,250,.24);
-      --gold:#f5c451; --blue:#2563eb; --text:#f3f4f6; --muted:#93c5fd;
+      --bg1:#06132b; --bg2:#030917; --card:#0b1c3d; --card2:#061024;
+      --line:rgba(96,165,250,.25); --gold:#f5c451; --blue:#2563eb; --text:#f3f4f6; --muted:#93c5fd;
     }
     * { box-sizing:border-box; }
-    body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:linear-gradient(180deg,#0b1d42,var(--bg)); color:var(--text); }
+    body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:radial-gradient(circle at 20% 5%,rgba(59,130,246,.22),transparent 45%),linear-gradient(180deg,var(--bg1),var(--bg2)); color:var(--text); min-height:100vh; }
     .hidden { display:none !important; }
-    .wrap { max-width:760px; margin:0 auto; padding:18px 14px 60px; }
-    .card { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:18px; margin-bottom:14px; }
-    .center { text-align:center; padding:34px 20px; }
-    .btn { display:block; width:100%; padding:13px 14px; border-radius:12px; border:1px solid rgba(147,197,253,.35); background:var(--blue); color:#fff; font-weight:700; text-decoration:none; cursor:pointer; margin-top:10px; }
-    .btn.gold { background:var(--gold); color:#091124; border-color:transparent; }
+    .wrap { max-width:780px; margin:0 auto; padding:18px 14px 64px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:20px; padding:20px; margin-bottom:14px; box-shadow:0 16px 38px rgba(0,0,0,.35); }
+    .hero { text-align:center; padding:34px 20px; }
+    .badge { display:inline-block; padding:5px 14px; border-radius:999px; background:rgba(245,196,81,.15); border:1px solid rgba(245,196,81,.45); color:var(--gold); font-size:12px; font-weight:700; margin-bottom:12px; }
+    .features { display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); margin-top:18px; text-align:right; }
+    .feat { background:var(--card2); border:1px solid var(--line); border-radius:14px; padding:14px; }
+    .feat strong { display:block; color:var(--gold); margin-bottom:4px; }
+    .btn { display:block; width:100%; padding:13px 14px; border-radius:12px; border:1px solid rgba(147,197,253,.35); background:var(--blue); color:#fff; font-weight:700; text-decoration:none; cursor:pointer; margin-top:10px; text-align:center; }
+    .btn.gold { background:linear-gradient(135deg,#f5c451,#d97706); color:#091124; border-color:transparent; }
     .btn.ghost { background:var(--card2); }
+    .guilds-grid { display:grid; gap:12px; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); }
+    .gcard { background:var(--card2); border:1px solid var(--line); border-radius:16px; padding:14px; display:flex; flex-direction:column; gap:10px; }
+    .gtop { display:flex; gap:10px; align-items:center; }
+    .gicon { width:48px; height:48px; border-radius:14px; background:var(--card); display:grid; place-items:center; font-weight:800; overflow:hidden; flex-shrink:0; }
+    .gicon img { width:100%; height:100%; object-fit:cover; }
     label { display:block; font-size:13px; color:var(--muted); margin-top:12px; }
     input, select, textarea { width:100%; padding:11px 12px; border-radius:12px; border:1px solid var(--line); background:var(--card2); color:var(--text); margin-top:6px; font-size:14px; }
     .tabs { display:flex; flex-wrap:wrap; gap:7px; margin-bottom:14px; }
@@ -426,7 +467,6 @@ DASHBOARD_HTML = """<!doctype html>
     .tab.active { background:var(--gold); color:#091124; border-color:transparent; }
     .preview { margin-top:10px; max-width:220px; max-height:150px; border-radius:12px; border:1px solid var(--line); object-fit:cover; display:block; }
     .grid2 { display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); }
-    .row { display:flex; gap:8px; align-items:center; margin-top:8px; }
     .toast { position:fixed; bottom:18px; left:18px; right:18px; max-width:420px; margin:0 auto; background:#0f172a; border:1px solid var(--gold); padding:12px; border-radius:12px; text-align:center; z-index:99; }
     table { width:100%; border-collapse:collapse; margin-top:10px; }
     th, td { border-bottom:1px solid var(--line); padding:8px; text-align:right; font-size:13px; }
@@ -434,24 +474,48 @@ DASHBOARD_HTML = """<!doctype html>
 </head>
 <body>
   <div class="wrap">
-    <section id="loginView" class="card center">
-      <h2 style="margin:0 0 10px;">ORINA BOT</h2>
-      <p style="color:var(--muted);margin:0 0 18px;">سجّل دخولك عبر ديسكورد للوصول إلى أوامر اللوحة</p>
+    <!-- دخولية ORINA BOT -->
+    <section id="loginView" class="card hero">
+      <div class="badge">CONSOLE &amp; MANAGEMENT</div>
+      <h1 style="margin:0 0 8px;">بوت أورينا — لوحة التحكم</h1>
+      <p style="color:var(--muted);margin:0 0 18px;">أدر إعدادات سيرفرك، التذاكر، الهوية، البنك، الداخلية، والإعلانات من مكان واحد.</p>
       <a class="btn gold" href="/auth/discord/login">تسجيل الدخول عبر Discord</a>
+      <a class="btn ghost" target="_blank" rel="noopener"
+         href="https://discord.com/oauth2/authorize?client_id=1583202191920074794&permissions=8&scope=bot%20applications.commands">
+        إضافة البوت إلى السيرفر
+      </a>
+      <div class="features">
+        <div class="feat"><strong>الهوية والترحيب</strong>صور من المعرض وإعدادات فورية</div>
+        <div class="feat"><strong>نظام التذاكر</strong>لوحة /16_ticket_panel بـ 20 فراغ</div>
+        <div class="feat"><strong>البنك والداخلية</strong>خدمات المواطنين، إدارة البنك، والمخالفات</div>
+      </div>
     </section>
 
-    <section id="appView" class="hidden">
-      <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-          <strong id="userLabel">ORINA BOT</strong>
-          <a class="btn ghost" style="width:auto;margin:0;padding:8px 14px;" href="/auth/discord/logout">خروج</a>
+    <!-- اختيار السيرفر بعد تسجيل الدخول -->
+    <section id="guildsView" class="card hidden">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
+        <div>
+          <strong id="userLabel">مستخدم</strong>
+          <div style="font-size:12px;color:var(--muted);">اختر السيرفر لفتح لوحة تحكمه</div>
         </div>
-        <label>السيرفر</label>
-        <select id="guildSelect" onchange="onGuildChange()"></select>
+        <a class="btn ghost" style="width:auto;margin:0;padding:8px 14px;" href="/auth/discord/logout">خروج</a>
+      </div>
+      <div id="guildsGrid" class="guilds-grid"></div>
+    </section>
+
+    <!-- لوحة تحكم السيرفر المختار -->
+    <section id="panelView" class="hidden">
+      <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+        <div>
+          <strong id="activeGuildName">السيرفر</strong>
+          <div id="activeGuildId" style="font-size:12px;color:var(--muted);"></div>
+        </div>
+        <button class="btn ghost" style="width:auto;margin:0;padding:8px 14px;" onclick="backToGuilds()">تغيير السيرفر</button>
       </div>
 
       <div class="tabs" id="tabsBar"></div>
       <div id="panelHost"></div>
+
       <div id="ownerInboxCard" class="card hidden">
         <h3>وارد المالك</h3>
         <table><thead><tr><th>النوع</th><th>المرسل</th><th>النص</th></tr></thead><tbody id="inboxBody"></tbody></table>
@@ -500,6 +564,49 @@ DASHBOARD_HTML = """<!doctype html>
 
     function gcfg(key) {
       return (state.configs?.[state.guildId]?.[key]) || {};
+    }
+
+    function renderGuilds() {
+      const grid = document.getElementById("guildsGrid");
+      if (!state.guilds.length) {
+        grid.innerHTML = `<div style="color:var(--muted);">لا توجد سيرفرات متاحة.</div>`;
+        return;
+      }
+      grid.innerHTML = state.guilds.map(g => {
+        const icon = g.icon ? `<img src="${g.icon}" alt="" />` : (g.name || "S").slice(0, 2);
+        const inv = `https://discord.com/oauth2/authorize?client_id=1583202191920074794&permissions=8&scope=bot%20applications.commands&guild_id=${g.id}&disable_guild_select=true`;
+        return `
+          <div class="gcard">
+            <div class="gtop">
+              <div class="gicon">${icon}</div>
+              <div>
+                <div style="font-weight:700;">${g.name}</div>
+                <div style="font-size:11px;color:var(--muted);">${g.id}</div>
+              </div>
+            </div>
+            ${g.bot_in
+              ? `<button class="btn gold" style="margin:0;" onclick="openGuild('${g.id}')">فتح لوحة التحكم</button>`
+              : `<a class="btn" style="margin:0;" target="_blank" rel="noopener" href="${inv}">إضافة البوت للسيرفر</a>`
+            }
+          </div>
+        `;
+      }).join("");
+    }
+
+    function openGuild(gid) {
+      state.guildId = String(gid);
+      const g = state.guilds.find(x => String(x.id) === state.guildId);
+      document.getElementById("activeGuildName").textContent = g?.name || state.guildId;
+      document.getElementById("activeGuildId").textContent = `ID: ${state.guildId}`;
+      document.getElementById("guildsView").classList.add("hidden");
+      document.getElementById("panelView").classList.remove("hidden");
+      renderTabs();
+      renderPanel();
+    }
+
+    function backToGuilds() {
+      document.getElementById("panelView").classList.add("hidden");
+      document.getElementById("guildsView").classList.remove("hidden");
     }
 
     function renderTabs() {
@@ -695,18 +802,13 @@ DASHBOARD_HTML = """<!doctype html>
       toast(res.ok ? "تم الإرسال" : "تعذر الإرسال");
     }
 
-    function onGuildChange() {
-      state.guildId = document.getElementById("guildSelect").value;
-      renderPanel();
-    }
-
     async function init() {
       const me = await fetch("/api/me", { credentials: "include" });
       if (!me.ok) { document.getElementById("loginView").classList.remove("hidden"); return; }
       const m = await me.json();
       state.user = m.user; state.isOwner = m.isOwner || m.is_owner;
       document.getElementById("loginView").classList.add("hidden");
-      document.getElementById("appView").classList.remove("hidden");
+      document.getElementById("guildsView").classList.remove("hidden");
       document.getElementById("userLabel").textContent = `${m.user?.username || "مستخدم"} (${m.user?.id || ""})`;
 
       const ov = await fetch("/api/overview", { credentials: "include" });
@@ -714,12 +816,9 @@ DASHBOARD_HTML = """<!doctype html>
         const d = await ov.json();
         state.guilds = d.guilds || [];
         state.configs = d.configs || {};
-        const sel = document.getElementById("guildSelect");
-        sel.innerHTML = state.guilds.map(g => `<option value="${g.id}">${g.name}</option>`).join("");
-        state.guildId = state.guilds[0]?.id || "default";
-        sel.value = state.guildId;
       }
-      renderTabs(); renderPanel();
+      renderGuilds();
+
       if (state.isOwner) {
         const ir = await fetch("/api/owner/inbox", { credentials: "include" });
         if (ir.ok) {
