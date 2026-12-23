@@ -618,8 +618,8 @@ def _validate_command_requirements(cmd: str, data: Dict[str, Any]) -> None:
         if not data.get("role_id"):
             raise HTTPException(status_code=400, detail="الرتبه التلقائيه 1 الزام مطلوبة")
     elif cmd in ("16_ticket_panel", "ticket_panel"):
-        menus = [m for m in (data.get("menus") or []) if str(m).strip()]
-        roles = [r for r in (data.get("admin_roles") or []) if r]
+        menus = [m for m in (data.get("menus") or data.get("options") or []) if str(m).strip()]
+        roles = [r for r in (data.get("admin_roles") or data.get("roles") or []) if r]
         if not data.get("channel_id"):
             raise HTTPException(status_code=400, detail="اختر روم ارسال البانل مطلوب")
         if not menus:
@@ -630,8 +630,11 @@ def _validate_command_requirements(cmd: str, data: Dict[str, Any]) -> None:
         if not data.get("service_channel_id") and not data.get("admin_channel_id"):
             raise HTTPException(status_code=400, detail="اختر روم البنك مطلوب")
     elif cmd in ("interior_fines_panel", "interior_panel"):
-        if not data.get("fines_channel_id") and not data.get("citizen_channel_id"):
-            raise HTTPException(status_code=400, detail="اختر روم شؤون الداخلية مطلوب")
+        mode = (data.get("panel_mode") or "fines_report").strip()
+        if mode == "citizen_pay_objection" and not (data.get("citizen_channel_id") or data.get("channel_id")):
+            raise HTTPException(status_code=400, detail="اختر روم بانل تسديد واعتراض المخالفات")
+        if mode == "fines_report" and not (data.get("fines_channel_id") or data.get("channel_id")):
+            raise HTTPException(status_code=400, detail="اختر روم بانل رصد المخالفات")
     elif cmd in ("08_phone_panel", "phone_panel"):
         if not data.get("channel_id"):
             raise HTTPException(status_code=400, detail="اختر روم ارسال البانل مطلوب")
