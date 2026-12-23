@@ -40,6 +40,7 @@ DEFAULT_STORE: dict[str, Any] = {
     "guild_configs": {},
     "subscriptions": {},
     "bot_commands_queue": [],
+    "bot_responses": [],
     "owner_inbox": [],
     "bot_profile": {"avatar_data_url": ""},
 }
@@ -166,22 +167,6 @@ def _get_session(request: Request, store: dict[str, Any]) -> dict[str, Any] | No
     return sess
 
 
-async def _discord_post_message(channel_id: str, payload: dict[str, Any]) -> dict[str, Any]:
-    headers = _bot_headers()
-    cid = _snowflake(channel_id)
-    if not headers:
-        return {"ok": False, "error": "DISCORD_BOT_TOKEN غير مضبوط"}
-    if not cid:
-        return {"ok": False, "error": "معرف الروم غير صالح"}
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        res = await client.post(
-            f"{DISCORD_API_BASE}/channels/{cid}/messages",
-            headers={**headers, "Content-Type": "application/json"},
-            json=payload,
-        )
-        return {"ok": res.status_code in (200, 201), "status": res.status_code, "detail": res.text[:250]}
-
-
 async def _discord_patch_avatar(avatar_data_url: str) -> dict[str, Any]:
     headers = _bot_headers()
     if not headers or not avatar_data_url:
@@ -238,6 +223,14 @@ class SubscriptionPayload(BaseModel):
 
 class AckPayload(BaseModel):
     ids: list[str] = Field(default_factory=list)
+
+
+class BotRespondPayload(BaseModel):
+    command_id: str = ""
+    guild_id: str = ""
+    command: str = ""
+    ok: bool = True
+    message: str = ""
 
 
 app = FastAPI(title=APP_TITLE)
@@ -407,7 +400,11 @@ async def api_overview(request: Request):
     scoped_configs = {
         gid: cfg for gid, cfg in store.get("guild_configs", {}).items() if gid in eligible_ids
     }
-    return {"guilds": guilds_out, "configs": scoped_configs}
+    return {
+        "guilds": guilds_out,
+        "configs": scoped_configs,
+        "bot_responses": list(store.get("bot_responses", []))[:50],
+    }
 
 
 @app.post("/api/command")
@@ -445,6 +442,11 @@ async def api_command(payload: CommandPayload, request: Request):
             roles.append("")
         data["roles"] = roles
 
+    if cmd == "autoreply":
+        data["trigger"] = str(data.get("trigger") or "").strip()
+        data["response"] = str(data.get("response") or "").strip()
+        data["reply_role"] = str(data.get("reply_role") or "").strip()
+
     if cmd == "ticket_panel":
         depts = [str(x).strip() for x in (data.get("departments") or []) if str(x).strip()][:7]
         extras = [str(x) for x in (data.get("extra_fields") or [])][:15]
@@ -474,13 +476,14 @@ async def api_command(payload: CommandPayload, request: Request):
         "command": cmd,
         "channel_id": payload.channel_id,
         "data": data,
+        "requested_by": str(user.get("id", "")),
         "at": _now_iso(),
     }
     store["bot_commands_queue"].append(queue_item)
     _save_store(store)
 
-    # لا نرسل نماذج مصطنعة من الباك-إند؛ البوت ينفذ نماذجه الأصلية من /api/bot/commands
-    return {"ok": True, "queued": queue_item, "mode": "bot_native_queue"}
+    # لا إرسال مباشر من الباك-إند إلى Discord؛ البوت ينفذ أوامره ونماذجه الأصلية
+    return {"ok": True, "queued": queue_item, "mode": "bot_native_only"}
 
 
 @app.post("/api/prime/avatar")
@@ -541,7 +544,7 @@ def api_owner_subscriptions(request: Request):
 
 
 @app.post("/api/owner/subscriptions")
-async def api_owner_subscriptions_save(payload: SubscriptionPayload, request: Request):
+def api_owner_subscriptions_save(payload: SubscriptionPayload, request: Request):
     store = _load_store()
     sess = _get_session(request, store)
     if not sess:
@@ -569,23 +572,15 @@ async def api_owner_subscriptions_save(payload: SubscriptionPayload, request: Re
         "note": payload.note.strip(),
         "updated_at": _now_iso(),
     }
+    store["bot_commands_queue"].append({
+        "id": secrets.token_hex(8),
+        "guild_id": gid,
+        "command": "subscription_notify",
+        "channel_id": _clean_env("SUB_LOG_CHANNEL_ID", "SUPPORT_LOG_CHANNEL_ID") or None,
+        "data": subs[gid],
+        "at": _now_iso(),
+    })
     _save_store(store)
-
-    notify_ch = _clean_env("SUB_LOG_CHANNEL_ID", "SUPPORT_LOG_CHANNEL_ID")
-    if _snowflake(notify_ch) and subs[gid]["member_id"]:
-        dur_ar = {"permanent": "دائم", "month": "شهر", "week": "أسبوع", "day": "يوم", "custom": "محدد"}.get(dur, dur)
-        await _discord_post_message(notify_ch, {
-            "content": f"<@{subs[gid]['member_id']}>",
-            "embeds": [{
-                "title": "💎 تفعيل اشتراك جديد",
-                "color": 0xF5C451,
-                "fields": [
-                    {"name": "السيرفر", "value": f"{subs[gid]['guild_name']} (`{gid}`)", "inline": False},
-                    {"name": "المدة", "value": dur_ar, "inline": True},
-                    {"name": "الانتهاء", "value": expires_at or "دائم", "inline": True},
-                ],
-            }],
-        })
     return {"ok": True, "subscription": subs[gid]}
 
 
@@ -661,6 +656,25 @@ def api_bot_ack(payload: AckPayload, x_bot_secret: str | None = Header(default=N
     store["bot_commands_queue"] = [
         item for item in store.get("bot_commands_queue", []) if item.get("id") not in done
     ]
+    _save_store(store)
+    return {"ok": True}
+
+
+@app.post("/api/bot/respond")
+def api_bot_respond(payload: BotRespondPayload, x_bot_secret: str | None = Header(default=None)):
+    secret = _clean_env("BOT_SYNC_SECRET")
+    if secret and x_bot_secret != secret:
+        raise HTTPException(status_code=403, detail="غير مصرح")
+    store = _load_store()
+    store["bot_responses"].insert(0, {
+        "command_id": payload.command_id,
+        "guild_id": payload.guild_id,
+        "command": payload.command,
+        "ok": payload.ok,
+        "message": payload.message,
+        "at": _now_iso(),
+    })
+    store["bot_responses"] = store["bot_responses"][:200]
     _save_store(store)
     return {"ok": True}
 
