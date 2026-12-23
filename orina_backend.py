@@ -3,15 +3,16 @@ import hashlib
 import hmac
 import json
 import os
+from pathlib import Path
 import secrets
 import time
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlencode
 
-import httpx
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
+import httpx
 from pydantic import BaseModel, Field
 
 router = APIRouter()
@@ -22,6 +23,12 @@ COMMAND_RESPONSES: Dict[str, Dict[str, Any]] = {}
 FEEDBACK_STORE: List[Dict[str, Any]] = []
 PRIME_USERS: Dict[str, Dict[str, Any]] = {}
 OAUTH_STATES: Dict[str, float] = {}
+BOT_STATS_STORE: Dict[str, Any] = {
+    "bot_name": "ORINA BOT",
+    "guilds_count": 0,
+    "members_count": 0,
+    "updated_at": 0.0,
+}
 _CMD_SEQ = 0
 
 BOT_SYNC_SECRET = (os.getenv("BOT_SYNC_SECRET") or "").strip()
@@ -105,6 +112,12 @@ class BotRespondPayload(BaseModel):
     command: Optional[str] = ""
     ok: bool = True
     message: str = ""
+
+
+class BotStatsPayload(BaseModel):
+    bot_name: Optional[str] = ""
+    guilds_count: int = 0
+    members_count: int = 0
 
 
 class FeedbackPayload(BaseModel):
@@ -278,6 +291,23 @@ def admin_prime(payload: AdminPrimePayload, session: Dict[str, Any] = Depends(_g
     return {"ok": True}
 
 
+@router.post("/api/bot/stats")
+def bot_stats(payload: BotStatsPayload, request: Request):
+    _verify_bot_secret(request)
+    BOT_STATS_STORE.update({
+        "bot_name": payload.bot_name or "ORINA BOT",
+        "guilds_count": int(payload.guilds_count),
+        "members_count": int(payload.members_count),
+        "updated_at": time.time(),
+    })
+    return {"ok": True}
+
+
+@router.get("/api/bot/stats")
+def get_bot_stats():
+    return BOT_STATS_STORE
+
+
 @router.post("/api/bot/guild-data")
 def bot_guild_data(payload: GuildMetaPayload, request: Request):
     _verify_bot_secret(request)
@@ -411,6 +441,15 @@ app.add_middleware(
 @app.get("/health")
 def health():
     return {"ok": True}
+
+
+@app.get("/", response_class=HTMLResponse)
+@app.head("/")
+def root_dashboard():
+    html_path = Path("index.html")
+    if html_path.exists():
+        return HTMLResponse(content=html_path.read_text(encoding="utf-8"))
+    return HTMLResponse(content="<h1>ORINA BOT Dashboard</h1>", status_code=200)
 
 
 app.include_router(router)
