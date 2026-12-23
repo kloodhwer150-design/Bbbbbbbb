@@ -35,6 +35,7 @@ BOT_SYNC_SECRET = (os.getenv("BOT_SYNC_SECRET") or "").strip()
 SESSION_SECRET = (os.getenv("SESSION_SECRET") or os.getenv("BOT_SYNC_SECRET") or "change-me-in-prod").strip()
 DISCORD_CLIENT_ID = (os.getenv("DISCORD_CLIENT_ID") or "").strip()
 DISCORD_CLIENT_SECRET = (os.getenv("DISCORD_CLIENT_SECRET") or "").strip()
+BOT_CLIENT_ID = (os.getenv("BOT_CLIENT_ID") or DISCORD_CLIENT_ID or "1583202191920074794").strip()
 DISCORD_REDIRECT_URI = (
     os.getenv("DISCORD_REDIRECT_URI")
     or "https://aurina-dashboardd.onrender.com/auth/discord/callback"
@@ -146,6 +147,16 @@ def _is_prime_user(user_id: str) -> bool:
     if not entry or not entry.get("active"):
         return False
     return float(entry.get("expires_at", 0)) > time.time()
+
+
+@router.get("/auth/discord/invite")
+def auth_discord_invite():
+    params = urlencode({
+        "client_id": BOT_CLIENT_ID,
+        "permissions": "8",
+        "scope": "bot applications.commands",
+    })
+    return RedirectResponse(f"https://discord.com/oauth2/authorize?{params}")
 
 
 @router.get("/auth/discord/login")
