@@ -138,13 +138,6 @@
       border: 1px solid var(--border);
       font-size: 13px;
     }
-    .pill.prime-btn {
-      cursor: pointer;
-      background: linear-gradient(135deg, #d97706, #f59e0b);
-      border-color: rgba(253, 224, 71, 0.7);
-      color: #071329;
-      font-weight: 800;
-    }
 
     .guild-bar {
       background: var(--panel);
@@ -168,7 +161,6 @@
       transition: transform 0.25s ease, border-color 0.25s ease;
     }
     .card:hover { transform: translateY(-2px); border-color: rgba(56, 189, 248, 0.55); }
-    .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
     .card-title { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 800; }
     .card-title span.em { font-size: 26px; }
     .sub-box {
@@ -191,11 +183,6 @@
       padding: 11px 13px;
       font: inherit;
       outline: none;
-      transition: border-color 0.2s ease, box-shadow 0.2s ease;
-    }
-    select:focus, input:focus, textarea:focus {
-      border-color: var(--accent-glow);
-      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18);
     }
 
     .btn {
@@ -208,20 +195,10 @@
       font: inherit;
       font-weight: 700;
       cursor: pointer;
-      transition: transform 0.18s ease, filter 0.18s ease;
       text-decoration: none;
     }
-    .btn:hover { filter: brightness(1.1); transform: translateY(-1px); }
-    .btn.secondary {
-      width: auto;
-      padding: 9px 14px;
-      background: var(--card);
-    }
-    .btn.gold {
-      background: linear-gradient(135deg, #d97706, #f59e0b);
-      color: #071329;
-      border-color: rgba(253, 224, 71, 0.55);
-    }
+    .btn.secondary { width: auto; padding: 9px 14px; background: var(--card); }
+    .btn.gold { background: linear-gradient(135deg, #d97706, #f59e0b); color: #071329; border-color: rgba(253, 224, 71, 0.55); }
 
     .check-row {
       display: flex;
@@ -259,7 +236,6 @@
       display: grid;
       align-content: start;
       gap: 8px;
-      animation: cardEnter 0.25s ease;
     }
     .drawer-title { font-size: 13px; color: var(--muted); font-weight: 700; margin: 10px 4px 2px; }
     .drawer-item {
@@ -289,36 +265,7 @@
     .stars { display: flex; gap: 6px; flex-wrap: wrap; }
     .star-btn { padding: 8px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--input-bg); color: var(--text); cursor: pointer; font-weight: 700; }
     .star-btn.active { background: linear-gradient(135deg, #d97706, #f59e0b); color: #071329; border-color: #fde047; }
-
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      z-index: 1000;
-      background: rgba(2, 6, 16, 0.78);
-      backdrop-filter: blur(8px);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 16px;
-    }
-    .modal-card {
-      width: 100%;
-      max-width: 430px;
-      background: var(--panel);
-      border: 1px solid rgba(56, 189, 248, 0.45);
-      border-radius: 22px;
-      padding: 24px;
-      text-align: center;
-      animation: cardEnter 0.28s ease;
-    }
-    .avatar-preview {
-      width: 96px;
-      height: 96px;
-      border-radius: 50%;
-      object-fit: cover;
-      border: 2px solid var(--accent-glow);
-      margin: 0 auto;
-    }
+    .avatar-preview { width: 96px; height: 96px; border-radius: 50%; object-fit: cover; border: 2px solid var(--accent-glow); margin: 0 auto; }
   </style>
 </head>
 <body>
@@ -328,7 +275,7 @@
   <!-- بوابة الدخول واختيار النسخة -->
   <div id="authGate" class="auth-gate">
     <div class="gate-box">
-      <div class="gate-emoji anim-emoji">💎🚀</div>
+      <div class="gate-emoji anim-emoji">🤖</div>
       <h1 style="margin:0 0 8px;">𝐎𝐑𝐈𝐍𝐀 𝐁𝐎𝐓</h1>
       <p id="gateSubtitle" class="muted" style="margin:0 0 18px;">
         سجّل دخولك بحساب Discord للمتابعة.
@@ -416,22 +363,11 @@
     </aside>
   </div>
 
-  <div id="primeModal" class="modal-backdrop hidden">
-    <div class="modal-card">
-      <div class="anim-emoji" style="font-size:48px; margin-bottom:8px;">💎</div>
-      <h2 style="margin:0 0 8px;">النسخة البريميوم</h2>
-      <p style="margin:0 0 18px; font-size:15px; font-weight:700; color:#7dd3fc;">
-        انت لا تملك نسخه البريميوم للشراء توجه سيرفر الدعم الفني 🤖
-      </p>
-      <button id="closePrimeModal" class="btn" type="button">حسناً</button>
-    </div>
-  </div>
-
   <div class="container">
     <div class="topbar">
       <div class="brand">
         <button id="menuBtn" class="btn secondary" type="button" style="font-size:18px; padding:8px 13px;">☰</button>
-        <div class="brand-icon anim-emoji">⚡🌊</div>
+        <div class="brand-icon anim-emoji">🤖</div>
         <div>
           <h1>𝐎𝐑𝐈𝐍𝐀 𝐁𝐎𝐓 Dashboard</h1>
           <div id="sessionLabel" class="muted">جاري تحميل الجلسة...</div>
@@ -484,26 +420,11 @@
         <label>اكتب بدايه الهويه 🪪</label>
         <input id="idStart" type="number" placeholder="مثال : 1000" />
       </div>
-      <div>
-        <label>اختيار الرتبه التلقائيه 1 الزامي 🪪</label>
-        <select class="role-select id-role"></select>
-      </div>
-      <div>
-        <label>اختيار الرتبه التلقائيه 2 اختياري 🪪</label>
-        <select class="role-select id-role"></select>
-      </div>
-      <div>
-        <label>اختيار الرتبه التلقائيه 3 اختياري 🪪</label>
-        <select class="role-select id-role"></select>
-      </div>
-      <div>
-        <label>اختيار الرتبه التلقائيه 4 اختياري 🪪</label>
-        <select class="role-select id-role"></select>
-      </div>
-      <div>
-        <label>اختيار الرتبه التلقائيه 5 اختياري 🪪</label>
-        <select class="role-select id-role"></select>
-      </div>
+      <div><label>اختيار الرتبه التلقائيه 1 الزامي 🪪</label><select class="role-select id-role"></select></div>
+      <div><label>اختيار الرتبه التلقائيه 2 اختياري 🪪</label><select class="role-select id-role"></select></div>
+      <div><label>اختيار الرتبه التلقائيه 3 اختياري 🪪</label><select class="role-select id-role"></select></div>
+      <div><label>اختيار الرتبه التلقائيه 4 اختياري 🪪</label><select class="role-select id-role"></select></div>
+      <div><label>اختيار الرتبه التلقائيه 5 اختياري 🪪</label><select class="role-select id-role"></select></div>
       <button class="btn" onclick="sendCmd('id_panel', collectIdentity)">إرسال / id_panel</button>
       <div class="msg" id="msg_id_panel"></div>
     </section>
@@ -515,18 +436,9 @@
         <input id="welcomeEnabled" type="checkbox" checked />
         <span>تفعيل الترحيب 🛬</span>
       </label>
-      <div>
-        <label>اختر الروم داخل السيرفر</label>
-        <select class="ch-select" id="welcomeChannel"></select>
-      </div>
-      <div>
-        <label>الرتبه التلقائيه 1 الزام</label>
-        <select class="role-select" id="welcomeRole1"></select>
-      </div>
-      <div>
-        <label>رسالة الترحيب (يدعم {user} و {server} و {serve})</label>
-        <textarea id="welcomeMsg" placeholder="حياك الله {user} في {server}"></textarea>
-      </div>
+      <div><label>اختر الروم داخل السيرفر</label><select class="ch-select" id="welcomeChannel"></select></div>
+      <div><label>الرتبه التلقائيه 1 الزام</label><select class="role-select" id="welcomeRole1"></select></div>
+      <div><label>رسالة الترحيب (يدعم {user} و {server} و {serve})</label><textarea id="welcomeMsg" placeholder="حياك الله {user} في {server}"></textarea></div>
       <button class="btn" onclick="sendCmd('welcome_panel', collectWelcome)">إرسال / welcome_panel</button>
       <div class="msg" id="msg_welcome_panel"></div>
     </section>
@@ -534,39 +446,18 @@
     <!-- 4. التذاكر 🎫 -->
     <section id="sec_cmd_16_ticket_panel" class="card hidden">
       <div class="card-title"><span class="em anim-emoji">🎫</span> التذاكر</div>
-      <div>
-        <label>اختار روم ارسال البانل</label>
-        <select class="ch-select" id="ticketChannel"></select>
-      </div>
-      <div>
-        <label>اختبار كتاقوري التكت</label>
-        <select class="cat-select" id="ticketCategory"></select>
-      </div>
+      <div><label>اختار روم ارسال البانل</label><select class="ch-select" id="ticketChannel"></select></div>
+      <div><label>اختبار كتاقوري التكت</label><select class="cat-select" id="ticketCategory"></select></div>
       <div class="sub-box">
         <div class="sub-title">اسم القائمه (الحد الاقصى 6 و واحد الزامي و الباقي اختياري)</div>
-        <div>
-          <label>اسم القائمه الاولى الزامي</label>
-          <input class="ticket-menu" type="text" placeholder="اسم القائمه" />
-        </div>
+        <div><label>اسم القائمه الاولى الزامي</label><input class="ticket-menu" type="text" placeholder="اسم القائمه" /></div>
         <div id="extraTicketMenus" style="display:grid; gap:8px;"></div>
         <button id="addTicketMenuBtn" class="btn secondary" type="button" onclick="addTicketMenu()">اضافه قائمه ثانيه +</button>
       </div>
-      <div>
-        <label>رتبه المسؤول الزامي</label>
-        <select class="role-select ticket-role"></select>
-      </div>
-      <div>
-        <label>رتبه المسؤول 2 اختياري</label>
-        <select class="role-select ticket-role"></select>
-      </div>
-      <div>
-        <label>رتبه المسؤول 3 اختياري</label>
-        <select class="role-select ticket-role"></select>
-      </div>
-      <div>
-        <label>رتبه المسؤول 4 اختياري</label>
-        <select class="role-select ticket-role"></select>
-      </div>
+      <div><label>رتبه المسؤول الزامي</label><select class="role-select ticket-role"></select></div>
+      <div><label>رتبه المسؤول 2 اختياري</label><select class="role-select ticket-role"></select></div>
+      <div><label>رتبه المسؤول 3 اختياري</label><select class="role-select ticket-role"></select></div>
+      <div><label>رتبه المسؤول 4 اختياري</label><select class="role-select ticket-role"></select></div>
       <button class="btn" onclick="sendCmd('16_ticket_panel', collectTickets)">إرسال / 16_ticket_panel</button>
       <div class="msg" id="msg_16_ticket_panel"></div>
     </section>
@@ -576,48 +467,31 @@
       <div class="card-title"><span class="em anim-emoji">🏦</span> البنك</div>
       <div class="sub-box">
         <div class="sub-title">خدمات البنك للمواطنين👤</div>
-        <div>
-          <label>روم ارسال بانل الخدمات</label>
-          <select class="ch-select" id="bankServiceChannel"></select>
-        </div>
+        <div><label>روم ارسال بانل الخدمات</label><select class="ch-select" id="bankServiceChannel"></select></div>
       </div>
       <div class="sub-box">
         <div class="sub-title">ادارهـ مصرف الراجحي 🏦</div>
-        <div>
-          <label>اختيار روم ارسال بانل اداره البنك 🏦</label>
-          <select class="ch-select" id="bankAdminChannel"></select>
-        </div>
-        <div>
-          <label>اختيار رتبه اداره البنك 🏦</label>
-          <select class="role-select" id="bankAdminRole"></select>
-        </div>
+        <div><label>اختيار روم ارسال بانل اداره البنك 🏦</label><select class="ch-select" id="bankAdminChannel"></select></div>
+        <div><label>اختيار رتبه اداره البنك 🏦</label><select class="role-select" id="bankAdminRole"></select></div>
       </div>
       <button class="btn" onclick="sendCmd('05_bank_panel', collectBank)">إرسال / 05_bank_panel</button>
       <div class="msg" id="msg_05_bank_panel"></div>
     </section>
 
-    <!-- 6. شؤون الداخلية 🚨 -->
+    <!-- 6. شؤون الداخلية 🚨 (كل بانل بزر إرسال مستقل لتفادي خلط الرصد مع التسديد/الاعتراض) -->
     <section id="sec_cmd_interior_fines_panel" class="card hidden">
       <div class="card-title"><span class="em anim-emoji">🚨</span> شؤون الداخلية</div>
       <div class="sub-box">
         <div class="sub-title">بانل رصد المخالفات 👮</div>
-        <div>
-          <label>اختار الروم الذي سينرسل إليه البانل</label>
-          <select class="ch-select" id="interiorFinesChannel"></select>
-        </div>
-        <div>
-          <label>اختيار رتبه صلاحيه الرصد 👮</label>
-          <select class="role-select" id="interiorOfficerRole"></select>
-        </div>
+        <div><label>اختار الروم الذي سينرسل إليه البانل</label><select class="ch-select" id="interiorFinesChannel"></select></div>
+        <div><label>اختيار رتبه صلاحيه الرصد 👮</label><select class="role-select" id="interiorOfficerRole"></select></div>
+        <button class="btn" type="button" onclick="sendCmd('interior_fines_panel', collectInteriorReport)">إرسال بانل رصد المخالفات 👮</button>
       </div>
       <div class="sub-box">
         <div class="sub-title">بانل تسديد و كشف و اعتراض المخالفات للمواطنين 👤</div>
-        <div>
-          <label>اختيار روم ارسال البانل 👤</label>
-          <select class="ch-select" id="interiorCitizenChannel"></select>
-        </div>
+        <div><label>اختيار روم ارسال البانل 👤</label><select class="ch-select" id="interiorCitizenChannel"></select></div>
+        <button class="btn" type="button" onclick="sendCmd('interior_fines_panel', collectInteriorCitizen)">إرسال بانل تسديد واعتراض المخالفات 👤</button>
       </div>
-      <button class="btn" onclick="sendCmd('interior_fines_panel', collectInterior)">إرسال / interior_fines_panel</button>
       <div class="msg" id="msg_interior_fines_panel"></div>
     </section>
 
@@ -626,10 +500,7 @@
       <div class="card-title"><span class="em anim-emoji">📱</span> الجوال</div>
       <div class="sub-box">
         <div class="sub-title">خدمه الجوال 📱</div>
-        <div>
-          <label>روم ارسال البانل 📱</label>
-          <select class="ch-select" id="phoneChannel"></select>
-        </div>
+        <div><label>روم ارسال البانل 📱</label><select class="ch-select" id="phoneChannel"></select></div>
       </div>
       <button class="btn" onclick="sendCmd('08_phone_panel', collectPhone)">إرسال / 08_phone_panel</button>
       <div class="msg" id="msg_08_phone_panel"></div>
@@ -640,14 +511,8 @@
       <div class="card-title"><span class="em anim-emoji">📢</span> ارسل اعلانك</div>
       <div class="sub-box">
         <div class="sub-title">بانل ارسل اعلانك 📣</div>
-        <div>
-          <label>اختيار روم ارسال البانل 📣</label>
-          <select class="ch-select" id="announcePanelChannel"></select>
-        </div>
-        <div>
-          <label>اختيار روم ارسال الاعلان 📣</label>
-          <select class="ch-select" id="announceTargetChannel"></select>
-        </div>
+        <div><label>اختيار روم ارسال البانل 📣</label><select class="ch-select" id="announcePanelChannel"></select></div>
+        <div><label>اختيار روم ارسال الاعلان 📣</label><select class="ch-select" id="announceTargetChannel"></select></div>
       </div>
       <button class="btn" onclick="sendCmd('17_announce_panel', collectAnnounce)">إرسال / 17_announce_panel</button>
       <div class="msg" id="msg_17_announce_panel"></div>
@@ -656,10 +521,7 @@
     <!-- 9. تغيير صورة البوت (البريميوم فقط) 🖼️ -->
     <section id="sec_cmd_bot_avatar" class="card hidden">
       <div class="card-title"><span class="em anim-emoji">🖼️</span> تـغـيـر صوره البوت 🖼️</div>
-      <div>
-        <label>اختيار الصوره من البوم</label>
-        <input id="avatarFileInput" type="file" accept="image/*" />
-      </div>
+      <div><label>اختيار الصوره من البوم</label><input id="avatarFileInput" type="file" accept="image/*" /></div>
       <img id="avatarPreview" class="avatar-preview hidden" alt="معاينة الصورة" />
       <button class="btn gold" type="button" onclick="sendCmd('bot_avatar', collectAvatar)">تحديث صورة بوت البريميوم 💎</button>
       <div class="msg" id="msg_bot_avatar"></div>
@@ -678,30 +540,21 @@
           <button type="button" class="star-btn active" data-val="5">⭐⭐⭐⭐⭐ 5</button>
         </div>
       </div>
-      <div>
-        <label>التقييم</label>
-        <textarea id="ratingMsg" placeholder="اكتب تقييمك للبوت..."></textarea>
-      </div>
+      <div><label>التقييم</label><textarea id="ratingMsg" placeholder="اكتب تقييمك للبوت..."></textarea></div>
       <button class="btn" type="button" onclick="sendFeedback('rating')">إرسال التقييم</button>
       <div class="msg" id="msg_rating"></div>
     </section>
 
     <section id="sec_issues" class="card hidden">
       <div class="card-title"><span class="em anim-emoji">⚠️</span> مشــاكل الـبـوت</div>
-      <div>
-        <label>ما المشكله التي تواجهك ؟</label>
-        <textarea id="issueMsg" placeholder="يرجى الكتابه هنا"></textarea>
-      </div>
+      <div><label>ما المشكله التي تواجهك ؟</label><textarea id="issueMsg" placeholder="يرجى الكتابه هنا"></textarea></div>
       <button class="btn" type="button" onclick="sendFeedback('issue')">إرسال المشكلة</button>
       <div class="msg" id="msg_issue"></div>
     </section>
 
     <section id="sec_suggestions" class="card hidden">
       <div class="card-title"><span class="em anim-emoji">🗳️</span> اقترحـاتكم</div>
-      <div>
-        <label>الملاحظه ؟</label>
-        <textarea id="suggestionMsg" placeholder="يرجى الكتابه هنا"></textarea>
-      </div>
+      <div><label>الملاحظه ؟</label><textarea id="suggestionMsg" placeholder="يرجى الكتابه هنا"></textarea></div>
       <button class="btn" type="button" onclick="sendFeedback('suggestion')">إرسال الاقتراح</button>
       <div class="msg" id="msg_suggestion"></div>
     </section>
@@ -710,14 +563,8 @@
     <section id="sec_owner_stats" class="card hidden">
       <div class="card-title"><span class="em anim-emoji">🤖</span> احصائيات البوت</div>
       <div class="grid-2">
-        <div class="stat-box">
-          <div class="muted">عدد السيرفرات الي داخل لها البوت</div>
-          <div id="statGuilds" class="stat-num">0</div>
-        </div>
-        <div class="stat-box">
-          <div class="muted">عدد اعضاء السيرفرات الي داخل فيها البوت</div>
-          <div id="statMembers" class="stat-num">0</div>
-        </div>
+        <div class="stat-box"><div class="muted">عدد السيرفرات الي داخل لها البوت</div><div id="statGuilds" class="stat-num">0</div></div>
+        <div class="stat-box"><div class="muted">عدد اعضاء السيرفرات الي داخل فيها البوت</div><div id="statMembers" class="stat-num">0</div></div>
       </div>
       <button class="btn secondary" type="button" onclick="loadOwnerData()">تحديث الإحصائيات 🔄</button>
     </section>
@@ -730,10 +577,7 @@
     <section id="sec_owner_prime" class="card hidden">
       <div class="card-title"><span class="em anim-emoji">💎</span> اشتراك البريميوم</div>
       <div class="grid-2">
-        <div>
-          <label>يوزره / ID العضو</label>
-          <input id="primeUserId" type="text" placeholder="مثال: 123456789012345678" />
-        </div>
+        <div><label>يوزره / ID العضو</label><input id="primeUserId" type="text" placeholder="مثال: 123456789012345678" /></div>
         <div>
           <label>المده</label>
           <select id="primePlan" onchange="toggleCustomDays()">
@@ -744,19 +588,13 @@
           </select>
         </div>
       </div>
-      <div id="primeCustomWrap" class="hidden">
-        <label>عدد الأيام (مخصص)</label>
-        <input id="primeCustomDays" type="number" min="1" placeholder="مثال: 14" />
-      </div>
+      <div id="primeCustomWrap" class="hidden"><label>عدد الأيام (مخصص)</label><input id="primeCustomDays" type="number" min="1" placeholder="مثال: 14" /></div>
       <div class="row">
         <button class="btn gold" style="flex:1;" type="button" onclick="setPrime(true)">تفعيل البريميوم 💎</button>
         <button class="btn secondary" type="button" onclick="setPrime(false)">إلغاء البريميوم</button>
       </div>
       <div class="msg" id="msg_prime"></div>
-      <div style="margin-top:8px;">
-        <label>اسامي إعضاء البريميوم 💎</label>
-        <div id="primeMembersList" style="display:grid; gap:8px;"></div>
-      </div>
+      <div style="margin-top:8px;"><label>اسامي إعضاء البريميوم 💎</label><div id="primeMembersList" style="display:grid; gap:8px;"></div></div>
     </section>
 
     <section id="sec_owner_logs" class="card hidden">
@@ -806,9 +644,7 @@
       const div = document.createElement("div");
       div.innerHTML = `<label>اسم القائمه ${idx} (اختياري)</label><input class="ticket-menu" type="text" placeholder="اسم القائمه" />`;
       wrap.appendChild(div);
-      if (extraTicketMenuCount >= 5) {
-        document.getElementById("addTicketMenuBtn").classList.add("hidden");
-      }
+      if (extraTicketMenuCount >= 5) document.getElementById("addTicketMenuBtn").classList.add("hidden");
     }
 
     function applyEditionUI() {
@@ -831,9 +667,7 @@
         const el = document.getElementById(`sec_${s}`);
         if (el) el.classList.toggle("hidden", s !== key);
       });
-      document.querySelectorAll(".drawer-item").forEach(btn => {
-        btn.classList.toggle("active", btn.dataset.nav === key);
-      });
+      document.querySelectorAll(".drawer-item").forEach(btn => btn.classList.toggle("active", btn.dataset.nav === key));
       document.getElementById("guildBar").classList.toggle("hidden", !key.startsWith("cmd_") || key === "cmd_bot_avatar");
       closeDrawer();
       if (key.startsWith("owner_")) loadOwnerData();
@@ -871,7 +705,7 @@
       const role_id = document.getElementById("verifyRole").value;
       if (!channel_id) throw new Error("اختر الروم الذي سينرسل إليه البانل");
       if (!role_id) throw new Error("اختر الرتبه الذي ستأخذ أثناء التفعيل");
-      return { enabled: document.getElementById("verifyEnabled").checked, channel_id, role_id };
+      return { enabled: document.getElementById("verifyEnabled").checked, channel_id, role_id, roles: [role_id] };
     }
 
     function collectIdentity() {
@@ -888,18 +722,18 @@
       if (!channel_id) throw new Error("اختر الروم داخل السيرفر");
       if (!role_id) throw new Error("الرتبه التلقائيه 1 الزام مطلوبة");
       const rawMsg = document.getElementById("welcomeMsg").value.trim().replaceAll("{serve}", "{server}");
-      return { enabled: document.getElementById("welcomeEnabled").checked, channel_id, role_id, message: rawMsg };
+      return { enabled: document.getElementById("welcomeEnabled").checked, channel_id, role_id, roles: [role_id], message: rawMsg };
     }
 
     function collectTickets() {
       const channel_id = document.getElementById("ticketChannel").value;
       const category_id = document.getElementById("ticketCategory").value;
-      const menus = Array.from(document.querySelectorAll(".ticket-menu")).map(i => i.value.trim()).filter(Boolean);
+      const menus = Array.from(document.querySelectorAll(".ticket-menu")).map(i => i.value.trim()).filter(Boolean).slice(0, 6);
       const admin_roles = Array.from(document.querySelectorAll(".ticket-role")).map(s => s.value).filter(Boolean);
       if (!channel_id) throw new Error("اختر روم ارسال البانل");
       if (!menus[0]) throw new Error("اسم القائمه الاولى الزامي مطلوب");
       if (!admin_roles[0]) throw new Error("رتبه المسؤول الزامي مطلوب");
-      return { channel_id, category_id, menus, admin_roles };
+      return { channel_id, category_id, menus, options: menus, admin_roles, roles: admin_roles };
     }
 
     function collectBank() {
@@ -910,12 +744,17 @@
       return { channel_id: service_channel_id || admin_channel_id, service_channel_id, admin_channel_id, admin_role_id };
     }
 
-    function collectInterior() {
+    function collectInteriorReport() {
       const fines_channel_id = document.getElementById("interiorFinesChannel").value;
       const officer_role_id = document.getElementById("interiorOfficerRole").value;
+      if (!fines_channel_id) throw new Error("اختر روم بانل رصد المخالفات");
+      return { panel_mode: "fines_report", channel_id: fines_channel_id, fines_channel_id, officer_role_id };
+    }
+
+    function collectInteriorCitizen() {
       const citizen_channel_id = document.getElementById("interiorCitizenChannel").value;
-      if (!fines_channel_id && !citizen_channel_id) throw new Error("اختر روم شؤون الداخلية");
-      return { channel_id: fines_channel_id || citizen_channel_id, fines_channel_id, officer_role_id, citizen_channel_id };
+      if (!citizen_channel_id) throw new Error("اختر روم بانل تسديد واعتراض المخالفات");
+      return { panel_mode: "citizen_pay_objection", channel_id: citizen_channel_id, citizen_channel_id };
     }
 
     function collectPhone() {
@@ -1140,7 +979,6 @@
     document.getElementById("menuBtn").addEventListener("click", openDrawer);
     document.getElementById("gateLoginBtn").addEventListener("click", () => { window.location.href = `${API_BASE}/auth/discord/login`; });
     document.getElementById("logoutBtn").addEventListener("click", async () => { await api("/auth/logout", { method: "POST" }).catch(() => {}); window.location.reload(); });
-    document.getElementById("closePrimeModal").addEventListener("click", () => { document.getElementById("primeModal").classList.add("hidden"); });
     document.getElementById("guildSelect").addEventListener("change", (e) => loadGuildMeta(e.target.value));
     document.getElementById("refreshMetaBtn").addEventListener("click", () => { const gid = document.getElementById("guildSelect").value; if (gid) loadGuildMeta(gid); });
 
