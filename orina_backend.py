@@ -106,7 +106,7 @@ def _check_bot_secret(x_bot_secret: str | None, authorization: str | None) -> No
     if not token and authorization and authorization.lower().startswith("bearer "):
         token = authorization[7:].strip()
     if token != secret:
-        raise HTTPException(status_code=403, detail="غير مصرح")
+        raise HTTPException(status_code=403, detail="BOT_SYNC_SECRET غير مطابق")
 
 
 def _is_owner(user: dict[str, Any]) -> bool:
@@ -270,6 +270,7 @@ def health():
         "status": "ok",
         "bot": "ORINA BOT",
         "bot_token_configured": bool(_bot_headers()),
+        "secret_required": bool(_clean_env("BOT_SYNC_SECRET")),
         "queued_commands": len(store.get("bot_commands_queue", [])),
     }
 
@@ -694,6 +695,7 @@ async def api_owner_support_members(request: Request):
 
 
 @app.get("/api/bot/commands")
+@app.get("/api/bot/poll")
 def api_bot_commands(
     x_bot_secret: str | None = Header(default=None),
     authorization: str | None = Header(default=None),
