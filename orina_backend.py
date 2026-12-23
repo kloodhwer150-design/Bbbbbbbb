@@ -7,7 +7,7 @@ from pathlib import Path
 import secrets
 import time
 from typing import Any, Dict, List, Optional
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit, urlunsplit
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 router = APIRouter()
 
 GUILD_META_STORE: Dict[str, Dict[str, Any]] = {}
+REGISTERED_USERS: Dict[str, Dict[str, Any]] = {}
 COMMAND_QUEUE: List[Dict[str, Any]] = []
 COMMAND_RESPONSES: Dict[str, Dict[str, Any]] = {}
 FEEDBACK_STORE: List[Dict[str, Any]] = []
@@ -31,19 +32,35 @@ BOT_STATS_STORE: Dict[str, Any] = {
 }
 _CMD_SEQ = 0
 
-BOT_SYNC_SECRET = (os.getenv("BOT_SYNC_SECRET") or "").strip()
-SESSION_SECRET = (os.getenv("SESSION_SECRET") or os.getenv("BOT_SYNC_SECRET") or "change-me-in-prod").strip()
-DISCORD_CLIENT_ID = (os.getenv("DISCORD_CLIENT_ID") or "").strip()
-DISCORD_CLIENT_SECRET = (os.getenv("DISCORD_CLIENT_SECRET") or "").strip()
-BOT_CLIENT_ID = (os.getenv("BOT_CLIENT_ID") or DISCORD_CLIENT_ID or "1583202191920074794").strip()
-DISCORD_REDIRECT_URI = (
-    os.getenv("DISCORD_REDIRECT_URI")
+
+def _clean_env(name: str, default: str = "") -> str:
+    val = (os.getenv(name) or default).strip().strip('"').strip("'")
+    return "".join(val.split())
+
+
+def _normalize_redirect_uri(raw_uri: str) -> str:
+    uri = "".join((raw_uri or "").strip().strip('"').strip("'").split())
+    if not uri:
+        return "https://aurina-dashboardd.onrender.com/auth/discord/callback"
+    parts = urlsplit(uri)
+    scheme = (parts.scheme or "https").lower()
+    netloc = (parts.netloc or "").lower()
+    path = parts.path or "/auth/discord/callback"
+    if path != "/":
+        path = path.rstrip("/")
+    return urlunsplit((scheme, netloc, path, "", ""))
+
+
+BOT_SYNC_SECRET = _clean_env("BOT_SYNC_SECRET")
+SESSION_SECRET = _clean_env("SESSION_SECRET") or BOT_SYNC_SECRET or "change-me-in-prod"
+DISCORD_CLIENT_ID = _clean_env("DISCORD_CLIENT_ID") or _clean_env("CLIENT_ID")
+DISCORD_CLIENT_SECRET = _clean_env("DISCORD_CLIENT_SECRET") or _clean_env("CLIENT_SECRET")
+BOT_CLIENT_ID = _clean_env("BOT_CLIENT_ID") or DISCORD_CLIENT_ID or "1583202191920074794"
+DISCORD_REDIRECT_URI = _normalize_redirect_uri(
+    _clean_env("DISCORD_REDIRECT_URI")
     or "https://aurina-dashboardd.onrender.com/auth/discord/callback"
-).strip()
-FRONTEND_REDIRECT_URL = (
-    os.getenv("FRONTEND_REDIRECT_URL")
-    or "https://aurina-dashboardd.onrender.com/"
-).strip()
+)
+FRONTEND_REDIRECT_URL = _clean_env("FRONTEND_REDIRECT_URL") or "https://aurina-dashboardd.onrender.com/"
 ADMIN_USER_IDS = {
     x.strip()
     for x in (os.getenv("ADMIN_USER_IDS") or os.getenv("ADMIN_IDS") or "").split(",")
@@ -92,6 +109,7 @@ def _verify_bot_secret(request: Request) -> None:
 class GuildMetaPayload(BaseModel):
     guild_id: str
     name: Optional[str] = ""
+    member_count: Optional[int] = 0
     channels: List[Dict[str, Any]] = Field(default_factory=list)
     roles: List[Dict[str, Any]] = Field(default_factory=list)
 
@@ -130,6 +148,7 @@ class FeedbackPayload(BaseModel):
 class AdminPrimePayload(BaseModel):
     user_id: str
     prime: bool
+    plan: Optional[str] = "month"
     days: int = 30
 
 
@@ -159,6 +178,7 @@ def auth_discord_check():
     })
     return {
         "client_id": DISCORD_CLIENT_ID,
+        "has_client_secret": bool(DISCORD_CLIENT_SECRET),
         "redirect_uri": DISCORD_REDIRECT_URI,
         "authorize_url": f"https://discord.com/oauth2/authorize?{params}",
     }
@@ -225,6 +245,11 @@ async def auth_discord_callback(code: Optional[str] = None, state: Optional[str]
 
     user_id = str(user.get("id") or "")
     username = str(user.get("global_name") or user.get("username") or "User")
+    REGISTERED_USERS[user_id] = {
+        "user_id": user_id,
+        "username": username,
+        "last_login": time.time(),
+    }
     cookie_val = _sign_session({
         "user_id": user_id,
         "username": username,
@@ -271,30 +296,54 @@ def prime_status(session: Dict[str, Any] = Depends(_get_session_dep)):
 
 @router.post("/api/feedback")
 def submit_feedback(payload: FeedbackPayload, session: Dict[str, Any] = Depends(_get_session_dep)):
+    kind = payload.kind.strip().lower()
+    if kind not in ("rating", "issue", "suggestion"):
+        raise HTTPException(status_code=400, detail="نوع غير صالح")
     FEEDBACK_STORE.append({
         "user_id": session["user_id"],
         "username": session["username"],
-        "kind": payload.kind,
+        "kind": kind,
         "rating": payload.rating,
-        "message": payload.message,
+        "message": payload.message.strip(),
         "created_at": time.time(),
     })
     return {"ok": True}
+
+
+@router.get("/api/admin/feedback")
+def admin_feedback(session: Dict[str, Any] = Depends(_get_session_dep)):
+    if str(session["user_id"]) not in ADMIN_USER_IDS:
+        raise HTTPException(status_code=403, detail="Admins only")
+    return {
+        "ratings": [x for x in FEEDBACK_STORE if x["kind"] == "rating"][::-1],
+        "suggestions": [x for x in FEEDBACK_STORE if x["kind"] == "suggestion"][::-1],
+        "issues": [x for x in FEEDBACK_STORE if x["kind"] == "issue"][::-1],
+    }
 
 
 @router.get("/api/admin/users")
 def admin_users(session: Dict[str, Any] = Depends(_get_session_dep)):
     if str(session["user_id"]) not in ADMIN_USER_IDS:
         raise HTTPException(status_code=403, detail="Admins only")
-    users = [
-        {
+
+    first_guild = next(iter(GUILD_META_STORE.values()), {})
+    default_guild_name = first_guild.get("name") or "-"
+    default_member_count = first_guild.get("member_count") or 0
+
+    all_ids = set(REGISTERED_USERS.keys()) | set(PRIME_USERS.keys())
+    users = []
+    for uid in all_ids:
+        u = REGISTERED_USERS.get(uid, {})
+        p = PRIME_USERS.get(uid, {})
+        users.append({
             "user_id": uid,
-            "username": info.get("username", "-"),
+            "username": u.get("username") or p.get("username") or uid,
+            "guild_name": u.get("guild_name") or default_guild_name,
+            "member_count": u.get("member_count") or default_member_count,
             "prime_active": _is_prime_user(uid),
-            "prime_expires_at": info.get("expires_iso", ""),
-        }
-        for uid, info in PRIME_USERS.items()
-    ]
+            "plan_label": p.get("plan_label") or ("دائم 💎" if uid in PRIME_USER_IDS else ""),
+            "prime_expires_at": p.get("expires_iso", ""),
+        })
     return {"users": users}
 
 
@@ -303,15 +352,22 @@ def admin_prime(payload: AdminPrimePayload, session: Dict[str, Any] = Depends(_g
     if str(session["user_id"]) not in ADMIN_USER_IDS:
         raise HTTPException(status_code=403, detail="Admins only")
     uid = payload.user_id.strip()
+    plan_labels = {
+        "permanent": "دائم 💎",
+        "month": "شهر",
+        "week": "اسبوع",
+        "custom": f"مخصص ({max(1, payload.days)} يوم)",
+    }
     if payload.prime:
         exp_ts = time.time() + max(1, payload.days) * 86400
         PRIME_USERS[uid] = {
             "active": True,
+            "plan_label": plan_labels.get(payload.plan or "month", "مخصص"),
             "expires_at": exp_ts,
             "expires_iso": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(exp_ts)),
         }
     else:
-        PRIME_USERS[uid] = {"active": False, "expires_at": 0, "expires_iso": ""}
+        PRIME_USERS[uid] = {"active": False, "plan_label": "", "expires_at": 0, "expires_iso": ""}
     return {"ok": True}
 
 
@@ -329,6 +385,13 @@ def bot_stats(payload: BotStatsPayload, request: Request):
 
 @router.get("/api/bot/stats")
 def get_bot_stats():
+    if BOT_STATS_STORE.get("guilds_count", 0) == 0 and GUILD_META_STORE:
+        total_members = sum(int(g.get("member_count") or 0) for g in GUILD_META_STORE.values())
+        return {
+            **BOT_STATS_STORE,
+            "guilds_count": len(GUILD_META_STORE),
+            "members_count": total_members,
+        }
     return BOT_STATS_STORE
 
 
@@ -338,7 +401,8 @@ def bot_guild_data(payload: GuildMetaPayload, request: Request):
     gid = str(payload.guild_id).strip()
     GUILD_META_STORE[gid] = {
         "guild_id": gid,
-        "name": payload.name or GUILD_META_STORE.get(gid, {}).get("name") or f"Server {gid}",
+        "name": (payload.name or "").strip() or GUILD_META_STORE.get(gid, {}).get("name") or f"Server {gid}",
+        "member_count": int(payload.member_count or 0),
         "channels": payload.channels[:300],
         "roles": payload.roles[:250],
         "updated_at": time.time(),
@@ -377,7 +441,11 @@ def bot_respond(payload: BotRespondPayload, request: Request):
 @router.get("/api/guilds")
 def list_guilds(session: Dict[str, Any] = Depends(_get_session_dep)):
     guilds = [
-        {"id": gid, "name": meta.get("name") or f"Server {gid}"}
+        {
+            "id": gid,
+            "name": (meta.get("name") or "").strip() or f"Server {gid}",
+            "member_count": int(meta.get("member_count") or 0),
+        }
         for gid, meta in GUILD_META_STORE.items()
     ]
     return {"guilds": guilds}
@@ -387,7 +455,7 @@ def list_guilds(session: Dict[str, Any] = Depends(_get_session_dep)):
 def get_guild_meta(guild_id: str, session: Dict[str, Any] = Depends(_get_session_dep)):
     meta = GUILD_META_STORE.get(str(guild_id).strip())
     if not meta:
-        return {"guild_id": guild_id, "channels": [], "roles": []}
+        return {"guild_id": guild_id, "name": "", "member_count": 0, "channels": [], "roles": []}
     return meta
 
 
