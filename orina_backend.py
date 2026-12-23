@@ -1,5 +1,5 @@
 import base64
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
 import json
@@ -9,17 +9,15 @@ import re
 import time
 from typing import Any, Literal
 from urllib.parse import urlencode
-import uuid
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 import httpx
 from pydantic import BaseModel, Field
 
 BOT_BRAND = "𝐎𝐑𝐈𝐍𝐀 𝐁𝐎𝐓"
 DATA_DIR = Path((os.getenv("DATA_DIR") or ".").strip())
-UPLOADS_DIR = DATA_DIR / "uploads"
 STATE_FILE = Path((os.getenv("SYNC_STATE_FILE_PATH") or str(DATA_DIR / "orina_backend_state.json")).strip())
 SUBS_FILE = Path((os.getenv("SUBS_FILE_PATH") or str(DATA_DIR / "orina_subscriptions.json")).strip())
 
@@ -34,11 +32,7 @@ TITLES_MAP = {
     "issue": f"⚠️ رفع مشكلة — {BOT_BRAND}",
     "suggestion": f"🗳️ اقتراحاتكم — {BOT_BRAND}",
 }
-COLORS_MAP = {
-    "rating": 0x3B82F6,
-    "issue": 0xEF4444,
-    "suggestion": 0x2563EB,
-}
+COLORS_MAP = {"rating": 0x2563EB, "issue": 0xDC2626, "suggestion": 0x1D4ED8}
 
 BOT_TOKEN = (os.getenv("BOT_TOKEN") or "").strip()
 BOT_SYNC_SECRET = (os.getenv("BOT_SYNC_SECRET") or "").strip()
@@ -93,8 +87,8 @@ def load_state() -> dict:
     raw.setdefault("bot_stats", {"bot_name": BOT_BRAND, "guilds_count": 0, "members_count": 0, "last_seen": 0.0})
     raw.setdefault("guild_meta", {"channels": [], "roles": [], "updated_at": 0.0})
     raw.setdefault("queue", [])
-    raw.setdefault("responses", [])
     raw.setdefault("feedback_inbox", [])
+    raw.setdefault("auto_replies", [])
     return raw
 
 
@@ -148,17 +142,10 @@ def is_owner_user(session: dict) -> bool:
     return uname == "xn_9o"
 
 
-def require_controller(request: Request) -> dict:
-    session = require_auth(request)
-    if ADMIN_IDS and str(session.get("user_id")) not in ADMIN_IDS:
-        raise HTTPException(status_code=403, detail="حسابك غير مخوّل للتحكم باللوحة")
-    return session
-
-
 def require_owner(request: Request) -> dict:
     session = require_auth(request)
     if not is_owner_user(session):
-        raise HTTPException(status_code=403, detail="هذه القائمة مخصصة للمالك @xn_9o فقط")
+        raise HTTPException(status_code=403, detail="هذه القائمة مخصصة لمالك الداشبورد @xn_9o")
     return session
 
 
@@ -258,7 +245,7 @@ def api_guild_options(user: dict = Depends(require_auth)):
     return {
         "channels": meta.get("channels") or [],
         "roles": meta.get("roles") or [],
-        "updated_at": meta.get("updated_at") or 0.0,
+        "managed_guilds": user.get("managed_guilds") or [],
     }
 
 
@@ -289,64 +276,6 @@ def api_bot_ack(payload: BotAckPayload):
     return {"ok": True, "acked": acked}
 
 
-class BotRespondPayload(BaseModel):
-    command_id: str
-    guild_id: str = ""
-    command: str = ""
-    ok: bool = True
-    message: str = ""
-
-
-@app.post("/api/bot/respond", dependencies=[Depends(verify_bot_secret)])
-def api_bot_respond(payload: BotRespondPayload):
-    state = load_state()
-    responses = state.get("responses") or []
-    responses.append(
-        {
-            "command_id": payload.command_id,
-            "guild_id": payload.guild_id,
-            "command": payload.command,
-            "ok": payload.ok,
-            "message": payload.message,
-            "ts": time.time(),
-        }
-    )
-    state["responses"] = responses[-300:]
-    save_state(state)
-    return {"ok": True}
-
-
-class UploadImagePayload(BaseModel):
-    data_url: str
-    section: str = "general"
-
-
-@app.post("/api/upload-image")
-def upload_image(payload: UploadImagePayload, user: dict = Depends(require_auth)):
-    match = re.match(r"^data:image/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=]+)$", payload.data_url.strip())
-    if not match:
-        raise HTTPException(status_code=400, detail="صيغة الصورة غير مدعومة")
-    ext = "jpg" if match.group(1) == "jpeg" else match.group(1)
-    raw = base64.b64decode(match.group(2))
-    if len(raw) > 6 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="حجم الصورة يتجاوز 6MB")
-    UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
-    safe_sec = re.sub(r"[^a-zA-Z0-9_-]", "", payload.section) or "general"
-    name = f"{safe_sec}_{uuid.uuid4().hex[:12]}.{ext}"
-    path = UPLOADS_DIR / name
-    path.write_bytes(raw)
-    return {"ok": True, "filename": name, "url": f"/uploads/{name}"}
-
-
-@app.get("/uploads/{filename}")
-def get_uploaded_image(filename: str):
-    safe = Path(filename).name
-    path = UPLOADS_DIR / safe
-    if not path.exists() or not path.is_file():
-        raise HTTPException(status_code=404, detail="الصورة غير موجودة")
-    return FileResponse(path)
-
-
 CommandName = Literal[
     "id_panel",
     "welcome_panel",
@@ -357,9 +286,7 @@ CommandName = Literal[
     "interior_fines_panel",
     "08_phone_panel",
     "17_announce_panel",
-    "ping",
-    "say",
-    "broadcast_dm",
+    "prime_bot_avatar",
 ]
 
 
@@ -372,8 +299,23 @@ class EnqueueCommandPayload(BaseModel):
 
 @app.post("/api/commands")
 @app.post("/api/command")
-def enqueue_command(payload: EnqueueCommandPayload, user: dict = Depends(require_controller)):
+def enqueue_command(payload: EnqueueCommandPayload, user: dict = Depends(require_auth)):
     state = load_state()
+    if payload.command == "prime_bot_avatar":
+        uid = str(user["user_id"])
+        sub = (load_subs().get(uid) or {})
+        if not is_owner_user(user) and not sub.get("prime_active"):
+            raise HTTPException(status_code=403, detail="تغيير صورة البوت متاح لمشتركي البرايم فقط")
+
+    if payload.command == "auto_reply_panel":
+        trigger = str(payload.data.get("trigger") or "").strip()
+        reply = str(payload.data.get("reply") or "").strip()
+        role_id = str(payload.data.get("role_id") or "").strip()
+        if trigger and reply:
+            ars = [r for r in (state.get("auto_replies") or []) if r.get("trigger") != trigger]
+            ars.append({"trigger": trigger, "reply": reply, "role_id": role_id, "guild_id": str(payload.guild_id or GUILD_ID)})
+            state["auto_replies"] = ars[-200:]
+
     queue = state.get("queue") or []
     cmd_id = f"cmd_{int(time.time() * 1000)}_{len(queue) + 1}"
     queue.append(
@@ -393,10 +335,20 @@ def enqueue_command(payload: EnqueueCommandPayload, user: dict = Depends(require
     return {"ok": True, "command_id": cmd_id}
 
 
-@app.get("/api/responses")
-def list_responses(user: dict = Depends(require_auth)):
+@app.get("/api/auto-replies")
+def list_auto_replies(user: dict = Depends(require_auth)):
     state = load_state()
-    return {"responses": list(reversed((state.get("responses") or [])[-50:]))}
+    return {"items": state.get("auto_replies") or []}
+
+
+@app.delete("/api/auto-replies/{trigger}")
+def delete_auto_reply(trigger: str, user: dict = Depends(require_auth)):
+    state = load_state()
+    before = state.get("auto_replies") or []
+    after = [r for r in before if str(r.get("trigger")) != trigger]
+    state["auto_replies"] = after
+    save_state(state)
+    return {"ok": True, "removed": len(before) - len(after)}
 
 
 @app.get("/auth/discord/login")
@@ -435,26 +387,33 @@ async def discord_callback(code: str, request: Request):
         user = (await client.get("https://discord.com/api/users/@me", headers=headers)).json()
         guilds = (await client.get("https://discord.com/api/users/@me/guilds", headers=headers)).json()
 
+    managed_guilds = []
+    if isinstance(guilds, list):
+        for g in guilds:
+            perms = int(g.get("permissions") or 0)
+            is_owner_g = bool(g.get("owner"))
+            has_admin = bool(perms & 0x8) or bool(perms & 0x20)
+            if is_owner_g or has_admin:
+                managed_guilds.append({"id": str(g.get("id")), "name": str(g.get("name") or ""), "owner": is_owner_g})
+
     uid = str(user["id"])
-    is_admin = (uid in ADMIN_IDS) if ADMIN_IDS else True
     session_data = {
         "user_id": uid,
         "username": user.get("username"),
         "global_name": user.get("global_name"),
         "avatar": user.get("avatar"),
-        "in_guild": any(int(g.get("id") or 0) == GUILD_ID for g in guilds) if isinstance(guilds, list) else False,
-        "is_admin": is_admin,
+        "managed_guilds": managed_guilds[:60],
         "exp": int(time.time()) + 86400 * 7,
     }
     subs = load_subs()
+    existing = subs.get(uid) or {}
     subs[uid] = {
         "user_id": uid,
         "username": session_data["username"] or "مستخدم",
         "global_name": session_data["global_name"] or "",
-        "in_guild": session_data["in_guild"],
-        "is_admin": is_admin,
-        "plan": subs.get(uid, {}).get("plan", "free"),
-        "active": bool(subs.get(uid, {}).get("active", False)),
+        "prime_plan": existing.get("prime_plan", "none"),
+        "prime_active": bool(existing.get("prime_active", False)),
+        "prime_expires_at": existing.get("prime_expires_at"),
         "last_login": datetime.now(timezone.utc).isoformat(),
     }
     save_subs(subs)
@@ -477,10 +436,15 @@ async def discord_callback(code: str, request: Request):
 def auth_me(request: Request):
     session = verify_session(request.cookies.get(COOKIE_NAME))
     if not session:
-        return JSONResponse({"authenticated": False, "is_admin": False, "is_owner": False}, status_code=200)
-    uid = str(session["user_id"])
-    is_admin = (uid in ADMIN_IDS) if ADMIN_IDS else True
-    return {"authenticated": True, **session, "is_admin": is_admin, "is_owner": is_owner_user(session)}
+        return JSONResponse({"authenticated": False, "is_owner": False}, status_code=200)
+    return {
+        "authenticated": True,
+        "user_id": session["user_id"],
+        "username": session.get("username"),
+        "global_name": session.get("global_name"),
+        "managed_guilds": session.get("managed_guilds") or [],
+        "is_owner": is_owner_user(session),
+    }
 
 
 @app.post("/auth/logout")
@@ -494,7 +458,6 @@ class FeedbackPayload(BaseModel):
     kind: Literal["rating", "issue", "suggestion"]
     rating: int | None = Field(default=None, ge=1, le=5)
     message: str = Field(min_length=2, max_length=1800)
-    image_url: str | None = None
 
 
 @app.post("/api/feedback")
@@ -506,7 +469,6 @@ async def post_feedback(payload: FeedbackPayload, session: dict = Depends(requir
         "kind": payload.kind,
         "rating": payload.rating,
         "message": payload.message.strip(),
-        "image_url": payload.image_url,
         "user_id": str(session["user_id"]),
         "username": session.get("username") or "",
         "ts": time.time(),
@@ -521,16 +483,11 @@ async def post_feedback(payload: FeedbackPayload, session: dict = Depends(requir
             "title": TITLES_MAP[payload.kind],
             "description": payload.message.strip(),
             "color": COLORS_MAP[payload.kind],
-            "fields": [
-                {"name": "المرسل", "value": f"<@{session['user_id']}> (`{session.get('username')}`)", "inline": True},
-            ],
+            "fields": [{"name": "المرسل", "value": f"<@{session['user_id']}> (`{session.get('username')}`)", "inline": True}],
             "footer": {"text": f"{BOT_BRAND} Dashboard"},
         }
         if payload.kind == "rating" and payload.rating:
             embed["fields"].append({"name": "التقييم", "value": "⭐" * payload.rating + f" ({payload.rating}/5)", "inline": True})
-        if payload.image_url and payload.image_url.startswith("/uploads/"):
-            base_url = str(os.getenv("PUBLIC_BASE_URL") or "https://aurina-dashboardd.onrender.com").rstrip("/")
-            embed["image"] = {"url": f"{base_url}{payload.image_url}"}
         async with httpx.AsyncClient(timeout=15) as client:
             await client.post(
                 f"https://discord.com/api/v10/channels/{channel_id}/messages",
@@ -540,32 +497,46 @@ async def post_feedback(payload: FeedbackPayload, session: dict = Depends(requir
     return {"ok": True, "item": entry}
 
 
-class SubUpdatePayload(BaseModel):
+class PrimeGrantPayload(BaseModel):
     user_id: str
-    plan: str = "vip"
-    active: bool = True
+    duration: Literal["permanent", "month", "week", "day"]
 
 
 @app.get("/api/owner/overview")
 def owner_overview(owner: dict = Depends(require_owner)):
     state = load_state()
-    subs = load_subs()
+    subs = sorted(load_subs().values(), key=lambda x: x.get("last_login") or "", reverse=True)
     return {
-        "owner": "xn_9o",
+        "title": "مالك الداشبورد 🤖",
         "stats": get_bot_status(),
-        "subscriptions": list(subs.values()),
-        "feedback": list(reversed((state.get("feedback_inbox") or [])[-100:])),
+        "feedback": list(reversed((state.get("feedback_inbox") or [])[-120:])),
+        "members": subs,
     }
 
 
-@app.post("/api/owner/subscriptions")
-def owner_update_sub(payload: SubUpdatePayload, owner: dict = Depends(require_owner)):
+@app.post("/api/owner/prime")
+def owner_grant_prime(payload: PrimeGrantPayload, owner: dict = Depends(require_owner)):
     subs = load_subs()
-    uid = payload.user_id.strip()
+    uid = re.sub(r"[^0-9]", "", payload.user_id)
+    if not uid:
+        raise HTTPException(status_code=400, detail="معرف المستخدم غير صحيح")
     row = subs.get(uid) or {"user_id": uid, "username": uid}
-    row["plan"] = payload.plan.strip() or "vip"
-    row["active"] = bool(payload.active)
-    row["updated_at"] = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(timezone.utc)
+    if payload.duration == "permanent":
+        exp = None
+        label = "دائم 💎"
+    elif payload.duration == "month":
+        exp = (now + timedelta(days=30)).isoformat()
+        label = "شهر"
+    elif payload.duration == "week":
+        exp = (now + timedelta(days=7)).isoformat()
+        label = "اسبوع"
+    else:
+        exp = (now + timedelta(days=1)).isoformat()
+        label = "يوم"
+    row["prime_active"] = True
+    row["prime_plan"] = label
+    row["prime_expires_at"] = exp
     subs[uid] = row
     save_subs(subs)
     return {"ok": True, "subscription": row}
