@@ -160,7 +160,7 @@ class PrimeAvatarPayload(BaseModel):
 
 
 class InboxPayload(BaseModel):
-    kind: str  # rating | issue | suggestion
+    kind: str
     guild_id: str = "default"
     title: str = ""
     message: str = ""
@@ -474,7 +474,6 @@ DASHBOARD_HTML = """<!doctype html>
 </head>
 <body>
   <div class="wrap">
-    <!-- دخولية ORINA BOT -->
     <section id="loginView" class="card hero">
       <div class="badge">CONSOLE &amp; MANAGEMENT</div>
       <h1 style="margin:0 0 8px;">بوت أورينا — لوحة التحكم</h1>
@@ -491,7 +490,6 @@ DASHBOARD_HTML = """<!doctype html>
       </div>
     </section>
 
-    <!-- اختيار السيرفر بعد تسجيل الدخول -->
     <section id="guildsView" class="card hidden">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
         <div>
@@ -503,7 +501,6 @@ DASHBOARD_HTML = """<!doctype html>
       <div id="guildsGrid" class="guilds-grid"></div>
     </section>
 
-    <!-- لوحة تحكم السيرفر المختار -->
     <section id="panelView" class="hidden">
       <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
         <div>
