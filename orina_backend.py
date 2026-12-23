@@ -98,6 +98,17 @@ def _bot_headers() -> dict[str, str] | None:
     return {"Authorization": f"Bot {token}"} if token else None
 
 
+def _check_bot_secret(x_bot_secret: str | None, authorization: str | None) -> None:
+    secret = _clean_env("BOT_SYNC_SECRET")
+    if not secret:
+        return
+    token = (x_bot_secret or "").strip()
+    if not token and authorization and authorization.lower().startswith("bearer "):
+        token = authorization[7:].strip()
+    if token != secret:
+        raise HTTPException(status_code=403, detail="غير مصرح")
+
+
 def _is_owner(user: dict[str, Any]) -> bool:
     return str(user.get("id")) == OWNER_ID or str(user.get("username", "")).lower() == OWNER_HANDLE
 
@@ -254,7 +265,13 @@ app.add_middleware(
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "bot": "ORINA BOT", "bot_token_configured": bool(_bot_headers())}
+    store = _load_store()
+    return {
+        "status": "ok",
+        "bot": "ORINA BOT",
+        "bot_token_configured": bool(_bot_headers()),
+        "queued_commands": len(store.get("bot_commands_queue", [])),
+    }
 
 
 @app.get("/auth/discord/login")
@@ -497,9 +514,7 @@ def api_command(payload: CommandPayload, request: Request):
     }
     store["bot_commands_queue"].append(queue_item)
     _save_store(store)
-
-    # لا إرسال من الباك-إند؛ البوت ينفذ أوامره الحقيقية من /api/bot/commands
-    return {"ok": True, "queued": queue_item, "mode": "bot_native_execution"}
+    return {"ok": True, "queued": queue_item}
 
 
 @app.post("/api/prime/avatar")
@@ -560,10 +575,12 @@ def api_owner_stats(request: Request):
 
 
 @app.post("/api/bot/stats")
-def api_bot_stats(payload: BotStatsPayload, x_bot_secret: str | None = Header(default=None)):
-    secret = _clean_env("BOT_SYNC_SECRET")
-    if secret and x_bot_secret != secret:
-        raise HTTPException(status_code=403, detail="غير مصرح")
+def api_bot_stats(
+    payload: BotStatsPayload,
+    x_bot_secret: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+):
+    _check_bot_secret(x_bot_secret, authorization)
     store = _load_store()
     store["bot_stats"] = {
         "bot_name": payload.bot_name.strip() or "ORINA BOT",
@@ -677,10 +694,11 @@ async def api_owner_support_members(request: Request):
 
 
 @app.get("/api/bot/commands")
-def api_bot_commands(x_bot_secret: str | None = Header(default=None)):
-    secret = _clean_env("BOT_SYNC_SECRET")
-    if secret and x_bot_secret != secret:
-        raise HTTPException(status_code=403, detail="غير مصرح")
+def api_bot_commands(
+    x_bot_secret: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+):
+    _check_bot_secret(x_bot_secret, authorization)
     store = _load_store()
     return {
         "commands": list(store.get("bot_commands_queue", [])),
@@ -690,10 +708,12 @@ def api_bot_commands(x_bot_secret: str | None = Header(default=None)):
 
 
 @app.post("/api/bot/ack")
-def api_bot_ack(payload: AckPayload, x_bot_secret: str | None = Header(default=None)):
-    secret = _clean_env("BOT_SYNC_SECRET")
-    if secret and x_bot_secret != secret:
-        raise HTTPException(status_code=403, detail="غير مصرح")
+def api_bot_ack(
+    payload: AckPayload,
+    x_bot_secret: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+):
+    _check_bot_secret(x_bot_secret, authorization)
     store = _load_store()
     done = set(payload.ids or [])
     store["bot_commands_queue"] = [
@@ -704,10 +724,12 @@ def api_bot_ack(payload: AckPayload, x_bot_secret: str | None = Header(default=N
 
 
 @app.post("/api/bot/respond")
-def api_bot_respond(payload: BotRespondPayload, x_bot_secret: str | None = Header(default=None)):
-    secret = _clean_env("BOT_SYNC_SECRET")
-    if secret and x_bot_secret != secret:
-        raise HTTPException(status_code=403, detail="غير مصرح")
+def api_bot_respond(
+    payload: BotRespondPayload,
+    x_bot_secret: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+):
+    _check_bot_secret(x_bot_secret, authorization)
     store = _load_store()
     store["bot_responses"].insert(0, {
         "command_id": payload.command_id,
