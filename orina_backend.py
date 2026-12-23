@@ -1,9 +1,17 @@
+import base64
+import hashlib
+import hmac
+import json
 import os
+import secrets
 import time
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlencode
 
+import httpx
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
 router = APIRouter()
@@ -11,9 +19,57 @@ router = APIRouter()
 GUILD_META_STORE: Dict[str, Dict[str, Any]] = {}
 COMMAND_QUEUE: List[Dict[str, Any]] = []
 COMMAND_RESPONSES: Dict[str, Dict[str, Any]] = {}
+FEEDBACK_STORE: List[Dict[str, Any]] = []
+PRIME_USERS: Dict[str, Dict[str, Any]] = {}
+OAUTH_STATES: Dict[str, float] = {}
 _CMD_SEQ = 0
 
 BOT_SYNC_SECRET = (os.getenv("BOT_SYNC_SECRET") or "").strip()
+SESSION_SECRET = (os.getenv("SESSION_SECRET") or os.getenv("BOT_SYNC_SECRET") or "change-me-in-prod").strip()
+DISCORD_CLIENT_ID = (os.getenv("DISCORD_CLIENT_ID") or "").strip()
+DISCORD_CLIENT_SECRET = (os.getenv("DISCORD_CLIENT_SECRET") or "").strip()
+DISCORD_REDIRECT_URI = (
+    os.getenv("DISCORD_REDIRECT_URI")
+    or "https://aurina-dashboardd.onrender.com/auth/discord/callback"
+).strip()
+FRONTEND_REDIRECT_URL = (
+    os.getenv("FRONTEND_REDIRECT_URL")
+    or "https://kloodhwer150-design.github.io/Bbbbbbbb/"
+).strip()
+ADMIN_USER_IDS = {
+    x.strip()
+    for x in (os.getenv("ADMIN_USER_IDS") or "").split(",")
+    if x.strip()
+}
+PRIME_USER_IDS = {
+    x.strip()
+    for x in (os.getenv("PRIME_USER_IDS") or "").split(",")
+    if x.strip()
+}
+
+
+def _sign_session(payload: Dict[str, Any]) -> str:
+    raw = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    b64 = base64.urlsafe_b64encode(raw).decode("ascii")
+    sig = hmac.new(SESSION_SECRET.encode("utf-8"), b64.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"{b64}.{sig}"
+
+
+def verify_session(token: Optional[str]) -> Optional[Dict[str, Any]]:
+    if not token or "." not in token:
+        return None
+    b64, sig = token.rsplit(".", 1)
+    expected = hmac.new(SESSION_SECRET.encode("utf-8"), b64.encode("ascii"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig, expected):
+        return None
+    try:
+        pad = "=" * (-len(b64) % 4)
+        data = json.loads(base64.urlsafe_b64decode((b64 + pad).encode("ascii")).decode("utf-8"))
+        if float(data.get("exp", 0)) < time.time():
+            return None
+        return data
+    except Exception:
+        return None
 
 
 def _verify_bot_secret(request: Request) -> None:
@@ -51,18 +107,174 @@ class BotRespondPayload(BaseModel):
     message: str = ""
 
 
+class FeedbackPayload(BaseModel):
+    kind: str
+    rating: Optional[int] = None
+    message: str
+
+
+class AdminPrimePayload(BaseModel):
+    user_id: str
+    prime: bool
+    days: int = 30
+
+
 def _get_session_dep(request: Request) -> Dict[str, Any]:
-    verify_fn = getattr(request.app.state, "verify_session", None)
-    if callable(verify_fn):
-        sess = verify_fn(request.cookies.get("orina_session"))
-        if sess:
-            return sess
-    raise HTTPException(status_code=401, detail="سجّل دخولك بحساب Discord أولاً")
+    sess = verify_session(request.cookies.get("orina_session"))
+    if not sess:
+        raise HTTPException(status_code=401, detail="سجّل دخولك بحساب Discord أولاً")
+    return sess
+
+
+def _is_prime_user(user_id: str) -> bool:
+    if user_id in ADMIN_USER_IDS or user_id in PRIME_USER_IDS:
+        return True
+    entry = PRIME_USERS.get(user_id)
+    if not entry or not entry.get("active"):
+        return False
+    exp = float(entry.get("expires_at", 0))
+    return exp > time.time()
+
+
+@router.get("/auth/discord/login")
+def auth_discord_login():
+    if not DISCORD_CLIENT_ID:
+        raise HTTPException(status_code=500, detail="DISCORD_CLIENT_ID غير مضبوط")
+    state = secrets.token_urlsafe(24)
+    OAUTH_STATES[state] = time.time() + 600
+    params = urlencode({
+        "client_id": DISCORD_CLIENT_ID,
+        "redirect_uri": DISCORD_REDIRECT_URI,
+        "response_type": "code",
+        "scope": "identify",
+        "state": state,
+    })
+    return RedirectResponse(f"https://discord.com/oauth2/authorize?{params}")
+
+
+@router.get("/auth/discord/callback")
+async def auth_discord_callback(code: Optional[str] = None, state: Optional[str] = None):
+    if not code or not state:
+        raise HTTPException(status_code=400, detail="بيانات OAuth ناقصة")
+    exp = OAUTH_STATES.pop(state, None)
+    if not exp or exp < time.time():
+        raise HTTPException(status_code=400, detail="State غير صالح أو منتهي")
+    if not DISCORD_CLIENT_ID or not DISCORD_CLIENT_SECRET:
+        raise HTTPException(status_code=500, detail="إعدادات Discord OAuth غير مكتملة")
+
+    async with httpx.AsyncClient(timeout=15) as client:
+        token_res = await client.post(
+            "https://discord.com/api/oauth2/token",
+            data={
+                "client_id": DISCORD_CLIENT_ID,
+                "client_secret": DISCORD_CLIENT_SECRET,
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": DISCORD_REDIRECT_URI,
+            },
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+        )
+        if token_res.status_code != 200:
+            raise HTTPException(status_code=400, detail="فشل تبادل رمز Discord")
+        access_token = token_res.json().get("access_token")
+        user_res = await client.get(
+            "https://discord.com/api/users/@me",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        if user_res.status_code != 200:
+            raise HTTPException(status_code=400, detail="فشل جلب بيانات المستخدم")
+        user = user_res.json()
+
+    user_id = str(user.get("id") or "")
+    username = str(user.get("global_name") or user.get("username") or "User")
+    cookie_val = _sign_session({
+        "user_id": user_id,
+        "username": username,
+        "is_admin": user_id in ADMIN_USER_IDS,
+        "exp": time.time() + 60 * 60 * 24 * 7,
+    })
+    resp = RedirectResponse(FRONTEND_REDIRECT_URL)
+    resp.set_cookie(
+        key="orina_session",
+        value=cookie_val,
+        httponly=True,
+        secure=True,
+        samesite="none",
+        path="/",
+        max_age=60 * 60 * 24 * 7,
+    )
+    return resp
+
+
+@router.get("/auth/me")
+def auth_me(request: Request):
+    sess = verify_session(request.cookies.get("orina_session"))
+    if not sess:
+        return {"authenticated": False}
+    return {
+        "authenticated": True,
+        "user_id": sess["user_id"],
+        "username": sess["username"],
+        "is_admin": bool(sess.get("is_admin")),
+    }
 
 
 @router.post("/auth/logout")
 def auth_logout(response: Response):
-    response.delete_cookie("orina_session", path="/")
+    response.delete_cookie("orina_session", path="/", samesite="none", secure=True)
+    return {"ok": True}
+
+
+@router.get("/api/prime/status")
+def prime_status(session: Dict[str, Any] = Depends(_get_session_dep)):
+    uid = str(session["user_id"])
+    is_admin = uid in ADMIN_USER_IDS
+    return {"prime": _is_prime_user(uid), "is_admin": is_admin}
+
+
+@router.post("/api/feedback")
+def submit_feedback(payload: FeedbackPayload, session: Dict[str, Any] = Depends(_get_session_dep)):
+    FEEDBACK_STORE.append({
+        "user_id": session["user_id"],
+        "username": session["username"],
+        "kind": payload.kind,
+        "rating": payload.rating,
+        "message": payload.message,
+        "created_at": time.time(),
+    })
+    return {"ok": True}
+
+
+@router.get("/api/admin/users")
+def admin_users(session: Dict[str, Any] = Depends(_get_session_dep)):
+    if str(session["user_id"]) not in ADMIN_USER_IDS:
+        raise HTTPException(status_code=403, detail="Admins only")
+    users = [
+        {
+            "user_id": uid,
+            "username": info.get("username", "-"),
+            "prime_active": _is_prime_user(uid),
+            "prime_expires_at": info.get("expires_iso", ""),
+        }
+        for uid, info in PRIME_USERS.items()
+    ]
+    return {"users": users}
+
+
+@router.post("/api/admin/prime")
+def admin_prime(payload: AdminPrimePayload, session: Dict[str, Any] = Depends(_get_session_dep)):
+    if str(session["user_id"]) not in ADMIN_USER_IDS:
+        raise HTTPException(status_code=403, detail="Admins only")
+    uid = payload.user_id.strip()
+    if payload.prime:
+        exp_ts = time.time() + max(1, payload.days) * 86400
+        PRIME_USERS[uid] = {
+            "active": True,
+            "expires_at": exp_ts,
+            "expires_iso": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(exp_ts)),
+        }
+    else:
+        PRIME_USERS[uid] = {"active": False, "expires_at": 0, "expires_iso": ""}
     return {"ok": True}
 
 
@@ -179,9 +391,13 @@ def enqueue_dashboard_command(payload: DashboardCommandPayload, session: Dict[st
 
 
 app = FastAPI(title="ORINA Dashboard Backend")
+app.state.verify_session = verify_session
 
 raw_origins = (os.getenv("ALLOWED_ORIGINS") or "").strip()
-origins = [o.strip() for o in raw_origins.split(",") if o.strip()] or ["*"]
+origins = [o.strip() for o in raw_origins.split(",") if o.strip()] or [
+    "https://kloodhwer150-design.github.io",
+    "https://aurina-dashboardd.onrender.com",
+]
 
 app.add_middleware(
     CORSMiddleware,
