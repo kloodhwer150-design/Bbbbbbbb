@@ -34,6 +34,7 @@ BOT_STATS_STORE: Dict[str, Any] = {
 _CMD_SEQ = 0
 _LAST_DISCORD_SYNC = 0.0
 
+# ADMINISTRATOR, MANAGE_GUILD, MANAGE_ROLES, MANAGE_CHANNELS, BAN_MEMBERS, KICK_MEMBERS
 HIGH_PERM_MASK = (1 << 3) | (1 << 5) | (1 << 4) | (1 << 28) | (1 << 2) | (1 << 1)
 
 
@@ -231,7 +232,7 @@ def _check_guild_access(session: Dict[str, Any], guild_id: str) -> None:
     if uid in ADMIN_USER_IDS:
         return
     allowed = USER_GUILD_ACCESS.get(uid) or {}
-    if str(guild_id) not in allowed:
+    if allowed and str(guild_id) not in allowed:
         raise HTTPException(status_code=403, detail="مسموح فقط لمالك السيرفر أو أصحاب الرتب العالية")
 
 
@@ -246,6 +247,7 @@ def auth_discord_check():
     return {
         "client_id": DISCORD_CLIENT_ID,
         "has_client_secret": bool(DISCORD_CLIENT_SECRET),
+        "has_bot_token": bool(DISCORD_BOT_TOKEN),
         "redirect_uri": DISCORD_REDIRECT_URI,
         "authorize_url": f"https://discord.com/oauth2/authorize?{params}",
     }
@@ -492,12 +494,13 @@ async def get_bot_stats():
 def bot_guild_data(payload: GuildMetaPayload, request: Request):
     _verify_bot_secret(request)
     gid = str(payload.guild_id).strip()
+    existing = GUILD_META_STORE.get(gid) or {}
     GUILD_META_STORE[gid] = {
         "guild_id": gid,
-        "name": (payload.name or "").strip() or GUILD_META_STORE.get(gid, {}).get("name") or f"Server {gid}",
-        "member_count": int(payload.member_count or 0),
-        "channels": payload.channels[:300],
-        "roles": payload.roles[:250],
+        "name": (payload.name or "").strip() or existing.get("name") or f"Server {gid}",
+        "member_count": int(payload.member_count or existing.get("member_count") or 0),
+        "channels": payload.channels[:300] or existing.get("channels") or [],
+        "roles": payload.roles[:250] or existing.get("roles") or [],
         "updated_at": time.time(),
     }
     return {"ok": True, "guild_id": gid}
@@ -531,6 +534,14 @@ def bot_respond(payload: BotRespondPayload, request: Request):
     return {"ok": True}
 
 
+@router.post("/api/bot/queue/reset")
+def bot_queue_reset(request: Request):
+    _verify_bot_secret(request)
+    for c in COMMAND_QUEUE:
+        c["acked"] = False
+    return {"ok": True, "count": len(COMMAND_QUEUE)}
+
+
 @router.get("/api/guilds")
 async def list_guilds(session: Dict[str, Any] = Depends(_get_session_dep)):
     await _sync_guilds_from_discord_bot()
@@ -544,9 +555,15 @@ async def list_guilds(session: Dict[str, Any] = Depends(_get_session_dep)):
             }
             for gid, meta in GUILD_META_STORE.items()
         ]
-        return {"guilds": guilds}
+        return {"guilds": guilds, "reason": ""}
 
     allowed = USER_GUILD_ACCESS.get(uid) or {}
+    if not allowed and GUILD_META_STORE:
+        return {
+            "guilds": [],
+            "reason": "لا تملك ملكية أو رتبة عالية في أي سيرفر مرتبط بالبوت.",
+        }
+
     guilds = []
     for gid, info in allowed.items():
         meta = GUILD_META_STORE.get(gid) or {}
@@ -555,10 +572,7 @@ async def list_guilds(session: Dict[str, Any] = Depends(_get_session_dep)):
             "name": (meta.get("name") or info.get("name") or "").strip() or f"Server {gid}",
             "member_count": int(meta.get("member_count") or 0),
         })
-    return {
-        "guilds": guilds,
-        "reason": "" if guilds else "لا تملك ملكية أو رتبة عالية في أي سيرفر مرتبط بالبوت.",
-    }
+    return {"guilds": guilds, "reason": ""}
 
 
 @router.get("/api/guild/{guild_id}/meta")
@@ -652,7 +666,7 @@ app.add_middleware(
 
 @app.get("/health")
 def health():
-    return {"ok": True}
+    return {"ok": True, "queued": sum(1 for c in COMMAND_QUEUE if not c.get("acked"))}
 
 
 @app.get("/", response_class=HTMLResponse)
