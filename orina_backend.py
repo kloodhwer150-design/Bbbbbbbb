@@ -21,6 +21,7 @@ BOT_BRAND = "𝐎𝐑𝐈𝐍𝐀 𝐁𝐎𝐓"
 DATA_DIR = Path((os.getenv("DATA_DIR") or ".").strip())
 UPLOADS_DIR = DATA_DIR / "uploads"
 STATE_FILE = Path((os.getenv("SYNC_STATE_FILE_PATH") or str(DATA_DIR / "orina_backend_state.json")).strip())
+SUBS_FILE = Path((os.getenv("SUBS_FILE_PATH") or str(DATA_DIR / "orina_subscriptions.json")).strip())
 
 GUILD_ID = int((os.getenv("GUILD_ID") or "1583842545463599176").strip() or "1583842545463599176")
 CHANNEL_MAP = {
@@ -34,9 +35,9 @@ TITLES_MAP = {
     "suggestion": f"🗳️ اقتراحاتكم — {BOT_BRAND}",
 }
 COLORS_MAP = {
-    "rating": 0xF59E0B,
-    "issue": 0xDC2626,
-    "suggestion": 0x1D4ED8,
+    "rating": 0x3B82F6,
+    "issue": 0xEF4444,
+    "suggestion": 0x2563EB,
 }
 
 BOT_TOKEN = (os.getenv("BOT_TOKEN") or "").strip()
@@ -46,6 +47,7 @@ DISCORD_CLIENT_SECRET = (os.getenv("DISCORD_CLIENT_SECRET") or "").strip()
 DISCORD_REDIRECT_URI = (os.getenv("DISCORD_REDIRECT_URI") or "").strip()
 SESSION_SECRET = (os.getenv("SESSION_SECRET") or "change-me-in-production").encode("utf-8")
 ADMIN_IDS = {x.strip() for x in (os.getenv("ADMIN_IDS") or "").split(",") if x.strip()}
+OWNER_IDS = {x.strip() for x in (os.getenv("OWNER_IDS") or os.getenv("ADMIN_IDS") or "").split(",") if x.strip()}
 ONLINE_WINDOW_SECONDS = int((os.getenv("BOT_ONLINE_WINDOW") or "35").strip() or "35")
 COOKIE_NAME = "orina_session"
 
@@ -89,13 +91,24 @@ def load_state() -> dict:
     if not isinstance(raw, dict):
         raw = {}
     raw.setdefault("bot_stats", {"bot_name": BOT_BRAND, "guilds_count": 0, "members_count": 0, "last_seen": 0.0})
+    raw.setdefault("guild_meta", {"channels": [], "roles": [], "updated_at": 0.0})
     raw.setdefault("queue", [])
     raw.setdefault("responses", [])
+    raw.setdefault("feedback_inbox", [])
     return raw
 
 
 def save_state(data: dict) -> None:
     _save_json(STATE_FILE, data)
+
+
+def load_subs() -> dict:
+    raw = _load_json(SUBS_FILE, {})
+    return raw if isinstance(raw, dict) else {}
+
+
+def save_subs(data: dict) -> None:
+    _save_json(SUBS_FILE, data)
 
 
 def sign_session(data: dict) -> str:
@@ -127,10 +140,25 @@ def require_auth(request: Request) -> dict:
     return session
 
 
+def is_owner_user(session: dict) -> bool:
+    uid = str(session.get("user_id") or "")
+    uname = str(session.get("username") or "").lower()
+    if OWNER_IDS:
+        return uid in OWNER_IDS
+    return uname == "xn_9o"
+
+
 def require_controller(request: Request) -> dict:
     session = require_auth(request)
     if ADMIN_IDS and str(session.get("user_id")) not in ADMIN_IDS:
         raise HTTPException(status_code=403, detail="حسابك غير مخوّل للتحكم باللوحة")
+    return session
+
+
+def require_owner(request: Request) -> dict:
+    session = require_auth(request)
+    if not is_owner_user(session):
+        raise HTTPException(status_code=403, detail="هذه القائمة مخصصة للمالك @xn_9o فقط")
     return session
 
 
@@ -153,6 +181,11 @@ def get_bot_status() -> dict:
     last_seen = float(stats.get("last_seen") or 0.0)
     age = max(0.0, time.time() - last_seen) if last_seen > 0 else None
     online = bool(last_seen > 0 and age <= ONLINE_WINDOW_SECONDS)
+    invite_url = (
+        f"https://discord.com/oauth2/authorize?client_id={DISCORD_CLIENT_ID}&scope=bot%20applications.commands&permissions=8"
+        if DISCORD_CLIENT_ID
+        else ""
+    )
     return {
         "online": online,
         "last_seen": last_seen,
@@ -160,6 +193,7 @@ def get_bot_status() -> dict:
         "bot_name": stats.get("bot_name") or BOT_BRAND,
         "guilds_count": int(stats.get("guilds_count") or 0),
         "members_count": int(stats.get("members_count") or 0),
+        "invite_url": invite_url,
     }
 
 
@@ -190,6 +224,42 @@ def api_bot_stats(payload: BotStatsPayload):
     }
     save_state(state)
     return {"ok": True, **get_bot_status()}
+
+
+class GuildOption(BaseModel):
+    id: str
+    name: str
+    type: str = "text"
+
+
+class BotGuildDataPayload(BaseModel):
+    guild_id: str = str(GUILD_ID)
+    channels: list[GuildOption] = Field(default_factory=list)
+    roles: list[GuildOption] = Field(default_factory=list)
+
+
+@app.post("/api/bot/guild-data", dependencies=[Depends(verify_bot_secret)])
+def api_bot_guild_data(payload: BotGuildDataPayload):
+    state = load_state()
+    state["guild_meta"] = {
+        "guild_id": payload.guild_id,
+        "channels": [c.model_dump() for c in payload.channels[:300]],
+        "roles": [r.model_dump() for r in payload.roles[:250]],
+        "updated_at": time.time(),
+    }
+    save_state(state)
+    return {"ok": True}
+
+
+@app.get("/api/guild/options")
+def api_guild_options(user: dict = Depends(require_auth)):
+    state = load_state()
+    meta = state.get("guild_meta") or {}
+    return {
+        "channels": meta.get("channels") or [],
+        "roles": meta.get("roles") or [],
+        "updated_at": meta.get("updated_at") or 0.0,
+    }
 
 
 @app.get("/api/bot/poll", dependencies=[Depends(verify_bot_secret)])
@@ -376,6 +446,19 @@ async def discord_callback(code: str, request: Request):
         "is_admin": is_admin,
         "exp": int(time.time()) + 86400 * 7,
     }
+    subs = load_subs()
+    subs[uid] = {
+        "user_id": uid,
+        "username": session_data["username"] or "مستخدم",
+        "global_name": session_data["global_name"] or "",
+        "in_guild": session_data["in_guild"],
+        "is_admin": is_admin,
+        "plan": subs.get(uid, {}).get("plan", "free"),
+        "active": bool(subs.get(uid, {}).get("active", False)),
+        "last_login": datetime.now(timezone.utc).isoformat(),
+    }
+    save_subs(subs)
+
     is_https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
     resp = RedirectResponse("/?logged_in=1")
     resp.set_cookie(
@@ -394,10 +477,10 @@ async def discord_callback(code: str, request: Request):
 def auth_me(request: Request):
     session = verify_session(request.cookies.get(COOKIE_NAME))
     if not session:
-        return JSONResponse({"authenticated": False, "is_admin": False}, status_code=200)
+        return JSONResponse({"authenticated": False, "is_admin": False, "is_owner": False}, status_code=200)
     uid = str(session["user_id"])
     is_admin = (uid in ADMIN_IDS) if ADMIN_IDS else True
-    return {"authenticated": True, **session, "is_admin": is_admin}
+    return {"authenticated": True, **session, "is_admin": is_admin, "is_owner": is_owner_user(session)}
 
 
 @app.post("/auth/logout")
@@ -416,33 +499,76 @@ class FeedbackPayload(BaseModel):
 
 @app.post("/api/feedback")
 async def post_feedback(payload: FeedbackPayload, session: dict = Depends(require_auth)):
-    if not BOT_TOKEN:
-        raise HTTPException(status_code=503, detail="BOT_TOKEN غير مضبوط في سيرفر الباك-إند")
-    channel_id = CHANNEL_MAP[payload.kind]
-    embed: dict[str, Any] = {
-        "title": TITLES_MAP[payload.kind],
-        "description": payload.message.strip(),
-        "color": COLORS_MAP[payload.kind],
-        "fields": [
-            {"name": "المرسل", "value": f"<@{session['user_id']}> (`{session.get('username')}`)", "inline": True},
-        ],
-        "footer": {"text": f"{BOT_BRAND} Dashboard"},
+    state = load_state()
+    inbox = state.get("feedback_inbox") or []
+    entry = {
+        "id": f"fb_{int(time.time() * 1000)}_{len(inbox) + 1}",
+        "kind": payload.kind,
+        "rating": payload.rating,
+        "message": payload.message.strip(),
+        "image_url": payload.image_url,
+        "user_id": str(session["user_id"]),
+        "username": session.get("username") or "",
+        "ts": time.time(),
     }
-    if payload.kind == "rating" and payload.rating:
-        embed["fields"].append({"name": "التقييم", "value": "⭐" * payload.rating + f" ({payload.rating}/5)", "inline": True})
-    if payload.image_url and payload.image_url.startswith("/uploads/"):
-        base_url = str(os.getenv("PUBLIC_BASE_URL") or "https://aurina-dashboardd.onrender.com").rstrip("/")
-        embed["image"] = {"url": f"{base_url}{payload.image_url}"}
+    inbox.append(entry)
+    state["feedback_inbox"] = inbox[-300:]
+    save_state(state)
 
-    async with httpx.AsyncClient(timeout=15) as client:
-        resp = await client.post(
-            f"https://discord.com/api/v10/channels/{channel_id}/messages",
-            headers={"Authorization": f"Bot {BOT_TOKEN}", "Content-Type": "application/json"},
-            json={"embeds": [embed]},
-        )
-    if resp.status_code >= 400:
-        raise HTTPException(status_code=502, detail=f"تعذر إرسال الرسالة لـ Discord ({resp.status_code})")
-    return {"ok": True, "channel_id": channel_id}
+    if BOT_TOKEN:
+        channel_id = CHANNEL_MAP[payload.kind]
+        embed: dict[str, Any] = {
+            "title": TITLES_MAP[payload.kind],
+            "description": payload.message.strip(),
+            "color": COLORS_MAP[payload.kind],
+            "fields": [
+                {"name": "المرسل", "value": f"<@{session['user_id']}> (`{session.get('username')}`)", "inline": True},
+            ],
+            "footer": {"text": f"{BOT_BRAND} Dashboard"},
+        }
+        if payload.kind == "rating" and payload.rating:
+            embed["fields"].append({"name": "التقييم", "value": "⭐" * payload.rating + f" ({payload.rating}/5)", "inline": True})
+        if payload.image_url and payload.image_url.startswith("/uploads/"):
+            base_url = str(os.getenv("PUBLIC_BASE_URL") or "https://aurina-dashboardd.onrender.com").rstrip("/")
+            embed["image"] = {"url": f"{base_url}{payload.image_url}"}
+        async with httpx.AsyncClient(timeout=15) as client:
+            await client.post(
+                f"https://discord.com/api/v10/channels/{channel_id}/messages",
+                headers={"Authorization": f"Bot {BOT_TOKEN}", "Content-Type": "application/json"},
+                json={"embeds": [embed]},
+            )
+    return {"ok": True, "item": entry}
+
+
+class SubUpdatePayload(BaseModel):
+    user_id: str
+    plan: str = "vip"
+    active: bool = True
+
+
+@app.get("/api/owner/overview")
+def owner_overview(owner: dict = Depends(require_owner)):
+    state = load_state()
+    subs = load_subs()
+    return {
+        "owner": "xn_9o",
+        "stats": get_bot_status(),
+        "subscriptions": list(subs.values()),
+        "feedback": list(reversed((state.get("feedback_inbox") or [])[-100:])),
+    }
+
+
+@app.post("/api/owner/subscriptions")
+def owner_update_sub(payload: SubUpdatePayload, owner: dict = Depends(require_owner)):
+    subs = load_subs()
+    uid = payload.user_id.strip()
+    row = subs.get(uid) or {"user_id": uid, "username": uid}
+    row["plan"] = payload.plan.strip() or "vip"
+    row["active"] = bool(payload.active)
+    row["updated_at"] = datetime.now(timezone.utc).isoformat()
+    subs[uid] = row
+    save_subs(subs)
+    return {"ok": True, "subscription": row}
 
 
 @app.get("/dashboard", response_class=HTMLResponse)
