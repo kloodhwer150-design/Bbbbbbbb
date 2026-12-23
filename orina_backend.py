@@ -25,18 +25,18 @@ STATE_FILE = Path((os.getenv("SYNC_STATE_FILE_PATH") or str(DATA_DIR / "orina_ba
 GUILD_ID = int((os.getenv("GUILD_ID") or "1583842545463599176").strip() or "1583842545463599176")
 CHANNEL_MAP = {
     "rating": int((os.getenv("RATING_CHANNEL_ID") or "1585014992695074928").strip() or "1585014992695074928"),
-    "suggestion": int((os.getenv("SUGGESTION_CHANNEL_ID") or "1583896276536393890").strip() or "1583896276536393890"),
     "issue": int((os.getenv("ISSUE_CHANNEL_ID") or "1583893605834031255").strip() or "1583893605834031255"),
+    "suggestion": int((os.getenv("SUGGESTION_CHANNEL_ID") or "1583896276536393890").strip() or "1583896276536393890"),
 }
 TITLES_MAP = {
     "rating": f"🤍 تقييم البوت — {BOT_BRAND}",
-    "suggestion": f"🗳️ اقتراحاتكم — {BOT_BRAND}",
     "issue": f"⚠️ رفع مشكلة — {BOT_BRAND}",
+    "suggestion": f"🗳️ اقتراحاتكم — {BOT_BRAND}",
 }
 COLORS_MAP = {
     "rating": 0xF59E0B,
-    "suggestion": 0x1D4ED8,
     "issue": 0xDC2626,
+    "suggestion": 0x1D4ED8,
 }
 
 BOT_TOKEN = (os.getenv("BOT_TOKEN") or "").strip()
@@ -261,7 +261,8 @@ def upload_image(payload: UploadImagePayload, user: dict = Depends(require_auth)
     if len(raw) > 6 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="حجم الصورة يتجاوز 6MB")
     UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
-    name = f"{re.sub(r'[^a-zA-Z0-9_-]', '', payload.section)}_{uuid.uuid4().hex[:12]}.{ext}"
+    safe_sec = re.sub(r"[^a-zA-Z0-9_-]", "", payload.section) or "general"
+    name = f"{safe_sec}_{uuid.uuid4().hex[:12]}.{ext}"
     path = UPLOADS_DIR / name
     path.write_bytes(raw)
     return {"ok": True, "filename": name, "url": f"/uploads/{name}"}
