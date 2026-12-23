@@ -2,13 +2,12 @@ import os
 import time
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 router = APIRouter()
 
-# مخزن مؤقت في الذاكرة لبيانات السيرفرات القادمة من البوت عبر /api/bot/guild-data
 GUILD_META_STORE: Dict[str, Dict[str, Any]] = {}
 COMMAND_QUEUE: List[Dict[str, Any]] = []
 COMMAND_RESPONSES: Dict[str, Dict[str, Any]] = {}
@@ -53,7 +52,6 @@ class BotRespondPayload(BaseModel):
 
 
 def _get_session_dep(request: Request) -> Dict[str, Any]:
-    # يعتمد على دالة verify_session إن كانت معرّفة في الملف الرئيسي
     verify_fn = getattr(request.app.state, "verify_session", None)
     if callable(verify_fn):
         sess = verify_fn(request.cookies.get("orina_session"))
@@ -178,3 +176,25 @@ def enqueue_dashboard_command(payload: DashboardCommandPayload, session: Dict[st
     if len(COMMAND_QUEUE) > 500:
         del COMMAND_QUEUE[:-500]
     return {"ok": True, "command_id": cmd_id, "message": f"تم إرسال {cmd} إلى البوت"}
+
+
+app = FastAPI(title="ORINA Dashboard Backend")
+
+raw_origins = (os.getenv("ALLOWED_ORIGINS") or "").strip()
+origins = [o.strip() for o in raw_origins.split(",") if o.strip()] or ["*"]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/health")
+def health():
+    return {"ok": True}
+
+
+app.include_router(router)
