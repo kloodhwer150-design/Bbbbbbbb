@@ -1,26 +1,44 @@
 import base64
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import hashlib
 import hmac
 import json
 import os
 from pathlib import Path
+import re
 import time
 from typing import Any, Literal
 from urllib.parse import urlencode
+import uuid
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 import httpx
 from pydantic import BaseModel, Field
 
 BOT_BRAND = "𝐎𝐑𝐈𝐍𝐀 𝐁𝐎𝐓"
 DATA_DIR = Path((os.getenv("DATA_DIR") or ".").strip())
-SUBS_FILE = Path((os.getenv("SUBS_FILE_PATH") or str(DATA_DIR / "orina_subscriptions.json")).strip())
+UPLOADS_DIR = DATA_DIR / "uploads"
 STATE_FILE = Path((os.getenv("SYNC_STATE_FILE_PATH") or str(DATA_DIR / "orina_backend_state.json")).strip())
 
 GUILD_ID = int((os.getenv("GUILD_ID") or "1583842545463599176").strip() or "1583842545463599176")
+CHANNEL_MAP = {
+    "rating": int((os.getenv("RATING_CHANNEL_ID") or "1585014992695074928").strip() or "1585014992695074928"),
+    "suggestion": int((os.getenv("SUGGESTION_CHANNEL_ID") or "1583896276536393890").strip() or "1583896276536393890"),
+    "issue": int((os.getenv("ISSUE_CHANNEL_ID") or "1583893605834031255").strip() or "1583893605834031255"),
+}
+TITLES_MAP = {
+    "rating": f"🤍 تقييم البوت — {BOT_BRAND}",
+    "suggestion": f"🗳️ اقتراحاتكم — {BOT_BRAND}",
+    "issue": f"⚠️ رفع مشكلة — {BOT_BRAND}",
+}
+COLORS_MAP = {
+    "rating": 0xF59E0B,
+    "suggestion": 0x1D4ED8,
+    "issue": 0xDC2626,
+}
+
 BOT_TOKEN = (os.getenv("BOT_TOKEN") or "").strip()
 BOT_SYNC_SECRET = (os.getenv("BOT_SYNC_SECRET") or "").strip()
 DISCORD_CLIENT_ID = (os.getenv("DISCORD_CLIENT_ID") or "").strip()
@@ -64,15 +82,6 @@ def _save_json(path: Path, data: Any) -> None:
     tmp = path.with_suffix(f"{path.suffix}.tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(path)
-
-
-def load_subs() -> dict:
-    raw = _load_json(SUBS_FILE, {})
-    return raw if isinstance(raw, dict) else {}
-
-
-def save_subs(data: dict) -> None:
-    _save_json(SUBS_FILE, data)
 
 
 def load_state() -> dict:
@@ -146,7 +155,6 @@ def get_bot_status() -> dict:
     online = bool(last_seen > 0 and age <= ONLINE_WINDOW_SECONDS)
     return {
         "online": online,
-        "bot_configured": bool(online or BOT_TOKEN),
         "last_seen": last_seen,
         "seconds_ago": round(age, 1) if age is not None else None,
         "bot_name": stats.get("bot_name") or BOT_BRAND,
@@ -238,10 +246,56 @@ def api_bot_respond(payload: BotRespondPayload):
     return {"ok": True}
 
 
+class UploadImagePayload(BaseModel):
+    data_url: str
+    section: str = "general"
+
+
+@app.post("/api/upload-image")
+def upload_image(payload: UploadImagePayload, user: dict = Depends(require_auth)):
+    match = re.match(r"^data:image/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=]+)$", payload.data_url.strip())
+    if not match:
+        raise HTTPException(status_code=400, detail="صيغة الصورة غير مدعومة")
+    ext = "jpg" if match.group(1) == "jpeg" else match.group(1)
+    raw = base64.b64decode(match.group(2))
+    if len(raw) > 6 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="حجم الصورة يتجاوز 6MB")
+    UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+    name = f"{re.sub(r'[^a-zA-Z0-9_-]', '', payload.section)}_{uuid.uuid4().hex[:12]}.{ext}"
+    path = UPLOADS_DIR / name
+    path.write_bytes(raw)
+    return {"ok": True, "filename": name, "url": f"/uploads/{name}"}
+
+
+@app.get("/uploads/{filename}")
+def get_uploaded_image(filename: str):
+    safe = Path(filename).name
+    path = UPLOADS_DIR / safe
+    if not path.exists() or not path.is_file():
+        raise HTTPException(status_code=404, detail="الصورة غير موجودة")
+    return FileResponse(path)
+
+
+CommandName = Literal[
+    "id_panel",
+    "welcome_panel",
+    "16_ticket_panel",
+    "auto_reply_panel",
+    "05_bank_panel",
+    "06_bank_admin_panel",
+    "interior_fines_panel",
+    "08_phone_panel",
+    "17_announce_panel",
+    "ping",
+    "say",
+    "broadcast_dm",
+]
+
+
 class EnqueueCommandPayload(BaseModel):
     guild_id: str = str(GUILD_ID)
     channel_id: str = ""
-    command: Literal["verify_panel", "say", "ping", "broadcast_dm"]
+    command: CommandName
     data: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -321,19 +375,6 @@ async def discord_callback(code: str, request: Request):
         "is_admin": is_admin,
         "exp": int(time.time()) + 86400 * 7,
     }
-    subs = load_subs()
-    subs[uid] = {
-        "user_id": uid,
-        "username": session_data["username"] or "مستخدم",
-        "avatar": session_data["avatar"],
-        "in_guild": session_data["in_guild"],
-        "is_admin": is_admin,
-        "prime": bool(subs.get(uid, {}).get("prime", False)),
-        "prime_expires_at": subs.get(uid, {}).get("prime_expires_at"),
-        "last_login": datetime.now(timezone.utc).isoformat(),
-    }
-    save_subs(subs)
-
     is_https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
     resp = RedirectResponse("/?logged_in=1")
     resp.set_cookie(
@@ -365,10 +406,48 @@ def auth_logout():
     return resp
 
 
+class FeedbackPayload(BaseModel):
+    kind: Literal["rating", "issue", "suggestion"]
+    rating: int | None = Field(default=None, ge=1, le=5)
+    message: str = Field(min_length=2, max_length=1800)
+    image_url: str | None = None
+
+
+@app.post("/api/feedback")
+async def post_feedback(payload: FeedbackPayload, session: dict = Depends(require_auth)):
+    if not BOT_TOKEN:
+        raise HTTPException(status_code=503, detail="BOT_TOKEN غير مضبوط في سيرفر الباك-إند")
+    channel_id = CHANNEL_MAP[payload.kind]
+    embed: dict[str, Any] = {
+        "title": TITLES_MAP[payload.kind],
+        "description": payload.message.strip(),
+        "color": COLORS_MAP[payload.kind],
+        "fields": [
+            {"name": "المرسل", "value": f"<@{session['user_id']}> (`{session.get('username')}`)", "inline": True},
+        ],
+        "footer": {"text": f"{BOT_BRAND} Dashboard"},
+    }
+    if payload.kind == "rating" and payload.rating:
+        embed["fields"].append({"name": "التقييم", "value": "⭐" * payload.rating + f" ({payload.rating}/5)", "inline": True})
+    if payload.image_url and payload.image_url.startswith("/uploads/"):
+        base_url = str(os.getenv("PUBLIC_BASE_URL") or "https://aurina-dashboardd.onrender.com").rstrip("/")
+        embed["image"] = {"url": f"{base_url}{payload.image_url}"}
+
+    async with httpx.AsyncClient(timeout=15) as client:
+        resp = await client.post(
+            f"https://discord.com/api/v10/channels/{channel_id}/messages",
+            headers={"Authorization": f"Bot {BOT_TOKEN}", "Content-Type": "application/json"},
+            json={"embeds": [embed]},
+        )
+    if resp.status_code >= 400:
+        raise HTTPException(status_code=502, detail=f"تعذر إرسال الرسالة لـ Discord ({resp.status_code})")
+    return {"ok": True, "channel_id": channel_id}
+
+
 @app.get("/dashboard", response_class=HTMLResponse)
 @app.get("/", response_class=HTMLResponse)
 def dashboard_index():
     html_file = Path("index.html")
     if html_file.exists():
         return html_file.read_text(encoding="utf-8")
-    return HTMLResponse("<h1>index.html غير موجود</h1>", status_code=404)
+    return JSONResponse({"status": "ok", "service": BOT_BRAND})
