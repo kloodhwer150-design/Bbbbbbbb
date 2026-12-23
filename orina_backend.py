@@ -31,6 +31,7 @@ BOT_STATS_STORE: Dict[str, Any] = {
     "updated_at": 0.0,
 }
 _CMD_SEQ = 0
+_LAST_DISCORD_SYNC = 0.0
 
 
 def _clean_env(name: str, default: str = "") -> str:
@@ -52,6 +53,7 @@ def _normalize_redirect_uri(raw_uri: str) -> str:
 
 
 BOT_SYNC_SECRET = _clean_env("BOT_SYNC_SECRET")
+DISCORD_BOT_TOKEN = _clean_env("DISCORD_BOT_TOKEN") or _clean_env("BOT_TOKEN")
 SESSION_SECRET = _clean_env("SESSION_SECRET") or BOT_SYNC_SECRET or "change-me-in-prod"
 DISCORD_CLIENT_ID = _clean_env("DISCORD_CLIENT_ID") or _clean_env("CLIENT_ID")
 DISCORD_CLIENT_SECRET = _clean_env("DISCORD_CLIENT_SECRET") or _clean_env("CLIENT_SECRET")
@@ -71,6 +73,49 @@ PRIME_USER_IDS = {
     for x in (os.getenv("PRIME_USER_IDS") or "").split(",")
     if x.strip()
 }
+
+
+async def _sync_guilds_from_discord_bot(force: bool = False) -> None:
+    global _LAST_DISCORD_SYNC
+    if not DISCORD_BOT_TOKEN:
+        return
+    now = time.time()
+    if not force and (now - _LAST_DISCORD_SYNC) < 120:
+        return
+    _LAST_DISCORD_SYNC = now
+    try:
+        async with httpx.AsyncClient(timeout=12) as client:
+            res = await client.get(
+                "https://discord.com/api/v10/users/@me/guilds?with_counts=true",
+                headers={"Authorization": f"Bot {DISCORD_BOT_TOKEN}"},
+            )
+            if res.status_code != 200:
+                return
+            guilds = res.json() or []
+            total_members = 0
+            for g in guilds:
+                gid = str(g.get("id") or "").strip()
+                if not gid:
+                    continue
+                name = str(g.get("name") or "").strip() or f"Server {gid}"
+                member_count = int(g.get("approximate_member_count") or 0)
+                total_members += member_count
+                existing = GUILD_META_STORE.get(gid, {})
+                GUILD_META_STORE[gid] = {
+                    "guild_id": gid,
+                    "name": name,
+                    "member_count": member_count or int(existing.get("member_count") or 0),
+                    "channels": existing.get("channels") or [],
+                    "roles": existing.get("roles") or [],
+                    "updated_at": now,
+                }
+            BOT_STATS_STORE.update({
+                "guilds_count": len(guilds),
+                "members_count": total_members or int(BOT_STATS_STORE.get("members_count") or 0),
+                "updated_at": now,
+            })
+    except Exception:
+        return
 
 
 def _sign_session(payload: Dict[str, Any]) -> str:
@@ -384,7 +429,8 @@ def bot_stats(payload: BotStatsPayload, request: Request):
 
 
 @router.get("/api/bot/stats")
-def get_bot_stats():
+async def get_bot_stats():
+    await _sync_guilds_from_discord_bot()
     if BOT_STATS_STORE.get("guilds_count", 0) == 0 and GUILD_META_STORE:
         total_members = sum(int(g.get("member_count") or 0) for g in GUILD_META_STORE.values())
         return {
@@ -439,7 +485,8 @@ def bot_respond(payload: BotRespondPayload, request: Request):
 
 
 @router.get("/api/guilds")
-def list_guilds(session: Dict[str, Any] = Depends(_get_session_dep)):
+async def list_guilds(session: Dict[str, Any] = Depends(_get_session_dep)):
+    await _sync_guilds_from_discord_bot()
     guilds = [
         {
             "id": gid,
