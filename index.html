@@ -235,7 +235,6 @@
     .err { color: var(--err); }
     .hidden { display: none !important; }
 
-    /* قائمة الثلاث شرطات الجانبية */
     .drawer-backdrop {
       position: fixed;
       inset: 0;
@@ -254,14 +253,14 @@
       overflow-y: auto;
       display: grid;
       align-content: start;
-      gap: 10px;
+      gap: 8px;
       animation: cardEnter 0.25s ease;
     }
     .drawer-title {
       font-size: 13px;
       color: var(--muted);
       font-weight: 700;
-      margin: 8px 4px 2px;
+      margin: 10px 4px 2px;
     }
     .drawer-item {
       width: 100%;
@@ -362,7 +361,7 @@
     </div>
   </div>
 
-  <!-- قائمة الثلاث شرطات -->
+  <!-- قائمة الثلاث شرطات: كل أمر لحاله بالترتيب -->
   <div id="menuDrawer" class="drawer-backdrop hidden" onclick="if(event.target===this)closeDrawer()">
     <aside class="drawer-panel">
       <div class="row" style="justify-content:space-between;">
@@ -370,43 +369,53 @@
         <button class="btn secondary" type="button" onclick="closeDrawer()">إغلاق ✕</button>
       </div>
 
-      <div class="drawer-title">بانلات السيرفر</div>
-      <button class="drawer-item active" type="button" data-nav="panels" onclick="switchSection('panels')">
-        <span>🎛️ بانلات التحكم والأوامر</span>
-        <span>←</span>
+      <div class="drawer-title">أوامر البوت (كل أمر لحاله)</div>
+      <button class="drawer-item active" type="button" data-nav="cmd_id_panel" onclick="switchSection('cmd_id_panel')">
+        <span>1. 🪪 الهوية</span><span>←</span>
+      </button>
+      <button class="drawer-item" type="button" data-nav="cmd_welcome_panel" onclick="switchSection('cmd_welcome_panel')">
+        <span>2. 🎉 الترحيب</span><span>←</span>
+      </button>
+      <button class="drawer-item" type="button" data-nav="cmd_16_ticket_panel" onclick="switchSection('cmd_16_ticket_panel')">
+        <span>3. 🎫 التذاكر</span><span>←</span>
+      </button>
+      <button class="drawer-item" type="button" data-nav="cmd_05_bank_panel" onclick="switchSection('cmd_05_bank_panel')">
+        <span>4. 🏦 البنك</span><span>←</span>
+      </button>
+      <button class="drawer-item" type="button" data-nav="cmd_interior_fines_panel" onclick="switchSection('cmd_interior_fines_panel')">
+        <span>5.👮 شؤون الداخلية</span><span>←</span>
+      </button>
+      <button class="drawer-item" type="button" data-nav="cmd_08_phone_panel" onclick="switchSection('cmd_08_phone_panel')">
+        <span>6. 📱 الجوال</span><span>←</span>
+      </button>
+      <button class="drawer-item" type="button" data-nav="cmd_17_announce_panel" onclick="switchSection('cmd_17_announce_panel')">
+        <span>7. 📢 ارسل الإعلانك</span><span>←</span>
       </button>
 
       <div class="drawer-title">الدعم والتفاعل</div>
       <button class="drawer-item" type="button" data-nav="rate" onclick="switchSection('rate')">
-        <span>تـقـيـم الـبـوت 🤖</span>
-        <span>←</span>
+        <span>تـقـيـم الـبـوت 🤖</span><span>←</span>
       </button>
       <button class="drawer-item" type="button" data-nav="issues" onclick="switchSection('issues')">
-        <span>مشــاكل الـبـوت ⚠️</span>
-        <span>←</span>
+        <span>مشــاكل الـبـوت ⚠️</span><span>←</span>
       </button>
       <button class="drawer-item" type="button" data-nav="suggestions" onclick="switchSection('suggestions')">
-        <span>اقترحـاتكم 🗳️</span>
-        <span>←</span>
+        <span>اقترحـاتكم 🗳️</span><span>←</span>
       </button>
 
       <div id="ownerDrawerGroup" class="hidden">
         <div class="drawer-title">قائمه مالك الداشبورد 🤖</div>
         <button class="drawer-item" type="button" data-nav="owner_stats" onclick="switchSection('owner_stats')">
-          <span>احصائيات البوت 🤖</span>
-          <span>←</span>
+          <span>احصائيات البوت 🤖</span><span>←</span>
         </button>
         <button class="drawer-item" type="button" data-nav="owner_users" onclick="switchSection('owner_users')">
-          <span>الاعضاء المسجلين بالدشبورد 📱</span>
-          <span>←</span>
+          <span>الاعضاء المسجلين بالدشبورد 📱</span><span>←</span>
         </button>
         <button class="drawer-item" type="button" data-nav="owner_prime" onclick="switchSection('owner_prime')">
-          <span>اشتراك البريميوم 💎</span>
-          <span>←</span>
+          <span>اشتراك البريميوم 💎</span><span>←</span>
         </button>
         <button class="drawer-item" type="button" data-nav="owner_logs" onclick="switchSection('owner_logs')">
-          <span>قائمه اقترحات و التقييمات و المشاكل 🗂️</span>
-          <span>←</span>
+          <span>قائمه اقترحات و التقييمات و المشاكل 🗂️</span><span>←</span>
         </button>
       </div>
     </aside>
@@ -452,208 +461,212 @@
       <div id="metaStatus" class="muted">بانتظار تحميل الرومات والرتب...</div>
     </div>
 
-    <!-- قسم البانلات -->
-    <div id="sec_panels" style="display:grid; gap:16px;">
-      <section class="card">
-        <div class="card-head">
-          <div class="card-title"><span class="em anim-emoji">🪪</span> الهوية</div>
-        </div>
-        <div>
-          <label>روم الهوية</label>
-          <select class="ch-select" data-key="identity_channel"></select>
-        </div>
-        <div>
-          <label>بداية الهوية [ كتابة ]</label>
-          <input id="idStart" type="number" placeholder="مثال: 1000" />
-        </div>
-        <div>
-          <label>الرتبه التلقائيه 1 [ الزامي ]</label>
-          <select class="role-select id-role" data-idx="0"></select>
-        </div>
-        <div>
-          <label>الرتبه التلقائيه 2 اختياري</label>
-          <select class="role-select id-role" data-idx="1"></select>
-        </div>
-        <div>
-          <label>الرتبه التلقائيه 3 اختياري</label>
-          <select class="role-select id-role" data-idx="2"></select>
-        </div>
-        <div>
-          <label>الرتبه التلقائيه 4 اختياري</label>
-          <select class="role-select id-role" data-idx="3"></select>
-        </div>
-        <div>
-          <label>الرتبه التلقائيه 5 اختياري</label>
-          <select class="role-select id-role" data-idx="4"></select>
-        </div>
-        <button class="btn" onclick="sendCmd('id_panel', collectIdentity)">إرسال / id_panel</button>
-        <div class="msg" id="msg_id_panel"></div>
-      </section>
+    <!-- 1. الهوية -->
+    <section id="sec_cmd_id_panel" class="card">
+      <div class="card-head">
+        <div class="card-title"><span class="em anim-emoji">🪪</span> الهوية</div>
+      </div>
+      <div>
+        <label>روم الهوية</label>
+        <select class="ch-select" data-key="identity_channel"></select>
+      </div>
+      <div>
+        <label>بداية الهوية [ كتابة ]</label>
+        <input id="idStart" type="number" placeholder="مثال: 1000" />
+      </div>
+      <div>
+        <label>الرتبه التلقائيه 1 [ الزامي ]</label>
+        <select class="role-select id-role" data-idx="0"></select>
+      </div>
+      <div>
+        <label>الرتبه التلقائيه 2 اختياري</label>
+        <select class="role-select id-role" data-idx="1"></select>
+      </div>
+      <div>
+        <label>الرتبه التلقائيه 3 اختياري</label>
+        <select class="role-select id-role" data-idx="2"></select>
+      </div>
+      <div>
+        <label>الرتبه التلقائيه 4 اختياري</label>
+        <select class="role-select id-role" data-idx="3"></select>
+      </div>
+      <div>
+        <label>الرتبه التلقائيه 5 اختياري</label>
+        <select class="role-select id-role" data-idx="4"></select>
+      </div>
+      <button class="btn" onclick="sendCmd('id_panel', collectIdentity)">إرسال / id_panel</button>
+      <div class="msg" id="msg_id_panel"></div>
+    </section>
 
-      <section class="card">
-        <div class="card-head">
-          <div class="card-title"><span class="em anim-emoji">🎉</span> الترحيب</div>
-        </div>
-        <label class="check-row">
-          <input id="welcomeVerify" type="checkbox" checked />
-          <span>التفعيل ✅</span>
-        </label>
-        <div>
-          <label>اختار روم ارسال البانل</label>
-          <select class="ch-select" data-key="welcome_channel"></select>
-        </div>
-        <div>
-          <label>الرتبه التلقائيه 1 الزامي</label>
-          <select class="role-select" id="welcomeRole1"></select>
-        </div>
-        <div>
-          <label>رسالة الترحيب</label>
-          <textarea id="welcomeMsg" placeholder="حياك الله {user} في {server}"></textarea>
-        </div>
-        <button class="btn" onclick="sendCmd('welcome_panel', collectWelcome)">إرسال / welcome_panel</button>
-        <div class="msg" id="msg_welcome_panel"></div>
-      </section>
+    <!-- 2. الترحيب -->
+    <section id="sec_cmd_welcome_panel" class="card hidden">
+      <div class="card-head">
+        <div class="card-title"><span class="em anim-emoji">🎉</span> الترحيب</div>
+      </div>
+      <label class="check-row">
+        <input id="welcomeVerify" type="checkbox" checked />
+        <span>التفعيل ✅</span>
+      </label>
+      <div>
+        <label>اختار روم ارسال البانل</label>
+        <select class="ch-select" data-key="welcome_channel"></select>
+      </div>
+      <div>
+        <label>الرتبه التلقائيه 1 الزامي</label>
+        <select class="role-select" id="welcomeRole1"></select>
+      </div>
+      <div>
+        <label>رسالة الترحيب</label>
+        <textarea id="welcomeMsg" placeholder="حياك الله {user} في {server}"></textarea>
+      </div>
+      <button class="btn" onclick="sendCmd('welcome_panel', collectWelcome)">إرسال / welcome_panel</button>
+      <div class="msg" id="msg_welcome_panel"></div>
+    </section>
 
-      <section class="card">
-        <div class="card-head">
-          <div class="card-title"><span class="em anim-emoji">🎫</span> التذاكر</div>
-        </div>
-        <div>
-          <label>اختار روم ارسال البانل</label>
-          <select class="ch-select" data-key="ticket_channel"></select>
-        </div>
-        <div>
-          <label>رتبه المسؤول الزامي</label>
-          <select class="role-select ticket-role" data-idx="0"></select>
-        </div>
-        <div>
-          <label>رتبه المسؤول 2 اختياري</label>
-          <select class="role-select ticket-role" data-idx="1"></select>
-        </div>
-        <div>
-          <label>رتبه المسؤول 3 اختياري</label>
-          <select class="role-select ticket-role" data-idx="2"></select>
-        </div>
-        <div>
-          <label>رتبه المسؤول 4 اختياري</label>
-          <select class="role-select ticket-role" data-idx="3"></select>
-        </div>
-        <button class="btn" onclick="sendCmd('16_ticket_panel', collectTickets)">إرسال / 16_ticket_panel</button>
-        <div class="msg" id="msg_16_ticket_panel"></div>
-      </section>
+    <!-- 3. التذاكر -->
+    <section id="sec_cmd_16_ticket_panel" class="card hidden">
+      <div class="card-head">
+        <div class="card-title"><span class="em anim-emoji">🎫</span> التذاكر</div>
+      </div>
+      <div>
+        <label>اختار روم ارسال البانل</label>
+        <select class="ch-select" data-key="ticket_channel"></select>
+      </div>
+      <div>
+        <label>رتبه المسؤول الزامي</label>
+        <select class="role-select ticket-role" data-idx="0"></select>
+      </div>
+      <div>
+        <label>رتبه المسؤول 2 اختياري</label>
+        <select class="role-select ticket-role" data-idx="1"></select>
+      </div>
+      <div>
+        <label>رتبه المسؤول 3 اختياري</label>
+        <select class="role-select ticket-role" data-idx="2"></select>
+      </div>
+      <div>
+        <label>رتبه المسؤول 4 اختياري</label>
+        <select class="role-select ticket-role" data-idx="3"></select>
+      </div>
+      <button class="btn" onclick="sendCmd('16_ticket_panel', collectTickets)">إرسال / 16_ticket_panel</button>
+      <div class="msg" id="msg_16_ticket_panel"></div>
+    </section>
 
-      <section class="card">
-        <div class="card-head">
-          <div class="card-title"><span class="em anim-emoji">🏦</span> البنك</div>
-        </div>
-        <div>
-          <label>اختار روم ارسال البانل</label>
-          <select class="ch-select" data-key="bank_channel"></select>
-        </div>
-        <div>
-          <label>رتبه المسؤول الزامي</label>
-          <select class="role-select bank-role" data-idx="0"></select>
-        </div>
-        <div>
-          <label>رتبه المسؤول 2 اختياري</label>
-          <select class="role-select bank-role" data-idx="1"></select>
-        </div>
-        <div>
-          <label>رتبه المسؤول 3 اختياري</label>
-          <select class="role-select bank-role" data-idx="2"></select>
-        </div>
-        <div>
-          <label>رتبه المسؤول 4 اختياري</label>
-          <select class="role-select bank-role" data-idx="3"></select>
-        </div>
-        <button class="btn" onclick="sendCmd('05_bank_panel', collectBank)">إرسال / 05_bank_panel</button>
-        <div class="msg" id="msg_05_bank_panel"></div>
-      </section>
+    <!-- 4. البنك -->
+    <section id="sec_cmd_05_bank_panel" class="card hidden">
+      <div class="card-head">
+        <div class="card-title"><span class="em anim-emoji">🏦</span> البنك</div>
+      </div>
+      <div>
+        <label>اختار روم ارسال البانل</label>
+        <select class="ch-select" data-key="bank_channel"></select>
+      </div>
+      <div>
+        <label>رتبه المسؤول الزامي</label>
+        <select class="role-select bank-role" data-idx="0"></select>
+      </div>
+      <div>
+        <label>رتبه المسؤول 2 اختياري</label>
+        <select class="role-select bank-role" data-idx="1"></select>
+      </div>
+      <div>
+        <label>رتبه المسؤول 3 اختياري</label>
+        <select class="role-select bank-role" data-idx="2"></select>
+      </div>
+      <div>
+        <label>رتبه المسؤول 4 اختياري</label>
+        <select class="role-select bank-role" data-idx="3"></select>
+      </div>
+      <button class="btn" onclick="sendCmd('05_bank_panel', collectBank)">إرسال / 05_bank_panel</button>
+      <div class="msg" id="msg_05_bank_panel"></div>
+    </section>
 
-      <section class="card">
-        <div class="card-head">
-          <div class="card-title"><span class="em anim-emoji">🚨</span> شؤون الداخلية</div>
-        </div>
-        <div>
-          <label>اختار روم ارسال البانل</label>
-          <select class="ch-select" data-key="interior_channel"></select>
-        </div>
-        <div>
-          <label>رتبه المسؤول الزامي</label>
-          <select class="role-select interior-role" data-idx="0"></select>
-        </div>
-        <div>
-          <label>رتبه المسؤول 2 اختياري</label>
-          <select class="role-select interior-role" data-idx="1"></select>
-        </div>
-        <div>
-          <label>رتبه المسؤول 3 اختياري</label>
-          <select class="role-select interior-role" data-idx="2"></select>
-        </div>
-        <div>
-          <label>رتبه المسؤول 4 اختياري</label>
-          <select class="role-select interior-role" data-idx="3"></select>
-        </div>
-        <button class="btn" onclick="sendCmd('interior_fines_panel', collectInterior)">إرسال / interior_fines_panel</button>
-        <div class="msg" id="msg_interior_fines_panel"></div>
-      </section>
+    <!-- 5. شؤون الداخلية -->
+    <section id="sec_cmd_interior_fines_panel" class="card hidden">
+      <div class="card-head">
+        <div class="card-title"><span class="em anim-emoji">🚨</span> شؤون الداخلية</div>
+      </div>
+      <div>
+        <label>اختار روم ارسال البانل</label>
+        <select class="ch-select" data-key="interior_channel"></select>
+      </div>
+      <div>
+        <label>رتبه المسؤول الزامي</label>
+        <select class="role-select interior-role" data-idx="0"></select>
+      </div>
+      <div>
+        <label>رتبه المسؤول 2 اختياري</label>
+        <select class="role-select interior-role" data-idx="1"></select>
+      </div>
+      <div>
+        <label>رتبه المسؤول 3 اختياري</label>
+        <select class="role-select interior-role" data-idx="2"></select>
+      </div>
+      <div>
+        <label>رتبه المسؤول 4 اختياري</label>
+        <select class="role-select interior-role" data-idx="3"></select>
+      </div>
+      <button class="btn" onclick="sendCmd('interior_fines_panel', collectInterior)">إرسال / interior_fines_panel</button>
+      <div class="msg" id="msg_interior_fines_panel"></div>
+    </section>
 
-      <section class="card">
-        <div class="card-head">
-          <div class="card-title"><span class="em anim-emoji">📱</span> الجوال</div>
-        </div>
-        <div>
-          <label>اختار روم ارسال البانل</label>
-          <select class="ch-select" data-key="phone_channel"></select>
-        </div>
-        <div>
-          <label>رتبه المسؤول الزامي</label>
-          <select class="role-select phone-role" data-idx="0"></select>
-        </div>
-        <div>
-          <label>رتبه المسؤول 2 اختياري</label>
-          <select class="role-select phone-role" data-idx="1"></select>
-        </div>
-        <div>
-          <label>رتبه المسؤول 3 اختياري</label>
-          <select class="role-select phone-role" data-idx="2"></select>
-        </div>
-        <div>
-          <label>رتبه المسؤول 4 اختياري</label>
-          <select class="role-select phone-role" data-idx="3"></select>
-        </div>
-        <button class="btn" onclick="sendCmd('08_phone_panel', collectPhone)">إرسال / 08_phone_panel</button>
-        <div class="msg" id="msg_08_phone_panel"></div>
-      </section>
+    <!-- 6. الجوال -->
+    <section id="sec_cmd_08_phone_panel" class="card hidden">
+      <div class="card-head">
+        <div class="card-title"><span class="em anim-emoji">📱</span> الجوال</div>
+      </div>
+      <div>
+        <label>اختار روم ارسال البانل</label>
+        <select class="ch-select" data-key="phone_channel"></select>
+      </div>
+      <div>
+        <label>رتبه المسؤول الزامي</label>
+        <select class="role-select phone-role" data-idx="0"></select>
+      </div>
+      <div>
+        <label>رتبه المسؤول 2 اختياري</label>
+        <select class="role-select phone-role" data-idx="1"></select>
+      </div>
+      <div>
+        <label>رتبه المسؤول 3 اختياري</label>
+        <select class="role-select phone-role" data-idx="2"></select>
+      </div>
+      <div>
+        <label>رتبه المسؤول 4 اختياري</label>
+        <select class="role-select phone-role" data-idx="3"></select>
+      </div>
+      <button class="btn" onclick="sendCmd('08_phone_panel', collectPhone)">إرسال / 08_phone_panel</button>
+      <div class="msg" id="msg_08_phone_panel"></div>
+    </section>
 
-      <section class="card">
-        <div class="card-head">
-          <div class="card-title"><span class="em anim-emoji">📢</span> الإعلانات</div>
-        </div>
-        <div>
-          <label>اختار روم ارسال البانل</label>
-          <select class="ch-select" data-key="announce_channel"></select>
-        </div>
-        <div>
-          <label>رتبه المسؤول الزامي</label>
-          <select class="role-select announce-role" data-idx="0"></select>
-        </div>
-        <div>
-          <label>رتبه المسؤول 2 اختياري</label>
-          <select class="role-select announce-role" data-idx="1"></select>
-        </div>
-        <div>
-          <label>رتبه المسؤول 3 اختياري</label>
-          <select class="role-select announce-role" data-idx="2"></select>
-        </div>
-        <div>
-          <label>رتبه المسؤول 4 اختياري</label>
-          <select class="role-select announce-role" data-idx="3"></select>
-        </div>
-        <button class="btn" onclick="sendCmd('17_announce_panel', collectAnnounce)">إرسال / 17_announce_panel</button>
-        <div class="msg" id="msg_17_announce_panel"></div>
-      </section>
-    </div>
+    <!-- 7. الإعلانات -->
+    <section id="sec_cmd_17_announce_panel" class="card hidden">
+      <div class="card-head">
+        <div class="card-title"><span class="em anim-emoji">📢</span> الإعلانات</div>
+      </div>
+      <div>
+        <label>اختار روم ارسال البانل</label>
+        <select class="ch-select" data-key="announce_channel"></select>
+      </div>
+      <div>
+        <label>رتبه المسؤول الزامي</label>
+        <select class="role-select announce-role" data-idx="0"></select>
+      </div>
+      <div>
+        <label>رتبه المسؤول 2 اختياري</label>
+        <select class="role-select announce-role" data-idx="1"></select>
+      </div>
+      <div>
+        <label>رتبه المسؤول 3 اختياري</label>
+        <select class="role-select announce-role" data-idx="2"></select>
+      </div>
+      <div>
+        <label>رتبه المسؤول 4 اختياري</label>
+        <select class="role-select announce-role" data-idx="3"></select>
+      </div>
+      <button class="btn" onclick="sendCmd('17_announce_panel', collectAnnounce)">إرسال / 17_announce_panel</button>
+      <div class="msg" id="msg_17_announce_panel"></div>
+    </section>
 
     <!-- تقييم البوت -->
     <section id="sec_rate" class="card hidden">
@@ -698,7 +711,7 @@
       <div class="msg" id="msg_suggestion"></div>
     </section>
 
-    <!-- مالك الداشبورد: احصائيات البوت -->
+    <!-- مالك الداشبورد -->
     <section id="sec_owner_stats" class="card hidden">
       <div class="card-title"><span class="em anim-emoji">🤖</span> احصائيات البوت</div>
       <div class="grid-2">
@@ -714,13 +727,11 @@
       <button class="btn secondary" type="button" onclick="loadOwnerData()">تحديث الإحصائيات 🔄</button>
     </section>
 
-    <!-- مالك الداشبورد: الاعضاء المسجلين بالدشبورد -->
     <section id="sec_owner_users" class="card hidden">
       <div class="card-title"><span class="em anim-emoji">📱</span> الاعضاء المسجلين بالدشبورد</div>
       <div id="ownerUsersList" style="display:grid; gap:10px;"></div>
     </section>
 
-    <!-- مالك الداشبورد: اشتراك البريميوم -->
     <section id="sec_owner_prime" class="card hidden">
       <div class="card-title"><span class="em anim-emoji">💎</span> اشتراك البريميوم</div>
       <div class="grid-2">
@@ -754,7 +765,6 @@
       </div>
     </section>
 
-    <!-- مالك الداشبورد: قائمة الاقتراحات والتقييمات والمشاكل -->
     <section id="sec_owner_logs" class="card hidden">
       <div class="card-title"><span class="em anim-emoji">🗂️</span> قائمه اقترحات و التقييمات و المشاكل</div>
       <div>
@@ -802,7 +812,9 @@
 
     function switchSection(key) {
       const sections = [
-        "panels", "rate", "issues", "suggestions",
+        "cmd_id_panel", "cmd_welcome_panel", "cmd_16_ticket_panel",
+        "cmd_05_bank_panel", "cmd_interior_fines_panel", "cmd_08_phone_panel",
+        "cmd_17_announce_panel", "rate", "issues", "suggestions",
         "owner_stats", "owner_users", "owner_prime", "owner_logs"
       ];
       sections.forEach(s => {
@@ -812,7 +824,7 @@
       document.querySelectorAll(".drawer-item").forEach(btn => {
         btn.classList.toggle("active", btn.dataset.nav === key);
       });
-      document.getElementById("guildBar").classList.toggle("hidden", key !== "panels");
+      document.getElementById("guildBar").classList.toggle("hidden", !key.startsWith("cmd_"));
       closeDrawer();
       if (key.startsWith("owner_")) loadOwnerData();
     }
@@ -953,15 +965,20 @@
       }
     }
 
+    function formatGuildLabel(g, idx) {
+      const raw = (g.name || "").trim();
+      if (raw && !/^server\s+\d+$/i.test(raw) && raw !== String(g.id)) {
+        return raw;
+      }
+      return `سيرفر #${idx + 1}`;
+    }
+
     async function loadGuildsAndMeta() {
       const res = await api("/api/guilds");
       const sel = document.getElementById("guildSelect");
       const guilds = res.guilds || [];
       sel.innerHTML = `<option value="">اختر السيرفر...</option>` +
-        guilds.map(g => {
-          const label = g.name && !g.name.startsWith("Server ") ? g.name : `سيرفر ${g.id}`;
-          return `<option value="${g.id}">${label}</option>`;
-        }).join("");
+        guilds.map((g, i) => `<option value="${g.id}">${formatGuildLabel(g, i)}</option>`).join("");
       if (guilds.length && !sel.value) {
         sel.value = guilds[0].id;
         await loadGuildMeta(guilds[0].id);
