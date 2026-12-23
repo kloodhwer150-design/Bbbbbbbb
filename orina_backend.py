@@ -167,6 +167,107 @@ def _get_session(request: Request, store: dict[str, Any]) -> dict[str, Any] | No
     return sess
 
 
+def _build_discord_message(command: str, guild_id: str, data: dict[str, Any]) -> dict[str, Any]:
+    labels = {
+        "identity": ("🪪 الهوية", 0x3B82F6, "إصدار هوية"),
+        "welcome": ("🛬 الترحيب", 0x22C55E, "تأكيد الدخول"),
+        "ticket_panel": ("🎫 التذاكر", 0xF5C451, "فتح تذكرة"),
+        "autoreply": ("🤖 الرد التلقائي", 0x8B5CF6, "تفعيل"),
+        "bank_panel": ("🏦 البنك", 0xEAB308, "دخول البنك"),
+        "bank_admin_panel": ("🏦 إدارة البنك", 0xD97706, "إدارة الحسابات"),
+        "interior_panel": ("👮 شؤون الداخلية", 0x1D4ED8, "تحرير مخالفة"),
+        "phone_panel": ("📱 الجوال", 0x06B6D4, "فتح الجوال"),
+        "announce_panel": ("📣 الإعلانات", 0xF97316, "إرسال إعلان"),
+    }
+    title, color, btn_text = labels.get(command, (f"ORINA — {command}", 0xF5C451, "تنفيذ"))
+    fields: list[dict[str, Any]] = []
+
+    if command == "identity":
+        roles = data.get("roles") or []
+        fields = [
+            {"name": "البداية", "value": str(data.get("start") or "—"), "inline": True},
+            {"name": "الرتبة الإلزامية", "value": f"<@&{roles[0]}>" if roles and roles[0] else "—", "inline": True},
+            {"name": "الرتب الإضافية", "value": " ".join(f"<@&{r}>" for r in roles[1:] if r) or "—", "inline": False},
+        ]
+    elif command == "welcome":
+        roles = data.get("roles") or []
+        fields = [
+            {"name": "الرسالة", "value": str(data.get("message") or "—")[:900], "inline": False},
+            {"name": "الرتب", "value": " ".join(f"<@&{r}>" for r in roles if r) or "—", "inline": False},
+        ]
+    elif command == "autoreply":
+        fields = [
+            {"name": "الكلمة", "value": str(data.get("trigger") or "—"), "inline": True},
+            {"name": "الرتبة المستهدفة", "value": f"<@&{data.get('reply_role')}>" if data.get("reply_role") else "الكل", "inline": True},
+            {"name": "الرد", "value": str(data.get("response") or "—")[:900], "inline": False},
+        ]
+    elif command == "ticket_panel":
+        depts = data.get("departments") or []
+        fields = [
+            {"name": "الكتاقوري", "value": f"<#{data.get('category')}>" if data.get("category") else "—", "inline": True},
+            {"name": "اللوق", "value": f"<#{data.get('log_channel')}>" if data.get("log_channel") else "—", "inline": True},
+            {"name": "الأقسام", "value": " • ".join(depts) or "—", "inline": False},
+        ]
+    elif command == "bank_admin_panel":
+        roles = data.get("admin_roles") or []
+        fields = [{"name": "رتب الإدارة", "value": " ".join(f"<@&{r}>" for r in roles if r) or "—", "inline": False}]
+    elif command == "interior_panel":
+        roles = data.get("officer_roles") or []
+        fields = [{"name": "رتب العسكري", "value": " ".join(f"<@&{r}>" for r in roles if r) or "—", "inline": False}]
+    elif command == "announce_panel":
+        fields = [
+            {"name": "روم البانل", "value": f"<#{data.get('panel_channel')}>" if data.get("panel_channel") else "—", "inline": True},
+            {"name": "روم الإعلان", "value": f"<#{data.get('post_channel')}>" if data.get("post_channel") else "—", "inline": True},
+        ]
+
+    components: list[dict[str, Any]] = []
+    if command == "ticket_panel" and (data.get("departments") or []):
+        components.append({
+            "type": 1,
+            "components": [{
+                "type": 3,
+                "custom_id": f"orina_sel_{command}_{guild_id}",
+                "placeholder": "اختر قسم التذكرة...",
+                "options": [{"label": str(d)[:100], "value": f"dept_{i}"} for i, d in enumerate((data.get("departments") or [])[:7])],
+            }],
+        })
+    components.append({
+        "type": 1,
+        "components": [{
+            "type": 2,
+            "style": 1,
+            "label": btn_text,
+            "custom_id": f"orina_btn_{command}_{guild_id}",
+        }],
+    })
+
+    return {
+        "embeds": [{
+            "title": title,
+            "description": f"سيرفر `{guild_id}`",
+            "color": color,
+            "fields": fields,
+        }],
+        "components": components,
+    }
+
+
+async def _discord_post_message(channel_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    headers = _bot_headers()
+    cid = _snowflake(channel_id)
+    if not headers:
+        return {"ok": False, "error": "DISCORD_BOT_TOKEN غير مضبوط"}
+    if not cid:
+        return {"ok": False, "error": "معرف الروم غير صالح"}
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        res = await client.post(
+            f"{DISCORD_API_BASE}/channels/{cid}/messages",
+            headers={**headers, "Content-Type": "application/json"},
+            json=payload,
+        )
+        return {"ok": res.status_code in (200, 201), "status": res.status_code, "detail": res.text[:250]}
+
+
 async def _discord_patch_avatar(avatar_data_url: str) -> dict[str, Any]:
     headers = _bot_headers()
     if not headers or not avatar_data_url:
@@ -470,8 +571,9 @@ async def api_command(payload: CommandPayload, request: Request):
     gcfg = store.setdefault("guild_configs", {}).setdefault(gid, {})
     gcfg[cmd] = {**data, "updated_at": _now_iso(), "updated_by": str(user.get("id", ""))}
 
+    queue_id = secrets.token_hex(8)
     queue_item = {
-        "id": secrets.token_hex(8),
+        "id": queue_id,
         "guild_id": gid,
         "command": cmd,
         "channel_id": payload.channel_id,
@@ -480,10 +582,28 @@ async def api_command(payload: CommandPayload, request: Request):
         "at": _now_iso(),
     }
     store["bot_commands_queue"].append(queue_item)
-    _save_store(store)
 
-    # لا إرسال مباشر من الباك-إند إلى Discord؛ البوت ينفذ أوامره ونماذجه الأصلية
-    return {"ok": True, "queued": queue_item, "mode": "bot_native_only"}
+    target_ch = payload.channel_id or data.get("panel_channel") or data.get("channel") or data.get("log_channel") or ""
+    discord_res: dict[str, Any] = {"ok": False, "error": "لا يوجد روم محدد"}
+    if _snowflake(target_ch):
+        discord_res = await _discord_post_message(
+            str(target_ch),
+            _build_discord_message(cmd, gid, data),
+        )
+        if discord_res.get("ok"):
+            store["bot_commands_queue"] = [x for x in store["bot_commands_queue"] if x.get("id") != queue_id]
+            store["bot_responses"].insert(0, {
+                "command_id": queue_id,
+                "guild_id": gid,
+                "command": cmd,
+                "ok": True,
+                "message": "تم التنفيذ عبر Discord API",
+                "at": _now_iso(),
+            })
+            store["bot_responses"] = store["bot_responses"][:200]
+
+    _save_store(store)
+    return {"ok": True, "queued": queue_item, "discord": discord_res}
 
 
 @app.post("/api/prime/avatar")
@@ -544,7 +664,7 @@ def api_owner_subscriptions(request: Request):
 
 
 @app.post("/api/owner/subscriptions")
-def api_owner_subscriptions_save(payload: SubscriptionPayload, request: Request):
+async def api_owner_subscriptions_save(payload: SubscriptionPayload, request: Request):
     store = _load_store()
     sess = _get_session(request, store)
     if not sess:
@@ -572,15 +692,23 @@ def api_owner_subscriptions_save(payload: SubscriptionPayload, request: Request)
         "note": payload.note.strip(),
         "updated_at": _now_iso(),
     }
-    store["bot_commands_queue"].append({
-        "id": secrets.token_hex(8),
-        "guild_id": gid,
-        "command": "subscription_notify",
-        "channel_id": _clean_env("SUB_LOG_CHANNEL_ID", "SUPPORT_LOG_CHANNEL_ID") or None,
-        "data": subs[gid],
-        "at": _now_iso(),
-    })
     _save_store(store)
+
+    notify_ch = _clean_env("SUB_LOG_CHANNEL_ID", "SUPPORT_LOG_CHANNEL_ID")
+    if _snowflake(notify_ch) and subs[gid]["member_id"]:
+        dur_ar = {"permanent": "دائم", "month": "شهر", "week": "أسبوع", "day": "يوم", "custom": "محدد"}.get(dur, dur)
+        await _discord_post_message(notify_ch, {
+            "content": f"<@{subs[gid]['member_id']}>",
+            "embeds": [{
+                "title": "💎 تفعيل اشتراك جديد",
+                "color": 0xF5C451,
+                "fields": [
+                    {"name": "السيرفر", "value": f"{subs[gid]['guild_name']} (`{gid}`)", "inline": False},
+                    {"name": "المدة", "value": dur_ar, "inline": True},
+                    {"name": "الانتهاء", "value": expires_at or "دائم", "inline": True},
+                ],
+            }],
+        })
     return {"ok": True, "subscription": subs[gid]}
 
 
