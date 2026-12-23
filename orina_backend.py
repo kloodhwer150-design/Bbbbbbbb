@@ -18,25 +18,9 @@ from pydantic import BaseModel, Field
 BOT_BRAND = "𝐎𝐑𝐈𝐍𝐀 𝐁𝐎𝐓"
 DATA_DIR = Path((os.getenv("DATA_DIR") or ".").strip())
 SUBS_FILE = Path((os.getenv("SUBS_FILE_PATH") or str(DATA_DIR / "orina_subscriptions.json")).strip())
-SYNC_STATE_FILE = Path((os.getenv("SYNC_STATE_FILE_PATH") or str(DATA_DIR / "orina_backend_state.json")).strip())
+STATE_FILE = Path((os.getenv("SYNC_STATE_FILE_PATH") or str(DATA_DIR / "orina_backend_state.json")).strip())
 
 GUILD_ID = int((os.getenv("GUILD_ID") or "1583842545463599176").strip() or "1583842545463599176")
-CHANNEL_MAP = {
-    "rating": int((os.getenv("RATING_CHANNEL_ID") or "1585014992695074928").strip() or "1585014992695074928"),
-    "suggestion": int((os.getenv("SUGGESTION_CHANNEL_ID") or "1583896276536393890").strip() or "1583896276536393890"),
-    "issue": int((os.getenv("ISSUE_CHANNEL_ID") or "1583893605834031255").strip() or "1583893605834031255"),
-}
-TITLES_MAP = {
-    "rating": f"⭐ تقييم جديد — {BOT_BRAND}",
-    "suggestion": f"💡 اقتراح جديد — {BOT_BRAND}",
-    "issue": f"🛠️ بلاغ مشكلة — {BOT_BRAND}",
-}
-COLORS_MAP = {
-    "rating": 0xF59E0B,
-    "suggestion": 0x1D4ED8,
-    "issue": 0xDC2626,
-}
-
 BOT_TOKEN = (os.getenv("BOT_TOKEN") or "").strip()
 BOT_SYNC_SECRET = (os.getenv("BOT_SYNC_SECRET") or "").strip()
 DISCORD_CLIENT_ID = (os.getenv("DISCORD_CLIENT_ID") or "").strip()
@@ -44,13 +28,14 @@ DISCORD_CLIENT_SECRET = (os.getenv("DISCORD_CLIENT_SECRET") or "").strip()
 DISCORD_REDIRECT_URI = (os.getenv("DISCORD_REDIRECT_URI") or "").strip()
 SESSION_SECRET = (os.getenv("SESSION_SECRET") or "change-me-in-production").encode("utf-8")
 ADMIN_IDS = {x.strip() for x in (os.getenv("ADMIN_IDS") or "").split(",") if x.strip()}
-ONLINE_WINDOW_SECONDS = int((os.getenv("BOT_ONLINE_WINDOW") or "30").strip() or "30")
+ONLINE_WINDOW_SECONDS = int((os.getenv("BOT_ONLINE_WINDOW") or "35").strip() or "35")
+COOKIE_NAME = "orina_session"
 
 ALLOWED_ORIGINS = [
     o.strip()
     for o in (
         os.getenv("ALLOWED_ORIGINS")
-        or "https://aurina-dashboard.onrender.com,https://aurina-dashboardd.onrender.com"
+        or "https://aurina-dashboardd.onrender.com,https://aurina-dashboard.onrender.com"
     ).split(",")
     if o.strip()
 ]
@@ -91,62 +76,17 @@ def save_subs(data: dict) -> None:
 
 
 def load_state() -> dict:
-    raw = _load_json(SYNC_STATE_FILE, {})
+    raw = _load_json(STATE_FILE, {})
     if not isinstance(raw, dict):
         raw = {}
-    raw.setdefault(
-        "bot_stats",
-        {
-            "bot_name": BOT_BRAND,
-            "guilds_count": 0,
-            "members_count": 0,
-            "last_seen": 0.0,
-        },
-    )
+    raw.setdefault("bot_stats", {"bot_name": BOT_BRAND, "guilds_count": 0, "members_count": 0, "last_seen": 0.0})
     raw.setdefault("queue", [])
     raw.setdefault("responses", [])
     return raw
 
 
 def save_state(data: dict) -> None:
-    _save_json(SYNC_STATE_FILE, data)
-
-
-def is_prime_active(record: dict | None) -> bool:
-    if not record or not record.get("prime"):
-        return False
-    exp = record.get("prime_expires_at")
-    if not exp:
-        return True
-    try:
-        return datetime.fromisoformat(exp) > datetime.now(timezone.utc)
-    except Exception:
-        return False
-
-
-def user_has_prime(user_id: int | str) -> bool:
-    uid = str(user_id)
-    if uid in ADMIN_IDS:
-        return True
-    return is_prime_active(load_subs().get(uid))
-
-
-def upsert_registered_user(session_data: dict) -> dict:
-    subs = load_subs()
-    uid = str(session_data["user_id"])
-    existing = subs.get(uid, {})
-    subs[uid] = {
-        "user_id": uid,
-        "username": session_data.get("username") or existing.get("username") or "مستخدم",
-        "avatar": session_data.get("avatar") or existing.get("avatar"),
-        "in_guild": bool(session_data.get("in_guild", existing.get("in_guild", False))),
-        "is_admin": uid in ADMIN_IDS,
-        "prime": bool(existing.get("prime", False)),
-        "prime_expires_at": existing.get("prime_expires_at"),
-        "last_login": datetime.now(timezone.utc).isoformat(),
-    }
-    save_subs(subs)
-    return subs[uid]
+    _save_json(STATE_FILE, data)
 
 
 def sign_session(data: dict) -> str:
@@ -172,7 +112,7 @@ def verify_session(token: str | None) -> dict | None:
 
 
 def require_auth(request: Request) -> dict:
-    session = verify_session(request.cookies.get("orina_session"))
+    session = verify_session(request.cookies.get(COOKIE_NAME))
     if not session:
         raise HTTPException(status_code=401, detail="سجّل دخولك بحساب Discord أولاً")
     return session
@@ -180,8 +120,8 @@ def require_auth(request: Request) -> dict:
 
 def require_controller(request: Request) -> dict:
     session = require_auth(request)
-    if str(session.get("user_id")) not in ADMIN_IDS:
-        raise HTTPException(status_code=403, detail="حسابك غير مخوّل للتحكم بالداشبورد")
+    if ADMIN_IDS and str(session.get("user_id")) not in ADMIN_IDS:
+        raise HTTPException(status_code=403, detail="حسابك غير مخوّل للتحكم باللوحة")
     return session
 
 
@@ -248,8 +188,7 @@ def api_bot_stats(payload: BotStatsPayload):
 @app.get("/api/bot/commands", dependencies=[Depends(verify_bot_secret)])
 def api_bot_poll():
     state = load_state()
-    queue = state.get("queue") or []
-    pending = [item for item in queue if not item.get("acked")]
+    pending = [item for item in (state.get("queue") or []) if not item.get("acked")]
     return {"commands": pending[:25]}
 
 
@@ -260,8 +199,6 @@ class BotAckPayload(BaseModel):
 @app.post("/api/bot/ack", dependencies=[Depends(verify_bot_secret)])
 def api_bot_ack(payload: BotAckPayload):
     ids_set = {str(x) for x in payload.ids if str(x)}
-    if not ids_set:
-        return {"ok": True, "acked": 0}
     state = load_state()
     queue = state.get("queue") or []
     acked = 0
@@ -269,7 +206,7 @@ def api_bot_ack(payload: BotAckPayload):
         if str(item.get("id")) in ids_set:
             item["acked"] = True
             acked += 1
-    state["queue"] = queue[-250:]
+    state["queue"] = queue[-300:]
     save_state(state)
     return {"ok": True, "acked": acked}
 
@@ -296,15 +233,15 @@ def api_bot_respond(payload: BotRespondPayload):
             "ts": time.time(),
         }
     )
-    state["responses"] = responses[-250:]
+    state["responses"] = responses[-300:]
     save_state(state)
     return {"ok": True}
 
 
 class EnqueueCommandPayload(BaseModel):
-    guild_id: str
+    guild_id: str = str(GUILD_ID)
     channel_id: str = ""
-    command: str
+    command: Literal["verify_panel", "say", "ping", "broadcast_dm"]
     data: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -317,8 +254,8 @@ def enqueue_command(payload: EnqueueCommandPayload, user: dict = Depends(require
     queue.append(
         {
             "id": cmd_id,
-            "guild_id": str(payload.guild_id),
-            "channel_id": str(payload.channel_id),
+            "guild_id": str(payload.guild_id or GUILD_ID),
+            "channel_id": str(payload.channel_id or ""),
             "command": payload.command,
             "data": payload.data,
             "by": str(user["user_id"]),
@@ -326,13 +263,13 @@ def enqueue_command(payload: EnqueueCommandPayload, user: dict = Depends(require
             "acked": False,
         }
     )
-    state["queue"] = queue[-250:]
+    state["queue"] = queue[-300:]
     save_state(state)
     return {"ok": True, "command_id": cmd_id}
 
 
 @app.get("/api/responses")
-def list_responses(user: dict = Depends(require_controller)):
+def list_responses(user: dict = Depends(require_auth)):
     state = load_state()
     return {"responses": list(reversed((state.get("responses") or [])[-50:]))}
 
@@ -367,25 +304,41 @@ async def discord_callback(code: str, request: Request):
             headers={"Content-Type": "application/x-www-form-urlencoded"},
         )
         if tok.status_code != 200:
-            raise HTTPException(status_code=400, detail="فشل تبادل رمز Discord")
-        headers = {"Authorization": f"Bearer {tok.json()['access_token']}"}
+            return RedirectResponse("/?auth_error=token_failed")
+        access_token = tok.json().get("access_token")
+        headers = {"Authorization": f"Bearer {access_token}"}
         user = (await client.get("https://discord.com/api/users/@me", headers=headers)).json()
         guilds = (await client.get("https://discord.com/api/users/@me/guilds", headers=headers)).json()
 
     uid = str(user["id"])
+    is_admin = (uid in ADMIN_IDS) if ADMIN_IDS else True
     session_data = {
         "user_id": uid,
         "username": user.get("username"),
+        "global_name": user.get("global_name"),
         "avatar": user.get("avatar"),
         "in_guild": any(int(g.get("id") or 0) == GUILD_ID for g in guilds) if isinstance(guilds, list) else False,
-        "is_admin": uid in ADMIN_IDS,
+        "is_admin": is_admin,
         "exp": int(time.time()) + 86400 * 7,
     }
-    upsert_registered_user(session_data)
+
+    subs = load_subs()
+    subs[uid] = {
+        "user_id": uid,
+        "username": session_data["username"] or "مستخدم",
+        "avatar": session_data["avatar"],
+        "in_guild": session_data["in_guild"],
+        "is_admin": is_admin,
+        "prime": bool(subs.get(uid, {}).get("prime", False)),
+        "prime_expires_at": subs.get(uid, {}).get("prime_expires_at"),
+        "last_login": datetime.now(timezone.utc).isoformat(),
+    }
+    save_subs(subs)
+
     is_https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
-    resp = RedirectResponse("/")
+    resp = RedirectResponse("/?logged_in=1")
     resp.set_cookie(
-        "orina_session",
+        COOKIE_NAME,
         sign_session(session_data),
         httponly=True,
         secure=is_https,
@@ -398,107 +351,25 @@ async def discord_callback(code: str, request: Request):
 
 @app.get("/auth/me")
 def auth_me(request: Request):
-    session = verify_session(request.cookies.get("orina_session"))
+    session = verify_session(request.cookies.get(COOKIE_NAME))
     if not session:
-        return {"authenticated": False, "is_admin": False}
+        return JSONResponse({"authenticated": False, "is_admin": False}, status_code=200)
     uid = str(session["user_id"])
-    return {"authenticated": True, **session, "is_admin": uid in ADMIN_IDS}
+    is_admin = (uid in ADMIN_IDS) if ADMIN_IDS else True
+    return {"authenticated": True, **session, "is_admin": is_admin}
 
 
-@app.get("/api/prime/status")
-def prime_status(request: Request):
-    session = verify_session(request.cookies.get("orina_session"))
-    if not session:
-        return {"authenticated": False, "prime": False, "is_admin": False}
-    uid = str(session["user_id"])
-    rec = load_subs().get(uid, {})
-    return {
-        "authenticated": True,
-        "user_id": uid,
-        "username": session.get("username"),
-        "is_admin": uid in ADMIN_IDS,
-        "prime": user_has_prime(uid),
-        "prime_expires_at": rec.get("prime_expires_at"),
-    }
-
-
-@app.get("/api/admin/users")
-def list_users(user: dict = Depends(require_controller)):
-    subs = load_subs()
-    rows = [{**rec, "prime_active": is_prime_active(rec)} for rec in subs.values()]
-    rows.sort(key=lambda x: x.get("last_login", ""), reverse=True)
-    return {"users": rows}
-
-
-class GrantPrimePayload(BaseModel):
-    user_id: str
-    prime: bool
-    days: int | None = 30
-
-
-@app.post("/api/admin/prime")
-def set_user_prime(payload: GrantPrimePayload, user: dict = Depends(require_controller)):
-    subs = load_subs()
-    uid = payload.user_id.strip()
-    rec = subs.get(
-        uid,
-        {
-            "user_id": uid,
-            "username": f"User {uid}",
-            "avatar": None,
-            "in_guild": False,
-            "is_admin": uid in ADMIN_IDS,
-        },
-    )
-    rec["prime"] = payload.prime
-    rec["prime_expires_at"] = (
-        (datetime.now(timezone.utc) + timedelta(days=payload.days)).isoformat()
-        if payload.prime and payload.days and payload.days > 0
-        else None
-    )
-    subs[uid] = rec
-    save_subs(subs)
-    return {"ok": True, "user": {**rec, "prime_active": is_prime_active(rec)}}
-
-
-class FeedbackPayload(BaseModel):
-    kind: Literal["rating", "suggestion", "issue"]
-    rating: int | None = Field(default=None, ge=1, le=5)
-    message: str = Field(min_length=2, max_length=1800)
-
-
-@app.post("/api/feedback")
-async def post_feedback(payload: FeedbackPayload, session: dict = Depends(require_auth)):
-    if not BOT_TOKEN:
-        raise HTTPException(status_code=503, detail="BOT_TOKEN غير مضبوط في سيرفر الباك-إند")
-    channel_id = CHANNEL_MAP[payload.kind]
-    embed = {
-        "title": TITLES_MAP[payload.kind],
-        "description": payload.message.strip(),
-        "color": COLORS_MAP[payload.kind],
-        "fields": [
-            {"name": "المرسل", "value": f"<@{session['user_id']}> (`{session.get('username')}`)", "inline": True},
-        ],
-        "footer": {"text": f"{BOT_BRAND} Dashboard"},
-    }
-    if payload.kind == "rating" and payload.rating:
-        embed["fields"].append({"name": "التقييم", "value": "⭐" * payload.rating + f" ({payload.rating}/5)", "inline": True})
-
-    async with httpx.AsyncClient(timeout=15) as client:
-        resp = await client.post(
-            f"https://discord.com/api/v10/channels/{channel_id}/messages",
-            headers={"Authorization": f"Bot {BOT_TOKEN}", "Content-Type": "application/json"},
-            json={"embeds": [embed]},
-        )
-    if resp.status_code >= 400:
-        raise HTTPException(status_code=502, detail=f"تعذر إرسال الرسالة لـ Discord ({resp.status_code})")
-    return {"ok": True, "channel_id": channel_id}
+@app.post("/auth/logout")
+def auth_logout():
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie(COOKIE_NAME, path="/")
+    return resp
 
 
 @app.get("/dashboard", response_class=HTMLResponse)
 @app.get("/", response_class=HTMLResponse)
 def dashboard_index():
-    html_path = Path("index.html")
-    if html_path.exists():
-        return html_path.read_text(encoding="utf-8")
-    return JSONResponse({"status": "ok", "service": BOT_BRAND})
+    html_file = Path("index.html")
+    if html_file.exists():
+        return html_file.read_text(encoding="utf-8")
+    return HTMLResponse("<h1>index.html غير موجود</h1>", status_code=404)
