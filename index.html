@@ -204,6 +204,7 @@
       font-weight: 700;
       cursor: pointer;
       transition: transform 0.18s ease, filter 0.18s ease;
+      text-decoration: none;
     }
     .btn:hover { filter: brightness(1.1); transform: translateY(-1px); }
     .btn.secondary {
@@ -266,10 +267,13 @@
       <div class="gate-emoji anim-emoji">💎🚀</div>
       <h1 style="margin:0 0 8px;">𝐎𝐑𝐈𝐍𝐀 𝐁𝐎𝐓</h1>
       <p class="muted" style="margin:0 0 18px;">
-        أهلاً بك في لوحة التحكم الزرقاء الفاخرة. يرجى إتمام تسجيل الدخول عبر Discord للمتابعة.
+        أهلاً بك في لوحة التحكم الزرقاء الفاخرة. اختر تسجيل الدخول أو إضافة البوت للمتابعة.
       </p>
       <div style="display:grid; gap:10px;">
-        <button id="gateLoginBtn" class="btn" type="button">تسجيل الدخول عبر Discord 🔐</button>
+        <button id="gateLoginBtn" class="btn" type="button">تسجيل الدخول 🔐</button>
+        <a id="gateInviteBtn" class="btn secondary" style="width:100%; display:flex; align-items:center; justify-content:center; padding:12px 16px;" target="_blank" rel="noopener">
+          إضافة البوت ➕
+        </a>
         <button id="gateContinueBtn" class="btn secondary hidden" style="width:100%;" type="button">
           متابعة الجلسة الحالية (<span id="gateUserName"></span>) ✨
         </button>
@@ -522,8 +526,13 @@
       ? window.location.origin
       : "https://aurina-dashboardd.onrender.com";
 
+    const BOT_CLIENT_ID = "1583202191920074794";
+    const BOT_INVITE_URL = `https://discord.com/oauth2/authorize?client_id=${BOT_CLIENT_ID}&permissions=8&scope=bot%20applications.commands`;
+
     let currentSession = null;
     let guildMeta = { channels: [], roles: [] };
+
+    document.getElementById("gateInviteBtn").href = BOT_INVITE_URL;
 
     async function api(path, opts = {}) {
       const res = await fetch(`${API_BASE}${path}`, {
