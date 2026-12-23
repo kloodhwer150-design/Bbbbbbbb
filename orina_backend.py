@@ -597,14 +597,14 @@ def get_guild_meta(guild_id: str, session: Dict[str, Any] = Depends(_get_session
 
 
 def _normalize_command_name(cmd: str, data: Dict[str, Any]) -> str:
-    c = (cmd or "").strip()
+    c = (cmd or "").strip().lstrip("/")
     if c in ("interior_fines_panel", "interior_panel"):
         mode = (data.get("panel_mode") or "").strip()
         if mode in ("citizen_pay_objection", "payment_panel", "07_payment_panel"):
             return "07_payment_panel"
-    if c in ("payment_panel", "/07_payment_panel"):
+    if c in ("payment_panel", "payment_panel_07"):
         return "07_payment_panel"
-    if c == "ticket_panel":
+    if c in ("ticket_panel", "ticket_panel_16"):
         return "16_ticket_panel"
     if c == "verify":
         return "verify_panel"
