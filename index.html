@@ -861,16 +861,20 @@
     }
 
     function populateSelects() {
-      const chOpts = `<option value="">اختر الروم داخل السيرفر</option>` +
+      const chCount = (guildMeta.channels || []).length;
+      const roleCount = (guildMeta.roles || []).length;
+
+      const chOpts = `<option value="">${chCount ? "اختر الروم داخل السيرفر" : "لا توجد رومات متزامنة من البوت"}</option>` +
         (guildMeta.channels || []).map(c => `<option value="${c.id}"># ${c.name}</option>`).join("");
       document.querySelectorAll(".ch-select").forEach(sel => { sel.innerHTML = chOpts; });
 
-      const roleOpts = `<option value="">اختر الرتبة داخل السيرفر</option>` +
+      const roleOpts = `<option value="">${roleCount ? "اختر الرتبة داخل السيرفر" : "لا توجد رتب متزامنة من البوت"}</option>` +
         (guildMeta.roles || []).map(r => `<option value="${r.id}">@ ${r.name}</option>`).join("");
       document.querySelectorAll(".role-select").forEach(sel => { sel.innerHTML = roleOpts; });
 
-      document.getElementById("metaStatus").textContent =
-        `تم تحميل ${(guildMeta.channels || []).length} روم و ${(guildMeta.roles || []).length} رتبة`;
+      document.getElementById("metaStatus").textContent = (chCount || roleCount)
+        ? `تم تحميل ${chCount} روم و ${roleCount} رتبة`
+        : "تنبيه: السيرفر ظاهر لكن الرومات/الرتب لم تتزامن من البوت بعد (اضغط تحديث أو راجع bot.py).";
     }
 
     function collectRolesByClass(cls) {
@@ -968,7 +972,7 @@
           method: "POST",
           body: JSON.stringify({ guild_id, command, channel_id: data.channel_id, data }),
         });
-        msgEl.textContent = res.message || "تم إرسال الأمر بنجاح ✅";
+        msgEl.textContent = `${res.message || "تم إرسال الأمر إلى الطابور"} (${res.command_id || ""}) — بانتظار سحب البوت`;
         msgEl.className = "msg ok";
       } catch (err) {
         msgEl.textContent = err.message;
