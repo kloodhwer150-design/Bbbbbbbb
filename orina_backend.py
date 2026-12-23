@@ -34,7 +34,6 @@ BOT_STATS_STORE: Dict[str, Any] = {
 _CMD_SEQ = 0
 _LAST_DISCORD_SYNC = 0.0
 
-# ADMINISTRATOR, MANAGE_GUILD, MANAGE_ROLES, MANAGE_CHANNELS, BAN_MEMBERS, KICK_MEMBERS
 HIGH_PERM_MASK = (1 << 3) | (1 << 5) | (1 << 4) | (1 << 28) | (1 << 2) | (1 << 1)
 
 
@@ -57,11 +56,13 @@ def _normalize_redirect_uri(raw_uri: str) -> str:
 
 
 BOT_SYNC_SECRET = _clean_env("BOT_SYNC_SECRET")
+PREMIUM_BOT_SYNC_SECRET = _clean_env("PREMIUM_BOT_SYNC_SECRET") or BOT_SYNC_SECRET
 DISCORD_BOT_TOKEN = _clean_env("DISCORD_BOT_TOKEN") or _clean_env("BOT_TOKEN")
 SESSION_SECRET = _clean_env("SESSION_SECRET") or BOT_SYNC_SECRET or "change-me-in-prod"
 DISCORD_CLIENT_ID = _clean_env("DISCORD_CLIENT_ID") or _clean_env("CLIENT_ID")
 DISCORD_CLIENT_SECRET = _clean_env("DISCORD_CLIENT_SECRET") or _clean_env("CLIENT_SECRET")
 BOT_CLIENT_ID = _clean_env("BOT_CLIENT_ID") or DISCORD_CLIENT_ID or "1583202191920074794"
+PREMIUM_BOT_CLIENT_ID = _clean_env("PREMIUM_BOT_CLIENT_ID") or BOT_CLIENT_ID
 DISCORD_REDIRECT_URI = _normalize_redirect_uri(
     _clean_env("DISCORD_REDIRECT_URI")
     or "https://aurina-dashboardd.onrender.com/auth/discord/callback"
@@ -121,6 +122,7 @@ async def _sync_guilds_from_discord_bot(force: bool = False) -> None:
                     "member_count": member_count or int(existing.get("member_count") or 0),
                     "channels": existing.get("channels") or [],
                     "roles": existing.get("roles") or [],
+                    "categories": existing.get("categories") or [],
                     "updated_at": now,
                 }
             BOT_STATS_STORE.update({
@@ -156,12 +158,13 @@ def verify_session(token: Optional[str]) -> Optional[Dict[str, Any]]:
         return None
 
 
-def _verify_bot_secret(request: Request) -> None:
-    if not BOT_SYNC_SECRET:
+def _verify_bot_secret(request: Request, edition: str = "standard") -> None:
+    expected = PREMIUM_BOT_SYNC_SECRET if edition == "premium" else BOT_SYNC_SECRET
+    if not expected:
         return
     hdr = (request.headers.get("X-Bot-Secret") or "").strip()
     auth = (request.headers.get("Authorization") or "").replace("Bearer", "").strip()
-    if hdr != BOT_SYNC_SECRET and auth != BOT_SYNC_SECRET:
+    if hdr != expected and auth != expected:
         raise HTTPException(status_code=401, detail="Invalid bot sync secret")
 
 
@@ -171,11 +174,13 @@ class GuildMetaPayload(BaseModel):
     member_count: Optional[int] = 0
     channels: List[Dict[str, Any]] = Field(default_factory=list)
     roles: List[Dict[str, Any]] = Field(default_factory=list)
+    categories: List[Dict[str, Any]] = Field(default_factory=list)
 
 
 class DashboardCommandPayload(BaseModel):
     guild_id: str
     command: str
+    edition: Optional[str] = "standard"
     channel_id: Optional[str] = ""
     data: Dict[str, Any] = Field(default_factory=dict)
 
@@ -246,6 +251,7 @@ def auth_discord_check():
     })
     return {
         "client_id": DISCORD_CLIENT_ID,
+        "premium_bot_client_id": PREMIUM_BOT_CLIENT_ID,
         "has_client_secret": bool(DISCORD_CLIENT_SECRET),
         "has_bot_token": bool(DISCORD_BOT_TOKEN),
         "redirect_uri": DISCORD_REDIRECT_URI,
@@ -254,9 +260,10 @@ def auth_discord_check():
 
 
 @router.get("/auth/discord/invite")
-def auth_discord_invite():
+def auth_discord_invite(edition: str = "standard"):
+    cid = PREMIUM_BOT_CLIENT_ID if edition == "premium" else BOT_CLIENT_ID
     params = urlencode({
-        "client_id": BOT_CLIENT_ID,
+        "client_id": cid,
         "permissions": "8",
         "scope": "bot applications.commands",
     })
@@ -368,11 +375,13 @@ def auth_me(request: Request):
     sess = verify_session(request.cookies.get("orina_session"))
     if not sess:
         return {"authenticated": False}
+    uid = str(sess["user_id"])
     return {
         "authenticated": True,
-        "user_id": sess["user_id"],
+        "user_id": uid,
         "username": sess["username"],
         "is_admin": bool(sess.get("is_admin")),
+        "prime": _is_prime_user(uid),
     }
 
 
@@ -501,21 +510,23 @@ def bot_guild_data(payload: GuildMetaPayload, request: Request):
         "member_count": int(payload.member_count or existing.get("member_count") or 0),
         "channels": payload.channels[:300] or existing.get("channels") or [],
         "roles": payload.roles[:250] or existing.get("roles") or [],
+        "categories": payload.categories[:100] or existing.get("categories") or [],
         "updated_at": time.time(),
     }
     return {"ok": True, "guild_id": gid}
 
 
 @router.get("/api/bot/poll")
-def bot_poll(request: Request):
-    _verify_bot_secret(request)
-    pending = [c for c in COMMAND_QUEUE if not c.get("acked")]
+def bot_poll(request: Request, edition: str = "standard"):
+    _verify_bot_secret(request, edition=edition)
+    ed = "premium" if edition == "premium" else "standard"
+    pending = [c for c in COMMAND_QUEUE if not c.get("acked") and c.get("edition", "standard") == ed]
     return {"commands": pending[:25]}
 
 
 @router.post("/api/bot/ack")
-def bot_ack(payload: BotAckPayload, request: Request):
-    _verify_bot_secret(request)
+def bot_ack(payload: BotAckPayload, request: Request, edition: str = "standard"):
+    _verify_bot_secret(request, edition=edition)
     ids = set(str(x) for x in payload.ids)
     for c in COMMAND_QUEUE:
         if c["id"] in ids:
@@ -524,8 +535,8 @@ def bot_ack(payload: BotAckPayload, request: Request):
 
 
 @router.post("/api/bot/respond")
-def bot_respond(payload: BotRespondPayload, request: Request):
-    _verify_bot_secret(request)
+def bot_respond(payload: BotRespondPayload, request: Request, edition: str = "standard"):
+    _verify_bot_secret(request, edition=edition)
     COMMAND_RESPONSES[str(payload.command_id)] = {
         "ok": payload.ok,
         "message": payload.message,
@@ -535,8 +546,8 @@ def bot_respond(payload: BotRespondPayload, request: Request):
 
 
 @router.post("/api/bot/queue/reset")
-def bot_queue_reset(request: Request):
-    _verify_bot_secret(request)
+def bot_queue_reset(request: Request, edition: str = "standard"):
+    _verify_bot_secret(request, edition=edition)
     for c in COMMAND_QUEUE:
         c["acked"] = False
     return {"ok": True, "count": len(COMMAND_QUEUE)}
@@ -581,69 +592,96 @@ def get_guild_meta(guild_id: str, session: Dict[str, Any] = Depends(_get_session
     _check_guild_access(session, gid)
     meta = GUILD_META_STORE.get(gid)
     if not meta:
-        return {"guild_id": gid, "name": "", "member_count": 0, "channels": [], "roles": []}
+        return {"guild_id": gid, "name": "", "member_count": 0, "channels": [], "roles": [], "categories": []}
     return meta
 
 
 def _validate_command_requirements(cmd: str, data: Dict[str, Any]) -> None:
-    roles = [r for r in (data.get("roles") or data.get("admin_roles") or data.get("officer_roles") or []) if r]
+    if cmd == "bot_avatar":
+        if not data.get("avatar_base64"):
+            raise HTTPException(status_code=400, detail="اختر صورة من الألبوم أولاً")
+        return
     if cmd in ("verify_panel", "verify"):
         if not data.get("channel_id"):
             raise HTTPException(status_code=400, detail="تحديد الروم مطلوب")
-        if not (data.get("role_id") or roles):
+        if not data.get("role_id"):
             raise HTTPException(status_code=400, detail="تحديد الرتبه مطلوب")
     elif cmd in ("id_panel", "identity"):
+        roles = [r for r in (data.get("roles") or []) if r]
         if not data.get("channel_id"):
-            raise HTTPException(status_code=400, detail="روم الهوية مطلوب")
+            raise HTTPException(status_code=400, detail="اختيار روم الهويه مطلوب")
         if not roles:
-            raise HTTPException(status_code=400, detail="الرتبه التلقائيه 1 [ الزامي ] مطلوبة")
+            raise HTTPException(status_code=400, detail="اختيار الرتبه التلقائيه 1 الزامي مطلوب")
     elif cmd in ("welcome_panel", "welcome"):
         if not data.get("channel_id"):
-            raise HTTPException(status_code=400, detail="اختار روم ارسال البانل مطلوب")
-        if not (data.get("role_id") or roles):
-            raise HTTPException(status_code=400, detail="الرتبه التلقائيه 1 الزامي مطلوبة")
-    elif cmd in (
-        "16_ticket_panel", "ticket_panel",
-        "05_bank_panel", "bank_panel",
-        "06_bank_admin_panel", "bank_admin_panel",
-        "interior_fines_panel", "interior_panel",
-        "08_phone_panel", "phone_panel",
-        "17_announce_panel", "announce_panel",
-    ):
+            raise HTTPException(status_code=400, detail="اختر الروم داخل السيرفر مطلوب")
+        if not data.get("role_id"):
+            raise HTTPException(status_code=400, detail="الرتبه التلقائيه 1 الزام مطلوبة")
+    elif cmd in ("16_ticket_panel", "ticket_panel"):
+        menus = [m for m in (data.get("menus") or []) if str(m).strip()]
+        roles = [r for r in (data.get("admin_roles") or []) if r]
         if not data.get("channel_id"):
-            raise HTTPException(status_code=400, detail="اختار روم ارسال البانل مطلوب")
+            raise HTTPException(status_code=400, detail="اختر روم ارسال البانل مطلوب")
+        if not menus:
+            raise HTTPException(status_code=400, detail="اسم القائمه الاولى الزامي مطلوب")
         if not roles:
-            raise HTTPException(status_code=400, detail="رتبه المسؤول الزامي مطلوبة")
+            raise HTTPException(status_code=400, detail="رتبه المسؤول الزامي مطلوب")
+    elif cmd in ("05_bank_panel", "bank_panel"):
+        if not data.get("service_channel_id") and not data.get("admin_channel_id"):
+            raise HTTPException(status_code=400, detail="اختر روم البنك مطلوب")
+    elif cmd in ("interior_fines_panel", "interior_panel"):
+        if not data.get("fines_channel_id") and not data.get("citizen_channel_id"):
+            raise HTTPException(status_code=400, detail="اختر روم شؤون الداخلية مطلوب")
+    elif cmd in ("08_phone_panel", "phone_panel"):
+        if not data.get("channel_id"):
+            raise HTTPException(status_code=400, detail="اختر روم ارسال البانل مطلوب")
+    elif cmd in ("17_announce_panel", "announce_panel"):
+        if not data.get("panel_channel_id") and not data.get("announce_channel_id"):
+            raise HTTPException(status_code=400, detail="اختر روم الإعلان مطلوب")
 
 
 @router.post("/api/dashboard/command")
 def enqueue_dashboard_command(payload: DashboardCommandPayload, session: Dict[str, Any] = Depends(_get_session_dep)):
     global _CMD_SEQ
+    uid = str(session.get("user_id") or "")
+    edition = "premium" if (payload.edition or "standard").strip().lower() == "premium" else "standard"
+
+    if edition == "premium" and not _is_prime_user(uid):
+        raise HTTPException(
+            status_code=403,
+            detail="انت لا تملك نسخه البريميوم للشراء توجه سيرفر الدعم الفني 🤖",
+        )
+
     gid = str(payload.guild_id).strip()
     _check_guild_access(session, gid)
 
     cmd = payload.command.strip()
     data = dict(payload.data or {})
+    if "message" in data and isinstance(data["message"], str):
+        data["message"] = data["message"].replace("{serve}", "{server}")
     if payload.channel_id and not data.get("channel_id"):
         data["channel_id"] = payload.channel_id
+
     _validate_command_requirements(cmd, data)
 
     _CMD_SEQ += 1
     cmd_id = f"cmd_{int(time.time())}_{_CMD_SEQ}"
     item = {
         "id": cmd_id,
+        "edition": edition,
         "guild_id": gid,
         "command": cmd,
         "channel_id": str(data.get("channel_id") or ""),
         "data": data,
-        "requested_by": str(session.get("user_id") or ""),
+        "requested_by": uid,
         "acked": False,
         "created_at": time.time(),
     }
     COMMAND_QUEUE.append(item)
     if len(COMMAND_QUEUE) > 500:
         del COMMAND_QUEUE[:-500]
-    return {"ok": True, "command_id": cmd_id, "message": f"تم إرسال {cmd} إلى البوت"}
+    bot_label = "بوت البريميوم 💎" if edition == "premium" else "البوت العادي 🤖"
+    return {"ok": True, "command_id": cmd_id, "edition": edition, "message": f"تم إرسال {cmd} إلى {bot_label}"}
 
 
 app = FastAPI(title="ORINA Dashboard Backend")
@@ -666,7 +704,11 @@ app.add_middleware(
 
 @app.get("/health")
 def health():
-    return {"ok": True, "queued": sum(1 for c in COMMAND_QUEUE if not c.get("acked"))}
+    return {
+        "ok": True,
+        "queued_standard": sum(1 for c in COMMAND_QUEUE if not c.get("acked") and c.get("edition", "standard") == "standard"),
+        "queued_premium": sum(1 for c in COMMAND_QUEUE if not c.get("acked") and c.get("edition") == "premium"),
+    }
 
 
 @app.get("/", response_class=HTMLResponse)
