@@ -242,14 +242,14 @@ def api_bot_guild_data(payload: BotGuildDataPayload):
 
 
 @app.get("/api/guild/options")
-async def api_guild_options(guild_id: str = str(GUILD_ID), user: dict = Depends(require_auth)):
+async def api_guild_options(guild_id: str = str(GUILD_ID), refresh: int = 0, user: dict = Depends(require_auth)):
     gid = re.sub(r"[^0-9]", "", guild_id) or str(GUILD_ID)
     state = load_state()
     meta = (state.get("guilds_meta") or {}).get(gid) or {}
     channels = meta.get("channels") or []
     roles = meta.get("roles") or []
 
-    if BOT_TOKEN and (not channels or not roles):
+    if BOT_TOKEN and (refresh == 1 or not channels or not roles):
         headers = {"Authorization": f"Bot {BOT_TOKEN}"}
         async with httpx.AsyncClient(timeout=12) as client:
             ch_res = await client.get(f"https://discord.com/api/v10/guilds/{gid}/channels", headers=headers)
@@ -272,7 +272,12 @@ async def api_guild_options(guild_id: str = str(GUILD_ID), user: dict = Depends(
                 ][:250]
             if channels or roles:
                 guilds_meta = state.get("guilds_meta") or {}
-                guilds_meta[gid] = {"guild_id": gid, "channels": channels, "roles": roles, "updated_at": time.time()}
+                guilds_meta[gid] = {
+                    "guild_id": gid,
+                    "channels": channels,
+                    "roles": roles,
+                    "updated_at": time.time(),
+                }
                 state["guilds_meta"] = guilds_meta
                 save_state(state)
 
@@ -390,6 +395,18 @@ def enqueue_command(payload: EnqueueCommandPayload, user: dict = Depends(require
     state["queue"] = queue[-300:]
     save_state(state)
     return {"ok": True, "command_id": cmd_id}
+
+
+@app.get("/api/commands/{command_id}/status")
+def command_status(command_id: str, user: dict = Depends(require_auth)):
+    state = load_state()
+    for r in reversed(state.get("responses") or []):
+        if str(r.get("command_id")) == command_id:
+            return {"found": True, "response": r}
+    for q in reversed(state.get("queue") or []):
+        if str(q.get("id")) == command_id:
+            return {"found": True, "acked": bool(q.get("acked")), "response": None}
+    return {"found": False, "response": None}
 
 
 @app.get("/api/auto-replies")
