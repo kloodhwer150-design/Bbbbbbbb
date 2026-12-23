@@ -81,7 +81,6 @@
       gap: 16px;
     }
 
-    /* شاشة الدخول الإجبارية للجميع حتى لو مسجل من قبل */
     .auth-gate {
       position: fixed;
       inset: 0;
@@ -235,7 +234,6 @@
     .err { color: var(--err); }
     .hidden { display: none !important; }
 
-    /* نافذة البرايم المنبثقة */
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -263,7 +261,6 @@
   <div class="orb one"></div>
   <div class="orb two"></div>
 
-  <!-- قائمة التسجيل تظهر للجميع أول ما يدخل الداشبورد حتى لو مسجل من أول -->
   <div id="authGate" class="auth-gate">
     <div class="gate-box">
       <div class="gate-emoji anim-emoji">💎🚀</div>
@@ -280,7 +277,6 @@
     </div>
   </div>
 
-  <!-- نافذة رسالة البرايم لغير المشتركين -->
   <div id="primeModal" class="modal-backdrop hidden">
     <div class="modal-card">
       <div class="anim-emoji" style="font-size:48px; margin-bottom:8px;">💎</div>
@@ -302,7 +298,6 @@
         </div>
       </div>
       <div class="row">
-        <!-- يظهر فقط للي مو مشترك في البرايم -->
         <button id="primeNavBtn" class="pill prime-btn hidden" type="button">
           <span class="anim-emoji">💎</span> البرايم
         </button>
@@ -321,7 +316,6 @@
       <div id="metaStatus" class="muted">بانتظار تحميل الرومات والرتب...</div>
     </div>
 
-    <!-- 1. الهوية -->
     <section class="card">
       <div class="card-head">
         <div class="card-title"><span class="em anim-emoji">🪪</span> الهوية</div>
@@ -354,11 +348,10 @@
         <label>الرتبه التلقائيه 5 اختياري</label>
         <select class="role-select id-role" data-idx="4"></select>
       </div>
-      <button class="btn" onclick="sendCmd('id_panel', collectIdentity())">إرسال / id_panel</button>
+      <button class="btn" onclick="sendCmd('id_panel', collectIdentity)">إرسال / id_panel</button>
       <div class="msg" id="msg_id_panel"></div>
     </section>
 
-    <!-- 2. الترحيب -->
     <section class="card">
       <div class="card-head">
         <div class="card-title"><span class="em anim-emoji">🎉</span> الترحيب</div>
@@ -379,11 +372,10 @@
         <label>رسالة الترحيب</label>
         <textarea id="welcomeMsg" placeholder="حياك الله {user} في {server}"></textarea>
       </div>
-      <button class="btn" onclick="sendCmd('welcome_panel', collectWelcome())">إرسال / welcome_panel</button>
+      <button class="btn" onclick="sendCmd('welcome_panel', collectWelcome)">إرسال / welcome_panel</button>
       <div class="msg" id="msg_welcome_panel"></div>
     </section>
 
-    <!-- 3. التذاكر -->
     <section class="card">
       <div class="card-head">
         <div class="card-title"><span class="em anim-emoji">🎫</span> التذاكر</div>
@@ -408,11 +400,10 @@
         <label>رتبه المسؤول 4 اختياري</label>
         <select class="role-select ticket-role" data-idx="3"></select>
       </div>
-      <button class="btn" onclick="sendCmd('16_ticket_panel', collectTickets())">إرسال / 16_ticket_panel</button>
+      <button class="btn" onclick="sendCmd('16_ticket_panel', collectTickets)">إرسال / 16_ticket_panel</button>
       <div class="msg" id="msg_16_ticket_panel"></div>
     </section>
 
-    <!-- 4. البنك وإدارة البنك -->
     <section class="card">
       <div class="card-head">
         <div class="card-title"><span class="em anim-emoji">🏦</span> البنك</div>
@@ -437,11 +428,10 @@
         <label>رتبه المسؤول 4 اختياري</label>
         <select class="role-select bank-role" data-idx="3"></select>
       </div>
-      <button class="btn" onclick="sendCmd('05_bank_panel', collectBank())">إرسال / 05_bank_panel</button>
+      <button class="btn" onclick="sendCmd('05_bank_panel', collectBank)">إرسال / 05_bank_panel</button>
       <div class="msg" id="msg_05_bank_panel"></div>
     </section>
 
-    <!-- 5. شؤون الداخلية -->
     <section class="card">
       <div class="card-head">
         <div class="card-title"><span class="em anim-emoji">🚨</span> شؤون الداخلية</div>
@@ -466,11 +456,10 @@
         <label>رتبه المسؤول 4 اختياري</label>
         <select class="role-select interior-role" data-idx="3"></select>
       </div>
-      <button class="btn" onclick="sendCmd('interior_fines_panel', collectInterior())">إرسال / interior_fines_panel</button>
+      <button class="btn" onclick="sendCmd('interior_fines_panel', collectInterior)">إرسال / interior_fines_panel</button>
       <div class="msg" id="msg_interior_fines_panel"></div>
     </section>
 
-    <!-- 6. الجوال -->
     <section class="card">
       <div class="card-head">
         <div class="card-title"><span class="em anim-emoji">📱</span> الجوال</div>
@@ -495,11 +484,10 @@
         <label>رتبه المسؤول 4 اختياري</label>
         <select class="role-select phone-role" data-idx="3"></select>
       </div>
-      <button class="btn" onclick="sendCmd('08_phone_panel', collectPhone())">إرسال / 08_phone_panel</button>
+      <button class="btn" onclick="sendCmd('08_phone_panel', collectPhone)">إرسال / 08_phone_panel</button>
       <div class="msg" id="msg_08_phone_panel"></div>
     </section>
 
-    <!-- 7. الإعلانات -->
     <section class="card">
       <div class="card-head">
         <div class="card-title"><span class="em anim-emoji">📢</span> الإعلانات</div>
@@ -524,7 +512,7 @@
         <label>رتبه المسؤول 4 اختياري</label>
         <select class="role-select announce-role" data-idx="3"></select>
       </div>
-      <button class="btn" onclick="sendCmd('17_announce_panel', collectAnnounce())">إرسال / 17_announce_panel</button>
+      <button class="btn" onclick="sendCmd('17_announce_panel', collectAnnounce)">إرسال / 17_announce_panel</button>
       <div class="msg" id="msg_17_announce_panel"></div>
     </section>
   </div>
@@ -633,7 +621,7 @@
       return { channel_id: ch, admin_roles: roles };
     }
 
-    async function sendCmd(command, payload) {
+    async function sendCmd(command, collector) {
       const msgEl = document.getElementById(`msg_${command}`);
       const guild_id = document.getElementById("guildSelect").value;
       if (!guild_id) {
@@ -642,7 +630,7 @@
         return;
       }
       try {
-        const data = payload();
+        const data = collector();
         const res = await api("/api/dashboard/command", {
           method: "POST",
           body: JSON.stringify({ guild_id, command, channel_id: data.channel_id, data }),
@@ -676,7 +664,7 @@
 
     async function initAuth() {
       const gate = document.getElementById("authGate");
-      gate.classList.remove("hidden"); // إجبار ظهور قائمة التسجيل أول ما يدخل الداشبورد
+      gate.classList.remove("hidden");
 
       try {
         const me = await api("/auth/me");
@@ -688,7 +676,6 @@
 
           const prime = await api("/api/prime/status");
           const primeBtn = document.getElementById("primeNavBtn");
-          // أمر البرايم يبان فقط للي مو مشترك
           if (!prime.prime) {
             primeBtn.classList.remove("hidden");
           } else {
