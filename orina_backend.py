@@ -15,7 +15,6 @@
     @keyframes spin{to{transform:rotate(360deg)}}
     .center-box{max-width:440px;margin:38px auto;padding:16px;text-align:center}
     .logo-wrap{width:116px;height:116px;margin:0 auto 16px;border-radius:26px;overflow:hidden;border:2px solid var(--gold);box-shadow:0 10px 30px rgba(212,175,55,.22)}
-    .logo-wrap img{width:100%;height:100%;object-fit:cover;display:block}
     .card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:16px;margin-bottom:12px}
     .gold-btn{
       display:block;width:100%;background:linear-gradient(135deg,var(--gold),var(--gold2));
@@ -50,7 +49,6 @@
   <!-- شاشة البداية الإجبارية -->
   <div id="authScreen" class="center-box hidden">
     <div class="logo-wrap">
-      <!-- شعار أورينا المرفق -->
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="116" height="116">
         <defs>
           <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
