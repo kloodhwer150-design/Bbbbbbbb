@@ -121,8 +121,8 @@
 
   <script>
     const API_BASE = "";
-    const CACHE_KEY = "orina_overview_cache_v2";
-    const INBOX_CACHE_KEY = "orina_inbox_cache_v1";
+    const CACHE_KEY = "orina_overview_cache_v3";
+    const INBOX_CACHE_KEY = "orina_inbox_cache_v2";
     const ORDER = [
       ["identity", "الهوية 🪪"],
       ["welcome", "الترحيب 🛬"],
@@ -405,7 +405,7 @@
           return;
         }
       }
-      toast("تم إرسال الأمر للطابور — تأكد من تشغيل bot_sync_addon.py داخل bot.py");
+      toast("تم إرسال الأمر للطابور — شغّل حلقة البوت على /api/bot/poll");
     }
 
     async function sendCmd(command,data,channel_id="") {
