@@ -82,7 +82,7 @@
       <div class="topbar" style="margin-bottom:14px;">
         <div>
           <strong id="userLabel">مستخدم</strong>
-          <div style="font-size:12px;color:var(--muted);">سيرفراتك فقط</div>
+          <div style="font-size:12px;color:var(--muted);">السيرفرات التي تملك فيها ملكية أو رتبة عالية</div>
         </div>
         <a class="btn ghost" style="width:auto;margin:0;padding:8px 14px;" href="/auth/discord/logout">خروج</a>
       </div>
@@ -107,6 +107,7 @@
 
   <script>
     const API_BASE = "";
+    const CACHE_KEY = "orina_overview_cache_v1";
     const ORDER = [
       ["identity", "الهوية 🪪"],
       ["welcome", "الترحيب 🛬"],
@@ -182,7 +183,10 @@
 
     function renderGuilds() {
       const grid = document.getElementById("guildsGrid");
-      if (!state.guilds.length) { grid.innerHTML = `<div style="color:var(--muted);">لا توجد سيرفرات مرتبطة بحسابك.</div>`; return; }
+      if (!state.guilds.length) {
+        grid.innerHTML = `<div style="color:var(--muted);">لا توجد سيرفرات تملك فيها ملكية أو رتبة عالية.</div>`;
+        return;
+      }
       grid.innerHTML = state.guilds.map(g => {
         const icon = g.icon ? `<img src="${g.icon}" alt="" />` : (g.name || "S").slice(0, 2);
         const inv = `https://discord.com/oauth2/authorize?client_id=1583202191920074794&permissions=8&scope=bot%20applications.commands&guild_id=${g.id}&disable_guild_select=true`;
@@ -218,31 +222,31 @@
       if (t === "identity") {
         const c = gcfg("identity");
         const roles = c.roles || Array(6).fill("");
-        host.innerHTML = `<div class="card"><h3>الهوية 🪪</h3><label>روم الهوية</label><select id="id_ch">${channelOpts(c.channel)}</select><label>بداية الهويات</label><input id="id_start" value="${c.start||""}" placeholder="1000" /><label>الرتب (1 إلزامي + 5 اختياري)</label><div class="grid2">${roles.slice(0,6).map((r,i)=>`<div><label>رتبة ${i+1} ${i===0?'(إلزامي)':'(اختياري)'}</label><select class="id_role_sel">${roleOpts(r,i===0)}</select></div>`).join("")}</div><button class="btn gold" onclick="saveIdentity()">إرسال نموذج الهوية</button></div>`;
+        host.innerHTML = `<div class="card"><h3>الهوية 🪪</h3><label>روم الهوية</label><select id="id_ch">${channelOpts(c.channel)}</select><label>بداية الهويات</label><input id="id_start" value="${c.start||""}" placeholder="1000" /><label>الرتب (1 إلزامي + 5 اختياري)</label><div class="grid2">${roles.slice(0,6).map((r,i)=>`<div><label>رتبة ${i+1} ${i===0?'(إلزامي)':'(اختياري)'}</label><select class="id_role_sel">${roleOpts(r,i===0)}</select></div>`).join("")}</div><button class="btn gold" onclick="saveIdentity()">إرسال للبوت</button></div>`;
       } else if (t === "welcome") {
         const c = gcfg("welcome");
         const roles = c.roles || Array(6).fill("");
-        host.innerHTML = `<div class="card"><h3>الترحيب 🛬</h3><label>روم الترحيب</label><select id="w_ch">${channelOpts(c.channel)}</select><label>رسالة الترحيب</label><textarea id="w_msg" rows="3">${c.message||""}</textarea><label>رتب الترحيب (6 رتب اختيارية)</label><div class="grid2">${roles.slice(0,6).map((r,i)=>`<div><label>رتبة ${i+1} (اختياري)</label><select class="w_role_sel">${roleOpts(r,false)}</select></div>`).join("")}</div><button class="btn gold" onclick="saveWelcome()">إرسال نموذج الترحيب</button></div>`;
+        host.innerHTML = `<div class="card"><h3>الترحيب 🛬</h3><label>روم الترحيب</label><select id="w_ch">${channelOpts(c.channel)}</select><label>رسالة الترحيب</label><textarea id="w_msg" rows="3">${c.message||""}</textarea><label>رتب الترحيب (6 رتب اختيارية)</label><div class="grid2">${roles.slice(0,6).map((r,i)=>`<div><label>رتبة ${i+1} (اختياري)</label><select class="w_role_sel">${roleOpts(r,false)}</select></div>`).join("")}</div><button class="btn gold" onclick="saveWelcome()">إرسال للبوت</button></div>`;
       } else if (t === "ticket") {
         const c = gcfg("ticket_panel");
         const depts = c.departments || [""];
         const extras = c.extra_fields || Array(15).fill("");
-        host.innerHTML = `<div class="card"><h3>التكت 🎫 — /16_ticket_panel (20 فراغ)</h3><div class="grid2"><div><label>1. تحديد الكتاقوري</label><select id="tk_cat">${channelOpts(c.category)}</select></div><div><label>2. رتبة الإدارة</label><select id="tk_role">${roleOpts(c.admin_role,false)}</select></div><div><label>3. لوق التكت</label><select id="tk_log">${channelOpts(c.log_channel)}</select></div><div><label>4. رسالة ترحيب التكت</label><input id="tk_wel" value="${c.welcome_msg||""}" /></div></div><label>5. أسماء الأقسام (الحد الأقصى 7)</label><div id="tk_depts">${depts.slice(0,7).map((d,i)=>`<input class="tk_dept_in" value="${d||""}" placeholder="قسم ${i+1}" />`).join("")}</div><button class="btn ghost" onclick="addDept()">إضافة قسم</button><div class="grid2" style="margin-top:8px;">${extras.slice(0,15).map((x,i)=>`<div><label>فراغ ${i+6}</label><input class="tk_ex_in" value="${x||""}" /></div>`).join("")}</div><button class="btn gold" onclick="saveTicket()">إرسال نموذج التكت</button></div>`;
+        host.innerHTML = `<div class="card"><h3>التكت 🎫 — /16_ticket_panel (20 فراغ)</h3><div class="grid2"><div><label>1. تحديد الكتاقوري</label><select id="tk_cat">${channelOpts(c.category)}</select></div><div><label>2. رتبة الإدارة</label><select id="tk_role">${roleOpts(c.admin_role,false)}</select></div><div><label>3. لوق التكت</label><select id="tk_log">${channelOpts(c.log_channel)}</select></div><div><label>4. رسالة ترحيب التكت</label><input id="tk_wel" value="${c.welcome_msg||""}" /></div></div><label>5. أسماء الأقسام (الحد الأقصى 7)</label><div id="tk_depts">${depts.slice(0,7).map((d,i)=>`<input class="tk_dept_in" value="${d||""}" placeholder="قسم ${i+1}" />`).join("")}</div><button class="btn ghost" onclick="addDept()">إضافة قسم</button><div class="grid2" style="margin-top:8px;">${extras.slice(0,15).map((x,i)=>`<div><label>فراغ ${i+6}</label><input class="tk_ex_in" value="${x||""}" /></div>`).join("")}</div><button class="btn gold" onclick="saveTicket()">إرسال للبوت</button></div>`;
       } else if (t === "autoreply") {
         const c = gcfg("autoreply");
-        host.innerHTML = `<div class="card"><h3>الرد التلقائي 🤖</h3><label>الكلمة</label><input id="ar_k" value="${c.trigger||""}" /><label>الرد</label><textarea id="ar_v" rows="3">${c.response||""}</textarea><button class="btn gold" onclick="sendCmd('autoreply',{trigger:val('ar_k'),response:val('ar_v')})">حفظ</button></div>`;
+        host.innerHTML = `<div class="card"><h3>الرد التلقائي 🤖</h3><label>الكلمة</label><input id="ar_k" value="${c.trigger||""}" /><label>الرد</label><textarea id="ar_v" rows="3">${c.response||""}</textarea><button class="btn gold" onclick="sendCmd('autoreply',{trigger:val('ar_k'),response:val('ar_v')})">إرسال للبوت</button></div>`;
       } else if (t === "bank") {
         const cCitizen = gcfg("bank_panel"), cAdmin = gcfg("bank_admin_panel"), roles = cAdmin.admin_roles || [""];
-        host.innerHTML = `<div class="card"><h3>البنك 🏦</h3><label>خدمات المواطنين — /05_bank_panel</label><select id="bk_c_ch">${channelOpts(cCitizen.channel)}</select><button class="btn gold" onclick="sendCmd('bank_panel',{channel:val('bk_c_ch')},val('bk_c_ch'))">إرسال نموذج /05_bank_panel</button><hr style="border-color:var(--line);margin:18px 0;" /><label>إدارة البنك — /06_bank_admin_panel</label><select id="bk_a_ch">${channelOpts(cAdmin.channel)}</select><label>رتب الصلاحيات (حد أقصى 5 — الأول إلزامي)</label><div id="bk_roles">${roles.slice(0,5).map((r,i)=>`<select class="bk_role_sel">${roleOpts(r,i===0)}</select>`).join("")}</div><button class="btn ghost" onclick="addRoleSelect('bk_roles',5,'bk_role_sel')">إضافة رتبة</button><button class="btn gold" onclick="saveBankAdmin()">إرسال نموذج /06_bank_admin_panel</button></div>`;
+        host.innerHTML = `<div class="card"><h3>البنك 🏦</h3><label>خدمات المواطنين — /05_bank_panel</label><select id="bk_c_ch">${channelOpts(cCitizen.channel)}</select><button class="btn gold" onclick="sendCmd('bank_panel',{channel:val('bk_c_ch')},val('bk_c_ch'))">إرسال /05_bank_panel للبوت</button><hr style="border-color:var(--line);margin:18px 0;" /><label>إدارة البنك — /06_bank_admin_panel</label><select id="bk_a_ch">${channelOpts(cAdmin.channel)}</select><label>رتب الصلاحيات (حد أقصى 5 — الأول إلزامي)</label><div id="bk_roles">${roles.slice(0,5).map((r,i)=>`<select class="bk_role_sel">${roleOpts(r,i===0)}</select>`).join("")}</div><button class="btn ghost" onclick="addRoleSelect('bk_roles',5,'bk_role_sel')">إضافة رتبة</button><button class="btn gold" onclick="saveBankAdmin()">إرسال /06_bank_admin_panel للبوت</button></div>`;
       } else if (t === "interior") {
         const c = gcfg("interior_panel"), roles = c.officer_roles || [""];
-        host.innerHTML = `<div class="card"><h3>شؤون الداخليه 👮</h3><label>رتبة العسكري (حد أقصى 5 — الأول إلزامي)</label><div id="in_roles">${roles.slice(0,5).map((r,i)=>`<select class="in_role_sel">${roleOpts(r,i===0)}</select>`).join("")}</div><button class="btn ghost" onclick="addRoleSelect('in_roles',5,'in_role_sel')">إضافة رتبة عسكري</button><label>روم إرسال بانل المخالفة</label><select id="in_ch">${channelOpts(c.channel)}</select><button class="btn gold" onclick="saveInterior()">إرسال نموذج الداخلية</button></div>`;
+        host.innerHTML = `<div class="card"><h3>شؤون الداخليه 👮</h3><label>رتبة العسكري (حد أقصى 5 — الأول إلزامي)</label><div id="in_roles">${roles.slice(0,5).map((r,i)=>`<select class="in_role_sel">${roleOpts(r,i===0)}</select>`).join("")}</div><button class="btn ghost" onclick="addRoleSelect('in_roles',5,'in_role_sel')">إضافة رتبة عسكري</button><label>روم إرسال بانل المخالفة</label><select id="in_ch">${channelOpts(c.channel)}</select><button class="btn gold" onclick="saveInterior()">إرسال للبوت</button></div>`;
       } else if (t === "phone") {
         const c = gcfg("phone_panel");
-        host.innerHTML = `<div class="card"><h3>الجوال 📱 — /08_phone_panel</h3><label>تحديد الروم</label><select id="ph_ch">${channelOpts(c.channel)}</select><button class="btn gold" onclick="sendCmd('phone_panel',{channel:val('ph_ch')},val('ph_ch'))">إرسال نموذج الجوال</button></div>`;
+        host.innerHTML = `<div class="card"><h3>الجوال 📱 — /08_phone_panel</h3><label>تحديد الروم</label><select id="ph_ch">${channelOpts(c.channel)}</select><button class="btn gold" onclick="sendCmd('phone_panel',{channel:val('ph_ch')},val('ph_ch'))">إرسال للبوت</button></div>`;
       } else if (t === "announce") {
         const c = gcfg("announce_panel");
-        host.innerHTML = `<div class="card"><h3>ارسل إعلانك 📣 — /17_announce_panel</h3><label>روم إرسال البانل</label><select id="an_p">${channelOpts(c.panel_channel)}</select><label>روم إرسال الإعلان</label><select id="an_s">${channelOpts(c.post_channel)}</select><button class="btn gold" onclick="sendCmd('announce_panel',{panel_channel:val('an_p'),post_channel:val('an_s')},val('an_p'))">إرسال نموذج الإعلان</button></div>`;
+        host.innerHTML = `<div class="card"><h3>ارسل إعلانك 📣 — /17_announce_panel</h3><label>روم إرسال البانل</label><select id="an_p">${channelOpts(c.panel_channel)}</select><label>روم إرسال الإعلان</label><select id="an_s">${channelOpts(c.post_channel)}</select><button class="btn gold" onclick="sendCmd('announce_panel',{panel_channel:val('an_p'),post_channel:val('an_s')},val('an_p'))">إرسال للبوت</button></div>`;
       } else if (t === "prime") {
         host.innerHTML = `<div class="card"><h3>البرايم ✨</h3><label>صورة من المعرض فقط</label><input type="file" accept="image/*" onchange="fileToDataUrl(this,u=>{window._prImg=u;document.getElementById('pr_prev').src=u;})" /><img id="pr_prev" class="preview" /><button class="btn gold" onclick="savePrimeAvatar()">تطبيق الصورة</button></div>`;
       } else if (t === "subscriptions") {
@@ -333,11 +337,10 @@
     async function sendCmd(command,data,channel_id="") {
       const res = await fetch(`${API_BASE}/api/command`,{method:"POST",headers:{"Content-Type":"application/json"},credentials:"include",body:JSON.stringify({guild_id:state.guildId,command,channel_id,data})});
       const out = await res.json().catch(()=>({}));
-      if (!res.ok) return toast(out.detail || "تعذر الحفظ");
+      if (!res.ok) return toast(out.detail || "تعذر الإرسال");
       state.configs[state.guildId] = state.configs[state.guildId]||{};
       state.configs[state.guildId][command] = data;
-      if (out.discord?.ok) toast("تم إرسال النموذج إلى الديسكورد");
-      else toast(`تمت الإضافة للطابور (${out.discord?.error || 'بانتظار البوت'})`);
+      toast("تم إرسال الأمر إلى طابور البوت");
     }
 
     async function savePrimeAvatar() { if(!window._prImg) return toast("اختر صورة من المعرض"); const res=await fetch(`${API_BASE}/api/prime/avatar`,{method:"POST",headers:{"Content-Type":"application/json"},credentials:"include",body:JSON.stringify({avatar_data_url:window._prImg})}); toast(res.ok?"تم التحديث":"تعذر التحديث"); }
@@ -372,15 +375,39 @@
     }
 
     async function init() {
+      try {
+        const cached = JSON.parse(sessionStorage.getItem(CACHE_KEY) || "null");
+        if (cached?.guilds?.length) {
+          state.guilds = cached.guilds;
+          state.configs = cached.configs || {};
+          document.getElementById("loginView").classList.add("hidden");
+          document.getElementById("guildsView").classList.remove("hidden");
+          renderGuilds();
+        }
+      } catch {}
+
       const me = await fetch(`${API_BASE}/api/me`, { credentials: "include" });
-      if (!me.ok) { document.getElementById("loginView").classList.remove("hidden"); return; }
+      if (!me.ok) {
+        sessionStorage.removeItem(CACHE_KEY);
+        document.getElementById("guildsView").classList.add("hidden");
+        document.getElementById("loginView").classList.remove("hidden");
+        return;
+      }
+
       const m = await me.json();
-      state.user = m.user; state.isOwner = Boolean(m.is_owner);
+      state.user = m.user;
+      state.isOwner = Boolean(m.is_owner);
       document.getElementById("loginView").classList.add("hidden");
       document.getElementById("guildsView").classList.remove("hidden");
       document.getElementById("userLabel").textContent = `${m.user?.username||"مستخدم"} (${m.user?.id||""})`;
+
       const ov = await fetch(`${API_BASE}/api/overview`, { credentials: "include" });
-      if (ov.ok) { const d = await ov.json(); state.guilds = d.guilds || []; state.configs = d.configs || {}; }
+      if (ov.ok) {
+        const d = await ov.json();
+        state.guilds = d.guilds || [];
+        state.configs = d.configs || {};
+        sessionStorage.setItem(CACHE_KEY, JSON.stringify({ guilds: state.guilds, configs: state.configs }));
+      }
       renderGuilds();
     }
     init();
