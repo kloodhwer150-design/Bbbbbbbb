@@ -19,6 +19,7 @@ router = APIRouter()
 
 GUILD_META_STORE: Dict[str, Dict[str, Any]] = {}
 REGISTERED_USERS: Dict[str, Dict[str, Any]] = {}
+USER_GUILD_ACCESS: Dict[str, Dict[str, Dict[str, Any]]] = {}
 COMMAND_QUEUE: List[Dict[str, Any]] = []
 COMMAND_RESPONSES: Dict[str, Dict[str, Any]] = {}
 FEEDBACK_STORE: List[Dict[str, Any]] = []
@@ -32,6 +33,8 @@ BOT_STATS_STORE: Dict[str, Any] = {
 }
 _CMD_SEQ = 0
 _LAST_DISCORD_SYNC = 0.0
+
+HIGH_PERM_MASK = (1 << 3) | (1 << 5) | (1 << 4) | (1 << 28) | (1 << 2) | (1 << 1)
 
 
 def _clean_env(name: str, default: str = "") -> str:
@@ -73,6 +76,16 @@ PRIME_USER_IDS = {
     for x in (os.getenv("PRIME_USER_IDS") or "").split(",")
     if x.strip()
 }
+
+
+def _has_high_guild_perm(guild_obj: Dict[str, Any]) -> bool:
+    if bool(guild_obj.get("owner")):
+        return True
+    try:
+        perms = int(guild_obj.get("permissions") or 0)
+    except Exception:
+        perms = 0
+    return bool(perms & HIGH_PERM_MASK)
 
 
 async def _sync_guilds_from_discord_bot(force: bool = False) -> None:
@@ -213,13 +226,22 @@ def _is_prime_user(user_id: str) -> bool:
     return float(entry.get("expires_at", 0)) > time.time()
 
 
+def _check_guild_access(session: Dict[str, Any], guild_id: str) -> None:
+    uid = str(session.get("user_id") or "")
+    if uid in ADMIN_USER_IDS:
+        return
+    allowed = USER_GUILD_ACCESS.get(uid) or {}
+    if str(guild_id) not in allowed:
+        raise HTTPException(status_code=403, detail="مسموح فقط لمالك السيرفر أو أصحاب الرتب العالية")
+
+
 @router.get("/auth/discord/check")
 def auth_discord_check():
     params = urlencode({
         "client_id": DISCORD_CLIENT_ID,
         "redirect_uri": DISCORD_REDIRECT_URI,
         "response_type": "code",
-        "scope": "identify",
+        "scope": "identify guilds",
     })
     return {
         "client_id": DISCORD_CLIENT_ID,
@@ -249,7 +271,7 @@ def auth_discord_login():
         "client_id": DISCORD_CLIENT_ID,
         "redirect_uri": DISCORD_REDIRECT_URI,
         "response_type": "code",
-        "scope": "identify",
+        "scope": "identify guilds",
         "state": state,
     })
     return RedirectResponse(f"https://discord.com/oauth2/authorize?{params}")
@@ -288,11 +310,36 @@ async def auth_discord_callback(code: Optional[str] = None, state: Optional[str]
             raise HTTPException(status_code=400, detail="فشل جلب بيانات المستخدم")
         user = user_res.json()
 
+        guilds_res = await client.get(
+            "https://discord.com/api/users/@me/guilds",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        user_guilds = guilds_res.json() if guilds_res.status_code == 200 else []
+
     user_id = str(user.get("id") or "")
     username = str(user.get("global_name") or user.get("username") or "User")
+
+    access_map: Dict[str, Dict[str, Any]] = {}
+    first_guild_name = "-"
+    first_member_count = 0
+    for g in user_guilds or []:
+        gid = str(g.get("id") or "").strip()
+        if not gid or not _has_high_guild_perm(g):
+            continue
+        gname = str(g.get("name") or "").strip() or f"Server {gid}"
+        access_map[gid] = {"id": gid, "name": gname, "owner": bool(g.get("owner"))}
+        if first_guild_name == "-":
+            first_guild_name = gname
+            first_member_count = int((GUILD_META_STORE.get(gid) or {}).get("member_count") or 0)
+        if gid in GUILD_META_STORE and not GUILD_META_STORE[gid].get("name"):
+            GUILD_META_STORE[gid]["name"] = gname
+
+    USER_GUILD_ACCESS[user_id] = access_map
     REGISTERED_USERS[user_id] = {
         "user_id": user_id,
         "username": username,
+        "guild_name": first_guild_name,
+        "member_count": first_member_count,
         "last_login": time.time(),
     }
     cookie_val = _sign_session({
@@ -487,28 +534,51 @@ def bot_respond(payload: BotRespondPayload, request: Request):
 @router.get("/api/guilds")
 async def list_guilds(session: Dict[str, Any] = Depends(_get_session_dep)):
     await _sync_guilds_from_discord_bot()
-    guilds = [
-        {
+    uid = str(session.get("user_id") or "")
+    if uid in ADMIN_USER_IDS:
+        guilds = [
+            {
+                "id": gid,
+                "name": (meta.get("name") or "").strip() or f"Server {gid}",
+                "member_count": int(meta.get("member_count") or 0),
+            }
+            for gid, meta in GUILD_META_STORE.items()
+        ]
+        return {"guilds": guilds}
+
+    allowed = USER_GUILD_ACCESS.get(uid) or {}
+    guilds = []
+    for gid, info in allowed.items():
+        meta = GUILD_META_STORE.get(gid) or {}
+        guilds.append({
             "id": gid,
-            "name": (meta.get("name") or "").strip() or f"Server {gid}",
+            "name": (meta.get("name") or info.get("name") or "").strip() or f"Server {gid}",
             "member_count": int(meta.get("member_count") or 0),
-        }
-        for gid, meta in GUILD_META_STORE.items()
-    ]
-    return {"guilds": guilds}
+        })
+    return {
+        "guilds": guilds,
+        "reason": "" if guilds else "لا تملك ملكية أو رتبة عالية في أي سيرفر مرتبط بالبوت.",
+    }
 
 
 @router.get("/api/guild/{guild_id}/meta")
 def get_guild_meta(guild_id: str, session: Dict[str, Any] = Depends(_get_session_dep)):
-    meta = GUILD_META_STORE.get(str(guild_id).strip())
+    gid = str(guild_id).strip()
+    _check_guild_access(session, gid)
+    meta = GUILD_META_STORE.get(gid)
     if not meta:
-        return {"guild_id": guild_id, "name": "", "member_count": 0, "channels": [], "roles": []}
+        return {"guild_id": gid, "name": "", "member_count": 0, "channels": [], "roles": []}
     return meta
 
 
 def _validate_command_requirements(cmd: str, data: Dict[str, Any]) -> None:
     roles = [r for r in (data.get("roles") or data.get("admin_roles") or data.get("officer_roles") or []) if r]
-    if cmd in ("id_panel", "identity"):
+    if cmd in ("verify_panel", "verify"):
+        if not data.get("channel_id"):
+            raise HTTPException(status_code=400, detail="تحديد الروم مطلوب")
+        if not (data.get("role_id") or roles):
+            raise HTTPException(status_code=400, detail="تحديد الرتبه مطلوب")
+    elif cmd in ("id_panel", "identity"):
         if not data.get("channel_id"):
             raise HTTPException(status_code=400, detail="روم الهوية مطلوب")
         if not roles:
@@ -535,6 +605,9 @@ def _validate_command_requirements(cmd: str, data: Dict[str, Any]) -> None:
 @router.post("/api/dashboard/command")
 def enqueue_dashboard_command(payload: DashboardCommandPayload, session: Dict[str, Any] = Depends(_get_session_dep)):
     global _CMD_SEQ
+    gid = str(payload.guild_id).strip()
+    _check_guild_access(session, gid)
+
     cmd = payload.command.strip()
     data = dict(payload.data or {})
     if payload.channel_id and not data.get("channel_id"):
@@ -545,7 +618,7 @@ def enqueue_dashboard_command(payload: DashboardCommandPayload, session: Dict[st
     cmd_id = f"cmd_{int(time.time())}_{_CMD_SEQ}"
     item = {
         "id": cmd_id,
-        "guild_id": str(payload.guild_id).strip(),
+        "guild_id": gid,
         "command": cmd,
         "channel_id": str(data.get("channel_id") or ""),
         "data": data,
