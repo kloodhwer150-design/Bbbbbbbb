@@ -5,7 +5,7 @@ import re
 import secrets
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
@@ -98,11 +98,28 @@ def _is_owner(user: dict[str, Any]) -> bool:
     return str(user.get("id")) == OWNER_ID or str(user.get("username", "")).lower() == OWNER_HANDLE
 
 
+def _compute_expiry(duration_type: str, custom_date: str = "") -> str:
+    now = datetime.now(timezone.utc)
+    if duration_type == "permanent":
+        return ""
+    if duration_type == "month":
+        return (now + timedelta(days=30)).date().isoformat()
+    if duration_type == "week":
+        return (now + timedelta(days=7)).date().isoformat()
+    if duration_type == "day":
+        return (now + timedelta(days=1)).date().isoformat()
+    if duration_type == "custom":
+        return custom_date.strip()
+    return ""
+
+
 def _is_subscription_active(sub: dict[str, Any] | None) -> bool:
     if not sub:
         return True
     if sub.get("status") != "active":
         return False
+    if sub.get("duration_type") == "permanent":
+        return True
     exp = sub.get("expires_at")
     if exp:
         try:
@@ -139,11 +156,93 @@ def _get_session(request: Request, store: dict[str, Any]) -> dict[str, Any] | No
     return sess
 
 
+def _build_panel_message(command: str, guild_id: str, data: dict[str, Any]) -> dict[str, Any]:
+    titles = {
+        "identity": ("🪪 لوحة الهوية", "اضغط على الزر لإصدار هويتك وتعيين الرتب المعتمدة.", 0x3B82F6, "إصدار هوية"),
+        "welcome": ("🛬 لوحة الترحيب", str(data.get("message") or "أهلاً بك في السيرفر!"), 0x22C55E, "تأكيد الدخول"),
+        "ticket_panel": ("🎫 مركز التذاكر", str(data.get("welcome_msg") or "اختر القسم المناسب لفتح تذكرة."), 0xF5C451, "فتح تذكرة"),
+        "bank_panel": ("🏦 البنك المركزي", "خدمات المواطنين: إيداع، سحب، تحويل، كشف حساب.", 0xEAB308, "دخول البنك"),
+        "bank_admin_panel": ("🏦 إدارة البنك", "لوحة التحكم الإدارية للبنك والرتب المعتمدة.", 0xD97706, "إدارة الحسابات"),
+        "interior_panel": ("👮 شؤون الداخلية", "إصدار المخالفات ومتابعة البلاغات العسكرية.", 0x1D4ED8, "تحرير مخالفة"),
+        "phone_panel": ("📱 الجوال", "إدارة الاتصالات والرسائل داخل السيرفر.", 0x06B6D4, "فتح الجوال"),
+        "announce_panel": ("📣 إرسال الإعلانات", "نشر إعلان منسق إلى الروم المخصص.", 0xF97316, "إرسال إعلان"),
+    }
+    title, desc, color, btn_label = titles.get(
+        command,
+        (f"ORINA BOT — {command}", "تم تجهيز النموذج من لوحة التحكم.", 0xF5C451, "تشغيل"),
+    )
+    fields: list[dict[str, Any]] = []
+    if command == "identity":
+        roles = data.get("roles") or []
+        fields = [
+            {"name": "البداية", "value": str(data.get("start") or "—"), "inline": True},
+            {"name": "الرتبة الإلزامية", "value": f"<@&{roles[0]}>" if roles and roles[0] else "—", "inline": True},
+            {"name": "الرتب الإضافية", "value": " ".join(f"<@&{r}>" for r in roles[1:] if r) or "—", "inline": False},
+        ]
+    elif command == "welcome":
+        roles = data.get("roles") or []
+        fields = [{"name": "الرتب", "value": " ".join(f"<@&{r}>" for r in roles if r) or "—", "inline": False}]
+    elif command == "ticket_panel":
+        depts = data.get("departments") or []
+        fields = [
+            {"name": "الكتاقوري", "value": f"<#{data.get('category')}>" if data.get("category") else "—", "inline": True},
+            {"name": "اللوق", "value": f"<#{data.get('log_channel')}>" if data.get("log_channel") else "—", "inline": True},
+            {"name": "الأقسام", "value": " • ".join(depts) or "—", "inline": False},
+        ]
+    elif command == "bank_admin_panel":
+        roles = data.get("admin_roles") or []
+        fields = [{"name": "رتب الإدارة", "value": " ".join(f"<@&{r}>" for r in roles if r) or "—", "inline": False}]
+    elif command == "interior_panel":
+        roles = data.get("officer_roles") or []
+        fields = [{"name": "رتب العسكري", "value": " ".join(f"<@&{r}>" for r in roles if r) or "—", "inline": False}]
+    elif command == "announce_panel":
+        fields = [
+            {"name": "روم البانل", "value": f"<#{data.get('panel_channel')}>" if data.get("panel_channel") else "—", "inline": True},
+            {"name": "روم الإعلان", "value": f"<#{data.get('post_channel')}>" if data.get("post_channel") else "—", "inline": True},
+        ]
+
+    components: list[dict[str, Any]] = []
+    if command == "ticket_panel" and (data.get("departments") or []):
+        options = [
+            {"label": str(d)[:100], "value": f"dept_{i}"}
+            for i, d in enumerate((data.get("departments") or [])[:7])
+        ]
+        components.append({
+            "type": 1,
+            "components": [{
+                "type": 3,
+                "custom_id": f"orina_select_{command}_{guild_id}",
+                "placeholder": "اختر قسم التذكرة...",
+                "options": options,
+            }],
+        })
+    components.append({
+        "type": 1,
+        "components": [{
+            "type": 2,
+            "style": 1,
+            "label": btn_label,
+            "custom_id": f"orina_btn_{command}_{guild_id}",
+        }],
+    })
+
+    return {
+        "embeds": [{
+            "title": title,
+            "description": desc,
+            "color": color,
+            "fields": fields,
+            "footer": {"text": f"ORINA BOT • Guild {guild_id}"},
+        }],
+        "components": components,
+    }
+
+
 async def _discord_post_message(channel_id: str, payload: dict[str, Any]) -> dict[str, Any]:
     headers = _bot_headers()
     cid = _snowflake(channel_id)
     if not headers:
-        return {"ok": False, "error": "DISCORD_BOT_TOKEN غير مضبوط في Render"}
+        return {"ok": False, "error": "DISCORD_BOT_TOKEN غير مضبوط"}
     if not cid:
         return {"ok": False, "error": "معرف الروم غير صالح"}
     async with httpx.AsyncClient(timeout=15.0) as client:
@@ -152,12 +251,7 @@ async def _discord_post_message(channel_id: str, payload: dict[str, Any]) -> dic
             headers={**headers, "Content-Type": "application/json"},
             json=payload,
         )
-        txt = ""
-        try:
-            txt = res.text[:250]
-        except Exception:
-            pass
-        return {"ok": res.status_code in (200, 201), "status": res.status_code, "detail": txt}
+        return {"ok": res.status_code in (200, 201), "status": res.status_code, "detail": res.text[:250]}
 
 
 async def _discord_patch_avatar(avatar_data_url: str) -> dict[str, Any]:
@@ -183,56 +277,6 @@ async def _discord_patch_avatar(avatar_data_url: str) -> dict[str, Any]:
         return {"ok": res.status_code == 200, "status": res.status_code}
 
 
-def _build_discord_payload(command: str, guild_id: str, data: dict[str, Any]) -> dict[str, Any]:
-    fields: list[dict[str, Any]] = []
-    if command == "identity":
-        roles = data.get("roles") or []
-        fields = [
-            {"name": "بداية الهويات", "value": str(data.get("start") or "—"), "inline": True},
-            {"name": "الرتبة الإلزامية", "value": f"<@&{roles[0]}>" if roles and roles[0] else "—", "inline": True},
-            {"name": "الرتب الإضافية", "value": " ".join(f"<@&{r}>" for r in roles[1:] if r) or "—", "inline": False},
-        ]
-    elif command == "welcome":
-        roles = data.get("roles") or []
-        fields = [
-            {"name": "الرسالة", "value": str(data.get("message") or "—")[:900], "inline": False},
-            {"name": "رتب الترحيب", "value": " ".join(f"<@&{r}>" for r in roles if r) or "—", "inline": False},
-        ]
-    elif command == "ticket_panel":
-        depts = data.get("departments") or []
-        fields = [
-            {"name": "الكتاقوري", "value": f"<#{data.get('category')}>" if data.get("category") else "—", "inline": True},
-            {"name": "رتبة الإدارة", "value": f"<@&{data.get('admin_role')}>" if data.get("admin_role") else "—", "inline": True},
-            {"name": "لوق التكت", "value": f"<#{data.get('log_channel')}>" if data.get("log_channel") else "—", "inline": True},
-            {"name": "الأقسام", "value": " | ".join(depts) or "—", "inline": False},
-        ]
-    elif command == "bank_panel":
-        fields = [{"name": "الأمر", "value": "/05_bank_panel", "inline": True}]
-    elif command == "bank_admin_panel":
-        roles = data.get("admin_roles") or []
-        fields = [{"name": "رتب الإدارة", "value": " ".join(f"<@&{r}>" for r in roles if r) or "—", "inline": False}]
-    elif command == "interior_panel":
-        roles = data.get("officer_roles") or []
-        fields = [{"name": "رتب العسكري", "value": " ".join(f"<@&{r}>" for r in roles if r) or "—", "inline": False}]
-    elif command == "phone_panel":
-        fields = [{"name": "الأمر", "value": "/08_phone_panel", "inline": True}]
-    elif command == "announce_panel":
-        fields = [
-            {"name": "روم البانل", "value": f"<#{data.get('panel_channel')}>" if data.get("panel_channel") else "—", "inline": True},
-            {"name": "روم الإعلان", "value": f"<#{data.get('post_channel')}>" if data.get("post_channel") else "—", "inline": True},
-        ]
-
-    return {
-        "embeds": [{
-            "title": f"ORINA BOT — {command}",
-            "description": f"تم إرسال إعدادات السيرفر `{guild_id}` من لوحة التحكم.",
-            "color": 0xF5C451,
-            "fields": fields,
-            "timestamp": _now_iso(),
-        }]
-    }
-
-
 class CommandPayload(BaseModel):
     guild_id: str = "default"
     command: str
@@ -255,9 +299,12 @@ class InboxPayload(BaseModel):
 class SubscriptionPayload(BaseModel):
     guild_id: str
     guild_name: str = ""
+    member_id: str = ""
+    member_label: str = ""
     plan: str = "pro"
+    duration_type: str = "month"  # permanent | month | week | day | custom
+    custom_expires_at: str = ""
     status: str = "active"
-    expires_at: str = ""
     note: str = ""
 
 
@@ -508,10 +555,13 @@ async def api_command(payload: CommandPayload, request: Request):
 
     target_ch = payload.channel_id or data.get("panel_channel") or data.get("channel") or data.get("log_channel") or ""
     discord_res: dict[str, Any] = {"ok": False, "error": "لا يوجد روم محدد للإرسال"}
-    if _snowflake(target_ch):
+    if _snowflake(target_ch) and cmd in (
+        "identity", "welcome", "ticket_panel", "bank_panel",
+        "bank_admin_panel", "interior_panel", "phone_panel", "announce_panel"
+    ):
         discord_res = await _discord_post_message(
             str(target_ch),
-            _build_discord_payload(cmd, gid, data),
+            _build_panel_message(cmd, gid, data),
         )
 
     return {"ok": True, "queued": queue_item, "discord": discord_res}
@@ -575,7 +625,7 @@ def api_owner_subscriptions(request: Request):
 
 
 @app.post("/api/owner/subscriptions")
-def api_owner_subscriptions_save(payload: SubscriptionPayload, request: Request):
+async def api_owner_subscriptions_save(payload: SubscriptionPayload, request: Request):
     store = _load_store()
     sess = _get_session(request, store)
     if not sess:
@@ -587,17 +637,40 @@ def api_owner_subscriptions_save(payload: SubscriptionPayload, request: Request)
     if not gid:
         raise HTTPException(status_code=400, detail="أدخل معرف السيرفر (Guild ID)")
 
+    dur = payload.duration_type if payload.duration_type in ("permanent", "month", "week", "day", "custom") else "month"
+    expires_at = _compute_expiry(dur, payload.custom_expires_at)
+
     subs = store.setdefault("subscriptions", {})
     subs[gid] = {
         "guild_id": gid,
         "guild_name": payload.guild_name.strip() or gid,
+        "member_id": re.sub(r"\D", "", payload.member_id or ""),
+        "member_label": payload.member_label.strip(),
         "plan": payload.plan.strip() or "pro",
+        "duration_type": dur,
+        "expires_at": expires_at,
         "status": payload.status if payload.status in ("active", "paused", "expired") else "active",
-        "expires_at": payload.expires_at.strip(),
         "note": payload.note.strip(),
         "updated_at": _now_iso(),
     }
     _save_store(store)
+
+    # إرسال إشعار منشن للعضو في روم الدعم الفني إن وُجد
+    notify_ch = _clean_env("SUB_LOG_CHANNEL_ID", "SUPPORT_LOG_CHANNEL_ID")
+    if _snowflake(notify_ch) and subs[gid]["member_id"]:
+        dur_ar = {"permanent": "دائم", "month": "شهر", "week": "أسبوع", "day": "يوم", "custom": "محدد"}.get(dur, dur)
+        await _discord_post_message(notify_ch, {
+            "content": f"<@{subs[gid]['member_id']}>",
+            "embeds": [{
+                "title": "💎 تفعيل اشتراك جديد",
+                "color": 0xF5C451,
+                "fields": [
+                    {"name": "السيرفر", "value": f"{subs[gid]['guild_name']} (`{gid}`)", "inline": False},
+                    {"name": "المدة", "value": dur_ar, "inline": True},
+                    {"name": "الانتهاء", "value": expires_at or "دائم", "inline": True},
+                ],
+            }],
+        })
     return {"ok": True, "subscription": subs[gid]}
 
 
@@ -688,7 +761,7 @@ DASHBOARD_HTML = """<!doctype html>
     * { box-sizing:border-box; }
     body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:radial-gradient(circle at 20% 5%,rgba(59,130,246,.22),transparent 45%),linear-gradient(180deg,var(--bg1),var(--bg2)); color:var(--text); min-height:100vh; }
     .hidden { display:none !important; }
-    .wrap { max-width:860px; margin:0 auto; padding:18px 14px 64px; }
+    .wrap { max-width:880px; margin:0 auto; padding:18px 14px 64px; }
     .card { background:var(--card); border:1px solid var(--line); border-radius:20px; padding:18px; margin-bottom:14px; }
     .hero { text-align:center; padding:34px 20px; }
     .badge { display:inline-block; padding:5px 14px; border-radius:999px; background:rgba(245,196,81,.15); border:1px solid rgba(245,196,81,.45); color:var(--gold); font-size:12px; font-weight:700; margin-bottom:12px; }
@@ -706,8 +779,6 @@ DASHBOARD_HTML = """<!doctype html>
     .preview { margin-top:10px; max-width:220px; max-height:150px; border-radius:12px; border:1px solid var(--line); object-fit:cover; display:block; }
     .grid2 { display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); }
     .toast { position:fixed; bottom:18px; left:18px; right:18px; max-width:460px; margin:0 auto; background:#0f172a; border:1px solid var(--gold); padding:12px; border-radius:12px; text-align:center; z-index:200; }
-    table { width:100%; border-collapse:collapse; margin-top:10px; }
-    th, td { border-bottom:1px solid var(--line); padding:8px; text-align:right; font-size:13px; }
     .drawer-backdrop { position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:120; }
     .drawer { position:fixed; top:0; right:0; width:min(340px,88vw); height:100vh; background:#07132b; border-left:1px solid var(--line); padding:16px; overflow-y:auto; z-index:130; display:flex; flex-direction:column; gap:6px; }
     .drawer-title { font-size:12px; color:var(--gold); font-weight:700; margin:12px 4px 4px; }
@@ -718,7 +789,13 @@ DASHBOARD_HTML = """<!doctype html>
     .pill { display:inline-block; padding:3px 9px; border-radius:999px; font-size:11px; font-weight:700; }
     .pill.ok { background:rgba(34,197,94,.18); color:#86efac; }
     .pill.bad { background:rgba(239,68,68,.2); color:#fca5a5; }
-    .sub-hero { background:linear-gradient(135deg,rgba(245,196,81,.16),rgba(37,99,235,.18)); border:1px solid rgba(245,196,81,.35); border-radius:16px; padding:14px; margin-bottom:14px; }
+    .sub-hero { background:linear-gradient(135deg,rgba(245,196,81,.18),rgba(37,99,235,.22)); border:1px solid rgba(245,196,81,.4); border-radius:16px; padding:14px; margin-bottom:14px; }
+    .inbox-list { display:grid; gap:10px; margin-top:12px; }
+    .inbox-card { background:var(--card2); border:1px solid var(--line); border-right:4px solid var(--gold); border-radius:14px; padding:12px 14px; }
+    .inbox-card.issue { border-right-color:#ef4444; }
+    .inbox-card.suggestion { border-right-color:#38bdf8; }
+    .inbox-head { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; font-size:12px; color:var(--muted); margin-bottom:6px; }
+    .inbox-title { font-weight:800; font-size:14px; margin-bottom:4px; }
   </style>
 </head>
 <body>
@@ -731,7 +808,7 @@ DASHBOARD_HTML = """<!doctype html>
     <div id="drawerItems"></div>
     <div id="ownerDrawerSection" class="hidden">
       <div class="drawer-title">ملك الداشبورد</div>
-      <button class="nav-item" id="nav-subscriptions" onclick="selectTab('subscriptions')">الاشتراكات 💎</button>
+      <button class="nav-item" id="nav-subscriptions" onclick="selectTab('subscriptions')">لوحة الاشتراك 💎</button>
       <button class="nav-item" id="nav-owner_inbox" onclick="selectTab('owner_inbox')">الاقتراحات والشكاوى والتقييمات 📥</button>
       <button class="nav-item" id="nav-support_members" onclick="selectTab('support_members')">أعضاء سيرفر الدعم الفني 👥</button>
     </div>
@@ -790,7 +867,7 @@ DASHBOARD_HTML = """<!doctype html>
 
     let state = {
       user: null, isOwner: false, guilds: [], guildId: "",
-      tab: "identity", configs: {}, inbox: [], supportMembers: [], subscriptions: {}
+      tab: "identity", configs: {}, inbox: [], supportMembers: [], subscriptions: {}, inboxFilter: "all"
     };
 
     function toast(msg) {
@@ -840,7 +917,7 @@ DASHBOARD_HTML = """<!doctype html>
       state.tab = tab;
       toggleDrawer(false);
       renderDrawer();
-      if (tab === "subscriptions" && state.isOwner) await loadSubscriptions();
+      if (tab === "subscriptions" && state.isOwner) { await loadSupportMembers(); await loadSubscriptions(); }
       if (tab === "owner_inbox" && state.isOwner) await loadOwnerInbox();
       if (tab === "support_members" && state.isOwner) await loadSupportMembers();
       renderPanel();
@@ -873,80 +950,101 @@ DASHBOARD_HTML = """<!doctype html>
       document.getElementById("guildsView").classList.remove("hidden");
     }
 
+    function toggleCustomExpiry() {
+      const d = document.getElementById("sub_dur")?.value;
+      document.getElementById("sub_custom_wrap")?.classList.toggle("hidden", d !== "custom");
+    }
+
     function renderPanel() {
       const host = document.getElementById("panelHost");
       const t = state.tab;
       if (t === "identity") {
         const c = gcfg("identity");
         const roles = c.roles || Array(6).fill("");
-        host.innerHTML = `<div class="card">
-          <h3>الهوية 🪪</h3>
-          <label>روم الهوية</label><select id="id_ch">${channelOpts(c.channel)}</select>
-          <label>بداية الهويات</label><input id="id_start" value="${c.start||""}" placeholder="1000" />
-          <label>الرتب (1 إلزامي + 5 اختياري)</label>
-          <div class="grid2">
-            ${roles.slice(0,6).map((r,i)=>`<div><label>رتبة ${i+1} ${i===0?'(إلزامي)':'(اختياري)'}</label><select class="id_role_sel">${roleOpts(r,i===0)}</select></div>`).join("")}
-          </div>
-          <button class="btn gold" onclick="saveIdentity()">حفظ وإرسال</button>
-        </div>`;
+        host.innerHTML = `<div class="card"><h3>الهوية 🪪</h3><label>روم الهوية</label><select id="id_ch">${channelOpts(c.channel)}</select><label>بداية الهويات</label><input id="id_start" value="${c.start||""}" placeholder="1000" /><label>الرتب (1 إلزامي + 5 اختياري)</label><div class="grid2">${roles.slice(0,6).map((r,i)=>`<div><label>رتبة ${i+1} ${i===0?'(إلزامي)':'(اختياري)'}</label><select class="id_role_sel">${roleOpts(r,i===0)}</select></div>`).join("")}</div><button class="btn gold" onclick="saveIdentity()">إرسال نموذج الهوية</button></div>`;
       } else if (t === "welcome") {
         const c = gcfg("welcome");
         const roles = c.roles || Array(6).fill("");
-        host.innerHTML = `<div class="card">
-          <h3>الترحيب 🛬</h3>
-          <label>روم الترحيب</label><select id="w_ch">${channelOpts(c.channel)}</select>
-          <label>رسالة الترحيب</label><textarea id="w_msg" rows="3">${c.message||""}</textarea>
-          <label>رتب الترحيب (6 رتب اختيارية)</label>
-          <div class="grid2">
-            ${roles.slice(0,6).map((r,i)=>`<div><label>رتبة ${i+1} (اختياري)</label><select class="w_role_sel">${roleOpts(r,false)}</select></div>`).join("")}
-          </div>
-          <button class="btn gold" onclick="saveWelcome()">حفظ وإرسال</button>
-        </div>`;
+        host.innerHTML = `<div class="card"><h3>الترحيب 🛬</h3><label>روم الترحيب</label><select id="w_ch">${channelOpts(c.channel)}</select><label>رسالة الترحيب</label><textarea id="w_msg" rows="3">${c.message||""}</textarea><label>رتب الترحيب (6 رتب اختيارية)</label><div class="grid2">${roles.slice(0,6).map((r,i)=>`<div><label>رتبة ${i+1} (اختياري)</label><select class="w_role_sel">${roleOpts(r,false)}</select></div>`).join("")}</div><button class="btn gold" onclick="saveWelcome()">إرسال نموذج الترحيب</button></div>`;
       } else if (t === "ticket") {
         const c = gcfg("ticket_panel");
         const depts = c.departments || [""];
         const extras = c.extra_fields || Array(15).fill("");
-        host.innerHTML = `<div class="card"><h3>التكت 🎫 — /16_ticket_panel (20 فراغ)</h3><div class="grid2"><div><label>1. تحديد الكتاقوري</label><select id="tk_cat">${channelOpts(c.category)}</select></div><div><label>2. رتبة الإدارة</label><select id="tk_role">${roleOpts(c.admin_role,false)}</select></div><div><label>3. لوق التكت</label><select id="tk_log">${channelOpts(c.log_channel)}</select></div><div><label>4. رسالة ترحيب التكت</label><input id="tk_wel" value="${c.welcome_msg||""}" /></div></div><label>5. أسماء الأقسام (الحد الأقصى 7)</label><div id="tk_depts">${depts.slice(0,7).map((d,i)=>`<input class="tk_dept_in" value="${d||""}" placeholder="قسم ${i+1}" />`).join("")}</div><button class="btn ghost" onclick="addDept()">إضافة قسم</button><div class="grid2" style="margin-top:8px;">${extras.slice(0,15).map((x,i)=>`<div><label>فراغ ${i+6}</label><input class="tk_ex_in" value="${x||""}" /></div>`).join("")}</div><button class="btn gold" onclick="saveTicket()">حفظ وإرسال</button></div>`;
+        host.innerHTML = `<div class="card"><h3>التكت 🎫 — /16_ticket_panel (20 فراغ)</h3><div class="grid2"><div><label>1. تحديد الكتاقوري</label><select id="tk_cat">${channelOpts(c.category)}</select></div><div><label>2. رتبة الإدارة</label><select id="tk_role">${roleOpts(c.admin_role,false)}</select></div><div><label>3. لوق التكت</label><select id="tk_log">${channelOpts(c.log_channel)}</select></div><div><label>4. رسالة ترحيب التكت</label><input id="tk_wel" value="${c.welcome_msg||""}" /></div></div><label>5. أسماء الأقسام (الحد الأقصى 7)</label><div id="tk_depts">${depts.slice(0,7).map((d,i)=>`<input class="tk_dept_in" value="${d||""}" placeholder="قسم ${i+1}" />`).join("")}</div><button class="btn ghost" onclick="addDept()">إضافة قسم</button><div class="grid2" style="margin-top:8px;">${extras.slice(0,15).map((x,i)=>`<div><label>فراغ ${i+6}</label><input class="tk_ex_in" value="${x||""}" /></div>`).join("")}</div><button class="btn gold" onclick="saveTicket()">إرسال نموذج التكت</button></div>`;
       } else if (t === "autoreply") {
         const c = gcfg("autoreply");
         host.innerHTML = `<div class="card"><h3>الرد التلقائي 🤖</h3><label>الكلمة</label><input id="ar_k" value="${c.trigger||""}" /><label>الرد</label><textarea id="ar_v" rows="3">${c.response||""}</textarea><button class="btn gold" onclick="sendCmd('autoreply',{trigger:val('ar_k'),response:val('ar_v')})">حفظ</button></div>`;
       } else if (t === "bank") {
         const cCitizen = gcfg("bank_panel"), cAdmin = gcfg("bank_admin_panel"), roles = cAdmin.admin_roles || [""];
-        host.innerHTML = `<div class="card"><h3>البنك 🏦</h3><label>خدمات المواطنين — /05_bank_panel</label><select id="bk_c_ch">${channelOpts(cCitizen.channel)}</select><button class="btn gold" onclick="sendCmd('bank_panel',{channel:val('bk_c_ch')},val('bk_c_ch'))">إرسال /05_bank_panel</button><hr style="border-color:var(--line);margin:18px 0;" /><label>إدارة البنك — /06_bank_admin_panel</label><select id="bk_a_ch">${channelOpts(cAdmin.channel)}</select><label>رتب الصلاحيات (حد أقصى 5 — الأول إلزامي)</label><div id="bk_roles">${roles.slice(0,5).map((r,i)=>`<select class="bk_role_sel">${roleOpts(r,i===0)}</select>`).join("")}</div><button class="btn ghost" onclick="addRoleSelect('bk_roles',5,'bk_role_sel')">إضافة رتبة</button><button class="btn gold" onclick="saveBankAdmin()">إرسال /06_bank_admin_panel</button></div>`;
+        host.innerHTML = `<div class="card"><h3>البنك 🏦</h3><label>خدمات المواطنين — /05_bank_panel</label><select id="bk_c_ch">${channelOpts(cCitizen.channel)}</select><button class="btn gold" onclick="sendCmd('bank_panel',{channel:val('bk_c_ch')},val('bk_c_ch'))">إرسال نموذج /05_bank_panel</button><hr style="border-color:var(--line);margin:18px 0;" /><label>إدارة البنك — /06_bank_admin_panel</label><select id="bk_a_ch">${channelOpts(cAdmin.channel)}</select><label>رتب الصلاحيات (حد أقصى 5 — الأول إلزامي)</label><div id="bk_roles">${roles.slice(0,5).map((r,i)=>`<select class="bk_role_sel">${roleOpts(r,i===0)}</select>`).join("")}</div><button class="btn ghost" onclick="addRoleSelect('bk_roles',5,'bk_role_sel')">إضافة رتبة</button><button class="btn gold" onclick="saveBankAdmin()">إرسال نموذج /06_bank_admin_panel</button></div>`;
       } else if (t === "interior") {
         const c = gcfg("interior_panel"), roles = c.officer_roles || [""];
-        host.innerHTML = `<div class="card"><h3>شؤون الداخليه 👮</h3><label>رتبة العسكري (حد أقصى 5 — الأول إلزامي)</label><div id="in_roles">${roles.slice(0,5).map((r,i)=>`<select class="in_role_sel">${roleOpts(r,i===0)}</select>`).join("")}</div><button class="btn ghost" onclick="addRoleSelect('in_roles',5,'in_role_sel')">إضافة رتبة عسكري</button><label>روم إرسال بانل المخالفة</label><select id="in_ch">${channelOpts(c.channel)}</select><button class="btn gold" onclick="saveInterior()">إرسال</button></div>`;
+        host.innerHTML = `<div class="card"><h3>شؤون الداخليه 👮</h3><label>رتبة العسكري (حد أقصى 5 — الأول إلزامي)</label><div id="in_roles">${roles.slice(0,5).map((r,i)=>`<select class="in_role_sel">${roleOpts(r,i===0)}</select>`).join("")}</div><button class="btn ghost" onclick="addRoleSelect('in_roles',5,'in_role_sel')">إضافة رتبة عسكري</button><label>روم إرسال بانل المخالفة</label><select id="in_ch">${channelOpts(c.channel)}</select><button class="btn gold" onclick="saveInterior()">إرسال نموذج الداخلية</button></div>`;
       } else if (t === "phone") {
         const c = gcfg("phone_panel");
-        host.innerHTML = `<div class="card"><h3>الجوال 📱 — /08_phone_panel</h3><label>تحديد الروم</label><select id="ph_ch">${channelOpts(c.channel)}</select><button class="btn gold" onclick="sendCmd('phone_panel',{channel:val('ph_ch')},val('ph_ch'))">إرسال</button></div>`;
+        host.innerHTML = `<div class="card"><h3>الجوال 📱 — /08_phone_panel</h3><label>تحديد الروم</label><select id="ph_ch">${channelOpts(c.channel)}</select><button class="btn gold" onclick="sendCmd('phone_panel',{channel:val('ph_ch')},val('ph_ch'))">إرسال نموذج الجوال</button></div>`;
       } else if (t === "announce") {
         const c = gcfg("announce_panel");
-        host.innerHTML = `<div class="card"><h3>ارسل إعلانك 📣 — /17_announce_panel</h3><label>روم إرسال البانل</label><select id="an_p">${channelOpts(c.panel_channel)}</select><label>روم إرسال الإعلان</label><select id="an_s">${channelOpts(c.post_channel)}</select><button class="btn gold" onclick="sendCmd('announce_panel',{panel_channel:val('an_p'),post_channel:val('an_s')},val('an_p'))">إرسال</button></div>`;
+        host.innerHTML = `<div class="card"><h3>ارسل إعلانك 📣 — /17_announce_panel</h3><label>روم إرسال البانل</label><select id="an_p">${channelOpts(c.panel_channel)}</select><label>روم إرسال الإعلان</label><select id="an_s">${channelOpts(c.post_channel)}</select><button class="btn gold" onclick="sendCmd('announce_panel',{panel_channel:val('an_p'),post_channel:val('an_s')},val('an_p'))">إرسال نموذج الإعلان</button></div>`;
       } else if (t === "prime") {
         host.innerHTML = `<div class="card"><h3>البرايم ✨</h3><label>صورة من المعرض فقط</label><input type="file" accept="image/*" onchange="fileToDataUrl(this,u=>{window._prImg=u;document.getElementById('pr_prev').src=u;})" /><img id="pr_prev" class="preview" /><button class="btn gold" onclick="savePrimeAvatar()">تطبيق الصورة</button></div>`;
       } else if (t === "subscriptions") {
+        const members = state.supportMembers || [];
         const rows = Object.values(state.subscriptions || {});
+        const durMap = { permanent: "دائم", month: "شهر", week: "أسبوع", day: "يوم", custom: "محدد" };
         host.innerHTML = `<div class="card">
           <div class="sub-hero">
-            <h3 style="margin:0 0 4px;color:var(--gold);">نظام الاشتراكات 💎</h3>
-            <div style="font-size:13px;color:var(--muted);">إدارة باقات السيرفرات وتفعيل أو إيقاف الإرسال</div>
+            <h3 style="margin:0 0 4px;color:var(--gold);">لوحة الاشتراك 💎</h3>
+            <div style="font-size:13px;color:var(--muted);">منشن عضو من قائمة الدعم الفني + تحديد مدة الاشتراك</div>
           </div>
           <div class="grid2">
-            <div><label>معرف السيرفر (Guild ID)</label><input id="sub_gid" value="${state.guildId||""}" placeholder="123456789012345678" /></div>
+            <div>
+              <label>منشن العضو (قائمة)</label>
+              <select id="sub_member">
+                <option value="">— اختر عضوًا لمنشنته —</option>
+                ${members.map(m=>`<option value="${m.id}" data-label="${m.global_name} (@${m.username})">@${m.username} — ${m.global_name}</option>`).join("")}
+              </select>
+            </div>
+            <div>
+              <label>مدة الاشتراك</label>
+              <select id="sub_dur" onchange="toggleCustomExpiry()">
+                <option value="permanent">دائم</option>
+                <option value="month" selected>شهر</option>
+                <option value="week">أسبوع</option>
+                <option value="day">يوم</option>
+                <option value="custom">محدد</option>
+              </select>
+            </div>
+            <div id="sub_custom_wrap" class="hidden">
+              <label>تاريخ محدد (YYYY-MM-DD)</label>
+              <input id="sub_custom_exp" placeholder="2027-06-01" />
+            </div>
+            <div><label>معرف السيرفر (Guild ID)</label><input id="sub_gid" value="${state.guildId||""}" /></div>
             <div><label>اسم السيرفر</label><input id="sub_name" value="${currentGuild().name||""}" /></div>
-            <div><label>الباقة</label><select id="sub_plan"><option value="basic">Basic</option><option value="pro" selected>Pro</option><option value="vip">VIP</option></select></div>
             <div><label>الحالة</label><select id="sub_status"><option value="active">active</option><option value="paused">paused</option><option value="expired">expired</option></select></div>
-            <div><label>تاريخ الانتهاء (اختياري YYYY-MM-DD)</label><input id="sub_exp" placeholder="2027-12-31" /></div>
-            <div><label>ملاحظة</label><input id="sub_note" /></div>
           </div>
-          <button class="btn gold" onclick="saveSubscription()">حفظ / تحديث الاشتراك</button>
-          <table><thead><tr><th>السيرفر</th><th>الباقة</th><th>الحالة</th><th>الانتهاء</th><th>إجراء</th></tr></thead><tbody>
-            ${rows.map(s=>`<tr><td>${s.guild_name}<br><span style="font-size:11px;color:var(--muted);">${s.guild_id}</span></td><td>${s.plan}</td><td><span class="pill ${s.status==='active'?'ok':'bad'}">${s.status}</span></td><td>${s.expires_at||'-'}</td><td><button class="btn danger" style="margin:0;padding:6px 10px;width:auto;" onclick="deleteSubscription('${s.guild_id}')">حذف</button></td></tr>`).join("") || `<tr><td colspan="5">لا توجد اشتراكات مسجلة</td></tr>`}
-          </tbody></table>
+          <button class="btn gold" onclick="saveSubscription()">حفظ وتفعيل الاشتراك</button>
+          <div class="inbox-list">
+            ${rows.map(s=>`<div class="inbox-card"><div class="inbox-head"><span>${s.member_id ? `<strong style="color:var(--gold);">@${s.member_id}</strong> (${s.member_label||""})` : "بدون منشن"}</span><span class="pill ${s.status==='active'?'ok':'bad'}">${durMap[s.duration_type]||s.duration_type} • ${s.status}</span></div><div class="inbox-title">${s.guild_name} <span style="font-size:12px;color:var(--muted);">(${s.guild_id})</span></div><div style="font-size:12px;color:var(--muted);">الانتهاء: ${s.expires_at||"دائم"}</div><button class="btn danger" style="margin-top:8px;padding:7px 10px;width:auto;" onclick="deleteSubscription('${s.guild_id}')">إزالة الاشتراك</button></div>`).join("") || `<div style="color:var(--muted);margin-top:10px;">لا توجد اشتراكات حالياً.</div>`}
+          </div>
         </div>`;
       } else if (t === "owner_inbox") {
         const kindLabel = { rating: "تقييم 🤍", issue: "شكوى ⚠️", suggestion: "اقتراح 🗳️" };
-        host.innerHTML = `<div class="card"><h3>الاقتراحات والشكاوى والتقييمات 📥</h3><table><thead><tr><th>النوع</th><th>المرسل</th><th>التقييم</th><th>النص</th></tr></thead><tbody>${(state.inbox||[]).map(x=>`<tr><td>${kindLabel[x.kind]||x.kind}</td><td>${x.sender}</td><td>${x.stars?x.stars+" ★":"-"}</td><td>${x.title} — ${x.message}</td></tr>`).join("")||`<tr><td colspan="4">لا توجد رسائل</td></tr>`}</tbody></table></div>`;
+        const filtered = (state.inbox || []).filter(x => state.inboxFilter === "all" || x.kind === state.inboxFilter);
+        host.innerHTML = `<div class="card">
+          <div class="topbar">
+            <h3 style="margin:0;">الاقتراحات والشكاوى والتقييمات 📥</h3>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="menu-btn" onclick="setInboxFilter('all')">الكل</button>
+              <button class="menu-btn" onclick="setInboxFilter('suggestion')">اقتراحات</button>
+              <button class="menu-btn" onclick="setInboxFilter('issue')">شكاوى</button>
+              <button class="menu-btn" onclick="setInboxFilter('rating')">تقييمات</button>
+            </div>
+          </div>
+          <div class="inbox-list">
+            ${filtered.map(x=>`<div class="inbox-card ${x.kind||""}"><div class="inbox-head"><strong>${kindLabel[x.kind]||x.kind}</strong><span>${x.sender}</span><span>${x.stars?x.stars+" ★":""}</span></div><div class="inbox-title">${x.title||"بدون عنوان"}</div><div>${x.message||""}</div></div>`).join("") || `<div style="color:var(--muted);margin-top:10px;">لا توجد رسائل مطابقة.</div>`}
+          </div>
+        </div>`;
       } else if (t === "support_members") {
         const members = state.supportMembers || [];
         host.innerHTML = `<div class="card"><h3>أعضاء سيرفر الدعم الفني 👥</h3><select id="support_member_select"><option value="">— اختر عضوًا (${members.length}) —</option>${members.map(m=>`<option value="${m.id}">${m.global_name} (@${m.username})</option>`).join("")}</select></div>`;
@@ -957,6 +1055,7 @@ DASHBOARD_HTML = """<!doctype html>
       }
     }
 
+    function setInboxFilter(f) { state.inboxFilter = f; renderPanel(); }
     function val(id) { return document.getElementById(id)?.value?.trim() || ""; }
     function addDept() { const box=document.getElementById("tk_depts"); const n=box.querySelectorAll("input").length; if(n>=7) return toast("الحد الأقصى 7"); const inp=document.createElement("input"); inp.className="tk_dept_in"; inp.placeholder=`قسم ${n+1}`; box.appendChild(inp); }
     function addRoleSelect(boxId,max,cls) { const box=document.getElementById(boxId); const n=box.querySelectorAll("select").length; if(n>=max) return toast(`الحد الأقصى ${max}`); const sel=document.createElement("select"); sel.className=cls; sel.innerHTML=roleOpts("",false); box.appendChild(sel); }
@@ -966,12 +1065,10 @@ DASHBOARD_HTML = """<!doctype html>
       if (!roles[0]) return toast("الرتبة الأولى في الهوية إلزامية");
       sendCmd("identity", { channel: val("id_ch"), start: val("id_start"), roles }, val("id_ch"));
     }
-
     function saveWelcome() {
       const roles = [...document.querySelectorAll(".w_role_sel")].map(s=>s.value.trim());
       sendCmd("welcome", { channel: val("w_ch"), message: val("w_msg"), roles }, val("w_ch"));
     }
-
     function saveTicket() { sendCmd("ticket_panel",{category:val("tk_cat"),admin_role:val("tk_role"),log_channel:val("tk_log"),welcome_msg:val("tk_wel"),departments:[...document.querySelectorAll(".tk_dept_in")].map(i=>i.value.trim()).filter(Boolean).slice(0,7),extra_fields:[...document.querySelectorAll(".tk_ex_in")].map(i=>i.value.trim()).slice(0,15)},val("tk_log")||val("tk_cat")); }
     function saveBankAdmin() { const roles=[...document.querySelectorAll(".bk_role_sel")].map(s=>s.value.trim()).filter(Boolean).slice(0,5); if(!roles.length) return toast("الرتبة الأولى إلزامية"); sendCmd("bank_admin_panel",{channel:val("bk_a_ch"),admin_roles:roles},val("bk_a_ch")); }
     function saveInterior() { const roles=[...document.querySelectorAll(".in_role_sel")].map(s=>s.value.trim()).filter(Boolean).slice(0,5); if(!roles.length) return toast("رتبة العسكري الأولى إلزامية"); sendCmd("interior_panel",{channel:val("in_ch"),officer_roles:roles},val("in_ch")); }
@@ -982,8 +1079,8 @@ DASHBOARD_HTML = """<!doctype html>
       if (!res.ok) return toast(out.detail || "تعذر الحفظ");
       state.configs[state.guildId] = state.configs[state.guildId]||{};
       state.configs[state.guildId][command] = data;
-      if (out.discord?.ok) toast("تم الحفظ والإرسال إلى الديسكورد");
-      else toast(`تم الحفظ (${out.discord?.error || 'بانتظار البوت'})`);
+      if (out.discord?.ok) toast("تم إرسال النموذج إلى الديسكورد");
+      else toast(`تمت الإضافة للطابور (${out.discord?.error || 'بانتظار البوت'})`);
     }
 
     async function savePrimeAvatar() { if(!window._prImg) return toast("اختر صورة من المعرض"); const res=await fetch("/api/prime/avatar",{method:"POST",headers:{"Content-Type":"application/json"},credentials:"include",body:JSON.stringify({avatar_data_url:window._prImg})}); toast(res.ok?"تم التحديث":"تعذر التحديث"); }
@@ -993,9 +1090,19 @@ DASHBOARD_HTML = """<!doctype html>
     async function loadSubscriptions() { const sr=await fetch("/api/owner/subscriptions",{credentials:"include"}); if(sr.ok) state.subscriptions=(await sr.json()).subscriptions||{}; }
 
     async function saveSubscription() {
+      const sel = document.getElementById("sub_member");
+      const opt = sel?.options?.[sel.selectedIndex];
       const res = await fetch("/api/owner/subscriptions", {
         method: "POST", headers: {"Content-Type":"application/json"}, credentials: "include",
-        body: JSON.stringify({ guild_id: val("sub_gid"), guild_name: val("sub_name"), plan: val("sub_plan"), status: val("sub_status"), expires_at: val("sub_exp"), note: val("sub_note") })
+        body: JSON.stringify({
+          guild_id: val("sub_gid"),
+          guild_name: val("sub_name"),
+          member_id: val("sub_member"),
+          member_label: opt?.dataset?.label || "",
+          duration_type: val("sub_dur"),
+          custom_expires_at: val("sub_custom_exp"),
+          status: val("sub_status"),
+        })
       });
       const out = await res.json().catch(()=>({}));
       if (!res.ok) return toast(out.detail || "تعذر حفظ الاشتراك");
