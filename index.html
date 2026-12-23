@@ -148,7 +148,7 @@
     function toast(msg) {
       const el = document.getElementById("toast");
       el.textContent = msg; el.classList.remove("hidden");
-      clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.add("hidden"), 3500);
+      clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.add("hidden"), 4000);
     }
 
     function setGuildsLoading(loading) {
@@ -392,13 +392,30 @@
     function saveBankAdmin() { const roles=[...document.querySelectorAll(".bk_role_sel")].map(s=>s.value.trim()).filter(Boolean).slice(0,5); if(!roles.length) return toast("الرتبة الأولى إلزامية"); sendCmd("bank_admin_panel",{channel:val("bk_a_ch"),admin_roles:roles},val("bk_a_ch")); }
     function saveInterior() { const roles=[...document.querySelectorAll(".in_role_sel")].map(s=>s.value.trim()).filter(Boolean).slice(0,5); if(!roles.length) return toast("رتبة العسكري الأولى إلزامية"); sendCmd("interior_panel",{channel:val("in_ch"),officer_roles:roles},val("in_ch")); }
 
+    async function pollCommandResponse(commandId) {
+      for (let i = 0; i < 6; i++) {
+        await new Promise(r => setTimeout(r, 1500));
+        const ov = await fetch(`${API_BASE}/api/overview`, { credentials: "include" });
+        if (!ov.ok) continue;
+        const d = await ov.json();
+        state.botResponses = d.bot_responses || [];
+        const match = state.botResponses.find(x => x.command_id === commandId);
+        if (match) {
+          toast(match.ok ? `✅ ${match.message || "نفّذ البوت الأمر"}` : `⚠️ ${match.message || "فشل تنفيذ الأمر"}`);
+          return;
+        }
+      }
+      toast("تم إرسال الأمر للطابور — تأكد من تشغيل bot_sync_addon.py داخل bot.py");
+    }
+
     async function sendCmd(command,data,channel_id="") {
       const res = await fetch(`${API_BASE}/api/command`,{method:"POST",headers:{"Content-Type":"application/json"},credentials:"include",body:JSON.stringify({guild_id:state.guildId,command,channel_id,data})});
       const out = await res.json().catch(()=>({}));
       if (!res.ok) return toast(out.detail || "تعذر إرسال الأمر للبوت");
       state.configs[state.guildId] = state.configs[state.guildId]||{};
       state.configs[state.guildId][command] = data;
-      toast("تم إرسال الأمر للبوت لتنفيذه بأوامره الأصلية");
+      toast("جاري انتظار تنفيذ البوت...");
+      if (out.queued?.id) pollCommandResponse(out.queued.id);
     }
 
     async function savePrimeAvatar() { if(!window._prImg) return toast("اختر صورة من المعرض"); const res=await fetch(`${API_BASE}/api/prime/avatar`,{method:"POST",headers:{"Content-Type":"application/json"},credentials:"include",body:JSON.stringify({avatar_data_url:window._prImg})}); toast(res.ok?"تم التحديث":"تعذر التحديث"); }
