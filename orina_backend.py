@@ -41,11 +41,11 @@ DISCORD_REDIRECT_URI = (
 ).strip()
 FRONTEND_REDIRECT_URL = (
     os.getenv("FRONTEND_REDIRECT_URL")
-    or "https://kloodhwer150-design.github.io/Bbbbbbbb/"
+    or "https://aurina-dashboardd.onrender.com/"
 ).strip()
 ADMIN_USER_IDS = {
     x.strip()
-    for x in (os.getenv("ADMIN_USER_IDS") or "").split(",")
+    for x in (os.getenv("ADMIN_USER_IDS") or os.getenv("ADMIN_IDS") or "").split(",")
     if x.strip()
 }
 PRIME_USER_IDS = {
@@ -145,8 +145,7 @@ def _is_prime_user(user_id: str) -> bool:
     entry = PRIME_USERS.get(user_id)
     if not entry or not entry.get("active"):
         return False
-    exp = float(entry.get("expires_at", 0))
-    return exp > time.time()
+    return float(entry.get("expires_at", 0)) > time.time()
 
 
 @router.get("/auth/discord/login")
@@ -241,8 +240,7 @@ def auth_logout(response: Response):
 @router.get("/api/prime/status")
 def prime_status(session: Dict[str, Any] = Depends(_get_session_dep)):
     uid = str(session["user_id"])
-    is_admin = uid in ADMIN_USER_IDS
-    return {"prime": _is_prime_user(uid), "is_admin": is_admin}
+    return {"prime": _is_prime_user(uid), "is_admin": uid in ADMIN_USER_IDS}
 
 
 @router.post("/api/feedback")
