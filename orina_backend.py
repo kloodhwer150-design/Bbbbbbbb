@@ -12,7 +12,7 @@ from urllib.parse import urlencode
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 import httpx
 from pydantic import BaseModel, Field
 
@@ -20,6 +20,7 @@ BOT_BRAND = "𝐎𝐑𝐈𝐍𝐀 𝐁𝐎𝐓"
 DATA_DIR = Path((os.getenv("DATA_DIR") or ".").strip())
 STATE_FILE = Path((os.getenv("SYNC_STATE_FILE_PATH") or str(DATA_DIR / "orina_backend_state.json")).strip())
 SUBS_FILE = Path((os.getenv("SUBS_FILE_PATH") or str(DATA_DIR / "orina_subscriptions.json")).strip())
+LOGO_FILE = Path((os.getenv("LOGO_FILE_PATH") or str(DATA_DIR / "orina_logo.png")).strip())
 
 GUILD_ID = int((os.getenv("GUILD_ID") or "1583842545463599176").strip() or "1583842545463599176")
 CHANNEL_MAP = {
@@ -181,7 +182,24 @@ def get_bot_status() -> dict:
         "guilds_count": int(stats.get("guilds_count") or 0),
         "members_count": int(stats.get("members_count") or 0),
         "invite_url": invite_url,
+        "has_bot_token": bool(BOT_TOKEN),
     }
+
+
+@app.get("/assets/orina-logo.png")
+def orina_logo():
+    if LOGO_FILE.exists():
+        return Response(content=LOGO_FILE.read_bytes(), media_type="image/png")
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240">'
+        '<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">'
+        '<stop offset="0%" stop-color="#374151"/><stop offset="50%" stop-color="#d1d5db"/><stop offset="100%" stop-color="#1f2937"/>'
+        '</linearGradient></defs><rect width="240" height="240" rx="48" fill="url(#bg)"/>'
+        '<text x="120" y="120" text-anchor="middle" font-family="Tahoma,sans-serif" font-size="48" font-weight="900" fill="#111827">اورينا</text>'
+        '<path d="M120 148 v28 M104 160 q16 12 32 0 M84 186 q36-18 72 0" stroke="#111827" stroke-width="6" fill="none" stroke-linecap="round"/>'
+        '</svg>'
+    )
+    return Response(content=svg.encode("utf-8"), media_type="image/svg+xml")
 
 
 @app.get("/health")
@@ -248,6 +266,8 @@ async def api_guild_options(guild_id: str = str(GUILD_ID), refresh: int = 0, use
     meta = (state.get("guilds_meta") or {}).get(gid) or {}
     channels = meta.get("channels") or []
     roles = meta.get("roles") or []
+    source = "cache"
+    error = ""
 
     if BOT_TOKEN and (refresh == 1 or not channels or not roles):
         headers = {"Authorization": f"Bot {BOT_TOKEN}"}
@@ -264,12 +284,20 @@ async def api_guild_options(guild_id: str = str(GUILD_ID), refresh: int = 0, use
                     for c in ch_res.json()
                     if c.get("type") in (0, 4, 5)
                 ][:300]
+                source = "discord_api"
+            else:
+                error = f"channels_status={ch_res.status_code}"
+
             if rl_res.status_code == 200 and isinstance(rl_res.json(), list):
                 roles = [
                     {"id": str(r["id"]), "name": str(r.get("name") or ""), "type": "role"}
                     for r in rl_res.json()
                     if str(r.get("name")) != "@everyone"
                 ][:250]
+                source = "discord_api"
+            elif not error:
+                error = f"roles_status={rl_res.status_code}"
+
             if channels or roles:
                 guilds_meta = state.get("guilds_meta") or {}
                 guilds_meta[gid] = {
@@ -280,8 +308,10 @@ async def api_guild_options(guild_id: str = str(GUILD_ID), refresh: int = 0, use
                 }
                 state["guilds_meta"] = guilds_meta
                 save_state(state)
+    elif not BOT_TOKEN and not channels and not roles:
+        error = "BOT_TOKEN_MISSING"
 
-    return {"guild_id": gid, "channels": channels, "roles": roles}
+    return {"guild_id": gid, "channels": channels, "roles": roles, "source": source, "error": error}
 
 
 @app.get("/api/bot/poll", dependencies=[Depends(verify_bot_secret)])
@@ -352,7 +382,7 @@ class EnqueueCommandPayload(BaseModel):
 
 @app.post("/api/commands")
 @app.post("/api/command")
-def enqueue_command(payload: EnqueueCommandPayload, user: dict = Depends(require_auth)):
+async def enqueue_command(payload: EnqueueCommandPayload, user: dict = Depends(require_auth)):
     gid = re.sub(r"[^0-9]", "", str(payload.guild_id or GUILD_ID)) or str(GUILD_ID)
     managed_ids = {str(g.get("id")) for g in (user.get("managed_guilds") or [])}
     if managed_ids and gid not in managed_ids and not is_owner_user(user):
@@ -394,7 +424,34 @@ def enqueue_command(payload: EnqueueCommandPayload, user: dict = Depends(require
     )
     state["queue"] = queue[-300:]
     save_state(state)
-    return {"ok": True, "command_id": cmd_id}
+
+    direct_sent = False
+    ch_id = re.sub(r"[^0-9]", "", str(payload.data.get("channel_id") or payload.channel_id or ""))
+    titles = {
+        "id_panel": "الهوية 🪪",
+        "welcome_panel": "الترحيب 🛬",
+        "16_ticket_panel": "التكت 🎫",
+        "05_bank_panel": "البنك 🏦 — خدمات المواطنين",
+        "06_bank_admin_panel": "البنك 🏦 — إدارة البنك",
+        "interior_fines_panel": "شؤون الداخليه 👮 — المخالفات",
+        "08_phone_panel": "الجوال 📱",
+        "17_announce_panel": "ارسل إعلانك 📣",
+    }
+    if BOT_TOKEN and ch_id and payload.command in titles:
+        desc = ""
+        if payload.command == "welcome_panel":
+            desc = str(payload.data.get("message") or "أهلاً بك")
+        elif payload.command == "17_announce_panel":
+            desc = f"روم الإعلان: <#{payload.data.get('announce_channel_id')}>"
+        async with httpx.AsyncClient(timeout=12) as client:
+            r = await client.post(
+                f"https://discord.com/api/v10/channels/{ch_id}/messages",
+                headers={"Authorization": f"Bot {BOT_TOKEN}", "Content-Type": "application/json"},
+                json={"embeds": [{"title": titles[payload.command], "description": desc, "color": 0xD4AF37}]},
+            )
+            direct_sent = r.status_code in (200, 201)
+
+    return {"ok": True, "command_id": cmd_id, "direct_sent": direct_sent}
 
 
 @app.get("/api/commands/{command_id}/status")
