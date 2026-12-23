@@ -42,6 +42,12 @@ DEFAULT_STORE: dict[str, Any] = {
     "bot_commands_queue": [],
     "bot_responses": [],
     "owner_inbox": [],
+    "bot_stats": {
+        "bot_name": "ORINA BOT",
+        "guilds_count": 0,
+        "members_count": 0,
+        "updated_at": "",
+    },
     "bot_profile": {"avatar_data_url": ""},
 }
 
@@ -73,6 +79,8 @@ def _load_store() -> dict[str, Any]:
             raw = json.loads(DATA_FILE.read_text(encoding="utf-8"))
             merged = json.loads(json.dumps(DEFAULT_STORE))
             merged.update(raw)
+            if isinstance(raw.get("bot_stats"), dict):
+                merged["bot_stats"].update(raw["bot_stats"])
             return merged
         except Exception:
             return json.loads(json.dumps(DEFAULT_STORE))
@@ -88,11 +96,6 @@ def _save_store(store: dict[str, Any]) -> None:
 def _bot_headers() -> dict[str, str] | None:
     token = _clean_env("DISCORD_BOT_TOKEN", "BOT_TOKEN")
     return {"Authorization": f"Bot {token}"} if token else None
-
-
-def _snowflake(val: str | None) -> str:
-    s = re.sub(r"\D", "", str(val or ""))
-    return s if len(s) >= 15 else ""
 
 
 def _is_owner(user: dict[str, Any]) -> bool:
@@ -167,107 +170,6 @@ def _get_session(request: Request, store: dict[str, Any]) -> dict[str, Any] | No
     return sess
 
 
-def _build_discord_message(command: str, guild_id: str, data: dict[str, Any]) -> dict[str, Any]:
-    labels = {
-        "identity": ("🪪 الهوية", 0x3B82F6, "إصدار هوية"),
-        "welcome": ("🛬 الترحيب", 0x22C55E, "تأكيد الدخول"),
-        "ticket_panel": ("🎫 التذاكر", 0xF5C451, "فتح تذكرة"),
-        "autoreply": ("🤖 الرد التلقائي", 0x8B5CF6, "تفعيل"),
-        "bank_panel": ("🏦 البنك", 0xEAB308, "دخول البنك"),
-        "bank_admin_panel": ("🏦 إدارة البنك", 0xD97706, "إدارة الحسابات"),
-        "interior_panel": ("👮 شؤون الداخلية", 0x1D4ED8, "تحرير مخالفة"),
-        "phone_panel": ("📱 الجوال", 0x06B6D4, "فتح الجوال"),
-        "announce_panel": ("📣 الإعلانات", 0xF97316, "إرسال إعلان"),
-    }
-    title, color, btn_text = labels.get(command, (f"ORINA — {command}", 0xF5C451, "تنفيذ"))
-    fields: list[dict[str, Any]] = []
-
-    if command == "identity":
-        roles = data.get("roles") or []
-        fields = [
-            {"name": "البداية", "value": str(data.get("start") or "—"), "inline": True},
-            {"name": "الرتبة الإلزامية", "value": f"<@&{roles[0]}>" if roles and roles[0] else "—", "inline": True},
-            {"name": "الرتب الإضافية", "value": " ".join(f"<@&{r}>" for r in roles[1:] if r) or "—", "inline": False},
-        ]
-    elif command == "welcome":
-        roles = data.get("roles") or []
-        fields = [
-            {"name": "الرسالة", "value": str(data.get("message") or "—")[:900], "inline": False},
-            {"name": "الرتب", "value": " ".join(f"<@&{r}>" for r in roles if r) or "—", "inline": False},
-        ]
-    elif command == "autoreply":
-        fields = [
-            {"name": "الكلمة", "value": str(data.get("trigger") or "—"), "inline": True},
-            {"name": "الرتبة المستهدفة", "value": f"<@&{data.get('reply_role')}>" if data.get("reply_role") else "الكل", "inline": True},
-            {"name": "الرد", "value": str(data.get("response") or "—")[:900], "inline": False},
-        ]
-    elif command == "ticket_panel":
-        depts = data.get("departments") or []
-        fields = [
-            {"name": "الكتاقوري", "value": f"<#{data.get('category')}>" if data.get("category") else "—", "inline": True},
-            {"name": "اللوق", "value": f"<#{data.get('log_channel')}>" if data.get("log_channel") else "—", "inline": True},
-            {"name": "الأقسام", "value": " • ".join(depts) or "—", "inline": False},
-        ]
-    elif command == "bank_admin_panel":
-        roles = data.get("admin_roles") or []
-        fields = [{"name": "رتب الإدارة", "value": " ".join(f"<@&{r}>" for r in roles if r) or "—", "inline": False}]
-    elif command == "interior_panel":
-        roles = data.get("officer_roles") or []
-        fields = [{"name": "رتب العسكري", "value": " ".join(f"<@&{r}>" for r in roles if r) or "—", "inline": False}]
-    elif command == "announce_panel":
-        fields = [
-            {"name": "روم البانل", "value": f"<#{data.get('panel_channel')}>" if data.get("panel_channel") else "—", "inline": True},
-            {"name": "روم الإعلان", "value": f"<#{data.get('post_channel')}>" if data.get("post_channel") else "—", "inline": True},
-        ]
-
-    components: list[dict[str, Any]] = []
-    if command == "ticket_panel" and (data.get("departments") or []):
-        components.append({
-            "type": 1,
-            "components": [{
-                "type": 3,
-                "custom_id": f"orina_sel_{command}_{guild_id}",
-                "placeholder": "اختر قسم التذكرة...",
-                "options": [{"label": str(d)[:100], "value": f"dept_{i}"} for i, d in enumerate((data.get("departments") or [])[:7])],
-            }],
-        })
-    components.append({
-        "type": 1,
-        "components": [{
-            "type": 2,
-            "style": 1,
-            "label": btn_text,
-            "custom_id": f"orina_btn_{command}_{guild_id}",
-        }],
-    })
-
-    return {
-        "embeds": [{
-            "title": title,
-            "description": f"سيرفر `{guild_id}`",
-            "color": color,
-            "fields": fields,
-        }],
-        "components": components,
-    }
-
-
-async def _discord_post_message(channel_id: str, payload: dict[str, Any]) -> dict[str, Any]:
-    headers = _bot_headers()
-    cid = _snowflake(channel_id)
-    if not headers:
-        return {"ok": False, "error": "DISCORD_BOT_TOKEN غير مضبوط"}
-    if not cid:
-        return {"ok": False, "error": "معرف الروم غير صالح"}
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        res = await client.post(
-            f"{DISCORD_API_BASE}/channels/{cid}/messages",
-            headers={**headers, "Content-Type": "application/json"},
-            json=payload,
-        )
-        return {"ok": res.status_code in (200, 201), "status": res.status_code, "detail": res.text[:250]}
-
-
 async def _discord_patch_avatar(avatar_data_url: str) -> dict[str, Any]:
     headers = _bot_headers()
     if not headers or not avatar_data_url:
@@ -332,6 +234,12 @@ class BotRespondPayload(BaseModel):
     command: str = ""
     ok: bool = True
     message: str = ""
+
+
+class BotStatsPayload(BaseModel):
+    bot_name: str = "ORINA BOT"
+    guilds_count: int = 0
+    members_count: int = 0
 
 
 app = FastAPI(title=APP_TITLE)
@@ -446,7 +354,12 @@ async def api_overview(request: Request):
         async with httpx.AsyncClient(timeout=10.0) as client:
             g_res = await client.get(f"{DISCORD_API_BASE}/users/@me/guilds", headers=headers)
             if g_res.status_code == 200:
-                bot_guild_ids = {str(g.get("id")) for g in g_res.json()}
+                bot_guilds = g_res.json()
+                bot_guild_ids = {str(g.get("id")) for g in bot_guilds}
+                if not store.get("bot_stats", {}).get("guilds_count"):
+                    store["bot_stats"]["guilds_count"] = len(bot_guilds)
+                    store["bot_stats"]["updated_at"] = _now_iso()
+                    _save_store(store)
 
             for g in eligible_guilds:
                 gid = str(g["id"])
@@ -505,11 +418,12 @@ async def api_overview(request: Request):
         "guilds": guilds_out,
         "configs": scoped_configs,
         "bot_responses": list(store.get("bot_responses", []))[:50],
+        "queued_count": len(store.get("bot_commands_queue", [])),
     }
 
 
 @app.post("/api/command")
-async def api_command(payload: CommandPayload, request: Request):
+def api_command(payload: CommandPayload, request: Request):
     store = _load_store()
     sess = _get_session(request, store)
     if not sess:
@@ -582,28 +496,10 @@ async def api_command(payload: CommandPayload, request: Request):
         "at": _now_iso(),
     }
     store["bot_commands_queue"].append(queue_item)
-
-    target_ch = payload.channel_id or data.get("panel_channel") or data.get("channel") or data.get("log_channel") or ""
-    discord_res: dict[str, Any] = {"ok": False, "error": "لا يوجد روم محدد"}
-    if _snowflake(target_ch):
-        discord_res = await _discord_post_message(
-            str(target_ch),
-            _build_discord_message(cmd, gid, data),
-        )
-        if discord_res.get("ok"):
-            store["bot_commands_queue"] = [x for x in store["bot_commands_queue"] if x.get("id") != queue_id]
-            store["bot_responses"].insert(0, {
-                "command_id": queue_id,
-                "guild_id": gid,
-                "command": cmd,
-                "ok": True,
-                "message": "تم التنفيذ عبر Discord API",
-                "at": _now_iso(),
-            })
-            store["bot_responses"] = store["bot_responses"][:200]
-
     _save_store(store)
-    return {"ok": True, "queued": queue_item, "discord": discord_res}
+
+    # لا إرسال من الباك-إند؛ البوت ينفذ أوامره الحقيقية من /api/bot/commands
+    return {"ok": True, "queued": queue_item, "mode": "bot_native_execution"}
 
 
 @app.post("/api/prime/avatar")
@@ -619,7 +515,7 @@ async def api_prime_avatar(payload: PrimeAvatarPayload, request: Request):
 
 
 @app.post("/api/inbox")
-async def api_inbox(payload: InboxPayload, request: Request):
+def api_inbox(payload: InboxPayload, request: Request):
     store = _load_store()
     sess = _get_session(request, store)
     if not sess:
@@ -636,9 +532,9 @@ async def api_inbox(payload: InboxPayload, request: Request):
         "at": _now_iso(),
     }
     store["owner_inbox"].insert(0, entry)
-    store["owner_inbox"] = store["owner_inbox"][:500]
+    store["owner_inbox"] = store["owner_inbox"][:1000]
     _save_store(store)
-    return {"ok": True}
+    return {"ok": True, "entry": entry}
 
 
 @app.get("/api/owner/inbox")
@@ -650,6 +546,33 @@ def api_owner_inbox(request: Request):
     if not _is_owner(sess.get("user", {})):
         raise HTTPException(status_code=403, detail="للمالك فقط")
     return {"inbox": store.get("owner_inbox", [])}
+
+
+@app.get("/api/owner/stats")
+def api_owner_stats(request: Request):
+    store = _load_store()
+    sess = _get_session(request, store)
+    if not sess:
+        raise HTTPException(status_code=401, detail="غير مسجل دخول")
+    if not _is_owner(sess.get("user", {})):
+        raise HTTPException(status_code=403, detail="للمالك فقط")
+    return store.get("bot_stats", DEFAULT_STORE["bot_stats"])
+
+
+@app.post("/api/bot/stats")
+def api_bot_stats(payload: BotStatsPayload, x_bot_secret: str | None = Header(default=None)):
+    secret = _clean_env("BOT_SYNC_SECRET")
+    if secret and x_bot_secret != secret:
+        raise HTTPException(status_code=403, detail="غير مصرح")
+    store = _load_store()
+    store["bot_stats"] = {
+        "bot_name": payload.bot_name.strip() or "ORINA BOT",
+        "guilds_count": int(payload.guilds_count),
+        "members_count": int(payload.members_count),
+        "updated_at": _now_iso(),
+    }
+    _save_store(store)
+    return {"ok": True, "stats": store["bot_stats"]}
 
 
 @app.get("/api/owner/subscriptions")
@@ -664,7 +587,7 @@ def api_owner_subscriptions(request: Request):
 
 
 @app.post("/api/owner/subscriptions")
-async def api_owner_subscriptions_save(payload: SubscriptionPayload, request: Request):
+def api_owner_subscriptions_save(payload: SubscriptionPayload, request: Request):
     store = _load_store()
     sess = _get_session(request, store)
     if not sess:
@@ -692,23 +615,15 @@ async def api_owner_subscriptions_save(payload: SubscriptionPayload, request: Re
         "note": payload.note.strip(),
         "updated_at": _now_iso(),
     }
+    store["bot_commands_queue"].append({
+        "id": secrets.token_hex(8),
+        "guild_id": gid,
+        "command": "subscription_notify",
+        "channel_id": _clean_env("SUB_LOG_CHANNEL_ID", "SUPPORT_LOG_CHANNEL_ID") or None,
+        "data": subs[gid],
+        "at": _now_iso(),
+    })
     _save_store(store)
-
-    notify_ch = _clean_env("SUB_LOG_CHANNEL_ID", "SUPPORT_LOG_CHANNEL_ID")
-    if _snowflake(notify_ch) and subs[gid]["member_id"]:
-        dur_ar = {"permanent": "دائم", "month": "شهر", "week": "أسبوع", "day": "يوم", "custom": "محدد"}.get(dur, dur)
-        await _discord_post_message(notify_ch, {
-            "content": f"<@{subs[gid]['member_id']}>",
-            "embeds": [{
-                "title": "💎 تفعيل اشتراك جديد",
-                "color": 0xF5C451,
-                "fields": [
-                    {"name": "السيرفر", "value": f"{subs[gid]['guild_name']} (`{gid}`)", "inline": False},
-                    {"name": "المدة", "value": dur_ar, "inline": True},
-                    {"name": "الانتهاء", "value": expires_at or "دائم", "inline": True},
-                ],
-            }],
-        })
     return {"ok": True, "subscription": subs[gid]}
 
 
