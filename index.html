@@ -537,13 +537,14 @@
       }
       sel.innerHTML = `<option value="">اختر السيرفر...</option>` + guilds.map((g, i) => `<option value="${g.id}">${g.name || "سيرفر #" + (i + 1)}</option>`).join("");
       sel.value = guilds[0].id;
-      await loadGuildMeta(guilds[0].id);
+      await loadGuildMeta(guilds[0].id, false);
     }
 
-    async function loadGuildMeta(guildId) {
+    async function loadGuildMeta(guildId, forceRefresh = false) {
       if (!guildId) return;
       try {
-        const res = await api(`/api/guild/${guildId}/meta?edition=${encodeURIComponent(activeEdition)}`);
+        const q = forceRefresh ? "&refresh=1" : "";
+        const res = await api(`/api/guild/${guildId}/meta?edition=${encodeURIComponent(activeEdition)}${q}`);
         guildMeta = { channels: res.channels || [], roles: res.roles || [], categories: res.categories || [] };
         populateSelects();
       } catch (err) { document.getElementById("metaStatus").textContent = err.message; }
@@ -642,8 +643,8 @@
     document.getElementById("menuBtn").addEventListener("click", openDrawer);
     document.getElementById("gateLoginBtn").addEventListener("click", () => { window.location.href = `${API_BASE}/auth/discord/login`; });
     document.getElementById("logoutBtn").addEventListener("click", async () => { await api("/auth/logout", { method: "POST" }).catch(() => {}); window.location.reload(); });
-    document.getElementById("guildSelect").addEventListener("change", (e) => loadGuildMeta(e.target.value));
-    document.getElementById("refreshMetaBtn").addEventListener("click", () => { const gid = document.getElementById("guildSelect").value; if (gid) loadGuildMeta(gid); });
+    document.getElementById("guildSelect").addEventListener("change", (e) => loadGuildMeta(e.target.value, false));
+    document.getElementById("refreshMetaBtn").addEventListener("click", () => { const gid = document.getElementById("guildSelect").value; if (gid) loadGuildMeta(gid, true); });
 
     initAuth();
   </script>
