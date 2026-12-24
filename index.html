@@ -1,4 +1,3 @@
-<!-- index.html -->
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
@@ -573,7 +572,7 @@
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        const extra = data.sent_discord ? "وتم إرساله للروم في الديسكورد" : "وتم حفظه وإرساله لطابور البوت";
+        const extra = data.sent_discord ? "وتم إرسال البانل للروم في الديسكورد" : "وتم إرسال الأمر لطابور البوت لتنفيذ البانل (Embed/أزرار)";
         setCmdMsg(`تم التنفيذ بنجاح ✅ (${extra})`, true);
       } else {
         setCmdMsg(data.detail || "فشل التنفيذ", false);
