@@ -169,7 +169,6 @@
     }
     .sub-title { font-weight: 800; font-size: 15px; color: #7dd3fc; }
 
-    /* Home / Quick Access Styles */
     .welcome-hero {
       background: linear-gradient(145deg, rgba(15, 34, 70, 0.95), rgba(7, 19, 41, 0.95));
       border: 1px solid var(--border);
@@ -199,19 +198,8 @@
       left: -6px;
       font-size: 18px;
     }
-    .welcome-hero h2 {
-      margin: 4px 0 0;
-      font-size: 24px;
-      font-weight: 800;
-      color: var(--text);
-    }
-    .welcome-hero p {
-      margin: 0;
-      max-width: 440px;
-      line-height: 1.6;
-      color: var(--muted);
-      font-size: 14px;
-    }
+    .welcome-hero h2 { margin: 4px 0 0; font-size: 24px; font-weight: 800; color: var(--text); }
+    .welcome-hero p { margin: 0; max-width: 440px; line-height: 1.6; color: var(--muted); font-size: 14px; }
 
     .quick-section-title {
       font-size: 18px;
@@ -228,9 +216,7 @@
       gap: 12px;
     }
     @media (min-width: 720px) {
-      .quick-grid {
-        grid-template-columns: repeat(3, 1fr);
-      }
+      .quick-grid { grid-template-columns: repeat(3, 1fr); }
     }
     .quick-tile {
       background: rgba(11, 25, 52, 0.92);
@@ -267,9 +253,7 @@
       background: rgba(7, 19, 41, 0.75);
       border: 1px solid rgba(56, 139, 253, 0.22);
     }
-    .quick-tile.gold-tile {
-      border-color: rgba(245, 158, 11, 0.45);
-    }
+    .quick-tile.gold-tile { border-color: rgba(245, 158, 11, 0.45); }
     .quick-tile.gold-tile:hover {
       border-color: #fde047;
       background: linear-gradient(135deg, rgba(217, 119, 6, 0.35), rgba(15, 34, 70, 0.95));
@@ -451,7 +435,6 @@
       <div id="metaStatus" class="muted">يُسمح فقط لمالك السيرفر أو أصحاب الرتب العالية.</div>
     </div>
 
-    <!-- 0. الصفحة الرئيسية (وصول سريع) -->
     <section id="sec_home" style="display:grid; gap:14px;">
       <div class="welcome-hero">
         <div class="hero-icon-wrap anim-emoji">
@@ -464,84 +447,35 @@
 
       <div class="quick-section-title">وصول سريع — أوامر البوت</div>
       <div class="quick-grid">
-        <button type="button" class="quick-tile" onclick="switchSection('cmd_verify_panel')">
-          <span class="tile-icon">✅</span>
-          <span>التفعيل</span>
-        </button>
-        <button type="button" class="quick-tile" onclick="switchSection('cmd_id_panel')">
-          <span class="tile-icon">🪪</span>
-          <span>الهوية التلقائية</span>
-        </button>
-        <button type="button" class="quick-tile" onclick="switchSection('cmd_welcome_panel')">
-          <span class="tile-icon">🎉</span>
-          <span>الترحيب</span>
-        </button>
-        <button type="button" class="quick-tile" onclick="switchSection('cmd_16_ticket_panel')">
-          <span class="tile-icon">🎫</span>
-          <span>التذاكر</span>
-        </button>
-        <button type="button" class="quick-tile" onclick="switchSection('cmd_05_bank_panel')">
-          <span class="tile-icon">🏦</span>
-          <span>البنك</span>
-        </button>
-        <button type="button" class="quick-tile" onclick="switchSection('cmd_interior_fines_panel')">
-          <span class="tile-icon">🚨</span>
-          <span>شؤون الداخلية</span>
-        </button>
-        <button type="button" class="quick-tile" onclick="switchSection('cmd_08_phone_panel')">
-          <span class="tile-icon">📱</span>
-          <span>الجوال</span>
-        </button>
-        <button type="button" class="quick-tile" onclick="switchSection('cmd_17_announce_panel')">
-          <span class="tile-icon">📢</span>
-          <span>أرسل إعلانك</span>
-        </button>
-        <button id="homeAvatarTile" type="button" class="quick-tile gold-tile hidden" onclick="switchSection('cmd_bot_avatar')">
-          <span class="tile-icon">🖼️</span>
-          <span>صورة البوت 💎</span>
-        </button>
+        <button type="button" class="quick-tile" onclick="switchSection('cmd_verify_panel')"><span class="tile-icon">✅</span><span>التفعيل</span></button>
+        <button type="button" class="quick-tile" onclick="switchSection('cmd_id_panel')"><span class="tile-icon">🪪</span><span>الهوية التلقائية</span></button>
+        <button type="button" class="quick-tile" onclick="switchSection('cmd_welcome_panel')"><span class="tile-icon">🎉</span><span>الترحيب</span></button>
+        <button type="button" class="quick-tile" onclick="switchSection('cmd_16_ticket_panel')"><span class="tile-icon">🎫</span><span>التذاكر</span></button>
+        <button type="button" class="quick-tile" onclick="switchSection('cmd_05_bank_panel')"><span class="tile-icon">🏦</span><span>البنك</span></button>
+        <button type="button" class="quick-tile" onclick="switchSection('cmd_interior_fines_panel')"><span class="tile-icon">🚨</span><span>شؤون الداخلية</span></button>
+        <button type="button" class="quick-tile" onclick="switchSection('cmd_08_phone_panel')"><span class="tile-icon">📱</span><span>الجوال</span></button>
+        <button type="button" class="quick-tile" onclick="switchSection('cmd_17_announce_panel')"><span class="tile-icon">📢</span><span>أرسل إعلانك</span></button>
+        <button id="homeAvatarTile" type="button" class="quick-tile gold-tile hidden" onclick="switchSection('cmd_bot_avatar')"><span class="tile-icon">🖼️</span><span>صورة البوت 💎</span></button>
       </div>
 
       <div class="quick-section-title">الدعم والتفاعل</div>
       <div class="quick-grid">
-        <button type="button" class="quick-tile" onclick="switchSection('rate')">
-          <span class="tile-icon">⭐</span>
-          <span>تقييم البوت</span>
-        </button>
-        <button type="button" class="quick-tile" onclick="switchSection('issues')">
-          <span class="tile-icon">⚠️</span>
-          <span>مشاكل البوت</span>
-        </button>
-        <button type="button" class="quick-tile" onclick="switchSection('suggestions')">
-          <span class="tile-icon">🗳️</span>
-          <span>اقتراحاتكم</span>
-        </button>
+        <button type="button" class="quick-tile" onclick="switchSection('rate')"><span class="tile-icon">⭐</span><span>تقييم البوت</span></button>
+        <button type="button" class="quick-tile" onclick="switchSection('issues')"><span class="tile-icon">⚠️</span><span>مشاكل البوت</span></button>
+        <button type="button" class="quick-tile" onclick="switchSection('suggestions')"><span class="tile-icon">🗳️</span><span>اقتراحاتكم</span></button>
       </div>
 
       <div id="ownerQuickGroup" class="hidden" style="display:grid; gap:12px;">
         <div class="quick-section-title">قائمة مالك الداشبورد</div>
         <div class="quick-grid">
-          <button type="button" class="quick-tile gold-tile" onclick="switchSection('owner_stats')">
-            <span class="tile-icon">📊</span>
-            <span>إحصائيات البوت</span>
-          </button>
-          <button type="button" class="quick-tile gold-tile" onclick="switchSection('owner_users')">
-            <span class="tile-icon">👥</span>
-            <span>الأعضاء المسجلين</span>
-          </button>
-          <button type="button" class="quick-tile gold-tile" onclick="switchSection('owner_prime')">
-            <span class="tile-icon">💎</span>
-            <span>اشتراك البريميوم</span>
-          </button>
-          <button type="button" class="quick-tile gold-tile" onclick="switchSection('owner_logs')">
-            <span class="tile-icon">🗂️</span>
-            <span>سجل التقييمات والمشاكل</span>
-          </button>
+          <button type="button" class="quick-tile gold-tile" onclick="switchSection('owner_stats')"><span class="tile-icon">📊</span><span>إحصائيات البوت</span></button>
+          <button type="button" class="quick-tile gold-tile" onclick="switchSection('owner_users')"><span class="tile-icon">👥</span><span>الأعضاء المسجلين</span></button>
+          <button type="button" class="quick-tile gold-tile" onclick="switchSection('owner_prime')"><span class="tile-icon">💎</span><span>اشتراك البريميوم</span></button>
+          <button type="button" class="quick-tile gold-tile" onclick="switchSection('owner_logs')"><span class="tile-icon">🗂️</span><span>سجل التقييمات والمشاكل</span></button>
         </div>
       </div>
     </section>
 
-    <!-- 1. التفعيل -->
     <section id="sec_cmd_verify_panel" class="card hidden">
       <div class="card-title"><span class="em anim-emoji">✅</span> التفعيل ✅</div>
       <label class="check-row"><input id="verifyEnabled" type="checkbox" checked /><span>تفعيل ✅</span></label>
@@ -551,7 +485,6 @@
       <div class="msg" id="msg_verify_panel"></div>
     </section>
 
-    <!-- 2. الهوية -->
     <section id="sec_cmd_id_panel" class="card hidden">
       <div class="card-title"><span class="em anim-emoji">🪪</span> الهويه التلقائيه 🪪</div>
       <div><label>اختيار روم الهويه 🪪</label><select class="ch-select" id="idChannel"></select></div>
@@ -565,7 +498,6 @@
       <div class="msg" id="msg_id_panel"></div>
     </section>
 
-    <!-- 3. الترحيب -->
     <section id="sec_cmd_welcome_panel" class="card hidden">
       <div class="card-title"><span class="em anim-emoji">🎉</span> الترحيب</div>
       <label class="check-row"><input id="welcomeEnabled" type="checkbox" checked /><span>تفعيل الترحيب 🛬</span></label>
@@ -576,7 +508,6 @@
       <div class="msg" id="msg_welcome_panel"></div>
     </section>
 
-    <!-- 4. التذاكر -->
     <section id="sec_cmd_16_ticket_panel" class="card hidden">
       <div class="card-title"><span class="em anim-emoji">🎫</span> التذاكر</div>
       <div><label>اختار روم ارسال البانل</label><select class="ch-select" id="ticketChannel"></select></div>
@@ -595,7 +526,6 @@
       <div class="msg" id="msg_16_ticket_panel"></div>
     </section>
 
-    <!-- 5. البنك -->
     <section id="sec_cmd_05_bank_panel" class="card hidden">
       <div class="card-title"><span class="em anim-emoji">🏦</span> البنك</div>
       <div class="sub-box">
@@ -611,7 +541,6 @@
       <div class="msg" id="msg_05_bank_panel"></div>
     </section>
 
-    <!-- 6. شؤون الداخلية + /07_payment_panel -->
     <section id="sec_cmd_interior_fines_panel" class="card hidden">
       <div class="card-title"><span class="em anim-emoji">🚨</span> شؤون الداخلية</div>
       <div class="sub-box">
@@ -628,7 +557,6 @@
       <div class="msg" id="msg_interior_fines_panel"></div>
     </section>
 
-    <!-- 7. الجوال -->
     <section id="sec_cmd_08_phone_panel" class="card hidden">
       <div class="card-title"><span class="em anim-emoji">📱</span> الجوال</div>
       <div><label>روم ارسال البانل 📱</label><select class="ch-select" id="phoneChannel"></select></div>
@@ -636,7 +564,6 @@
       <div class="msg" id="msg_08_phone_panel"></div>
     </section>
 
-    <!-- 8. الإعلان -->
     <section id="sec_cmd_17_announce_panel" class="card hidden">
       <div class="card-title"><span class="em anim-emoji">📢</span> ارسل اعلانك</div>
       <div><label>اختيار روم ارسال البانل 📣</label><select class="ch-select" id="announcePanelChannel"></select></div>
@@ -645,7 +572,6 @@
       <div class="msg" id="msg_17_announce_panel"></div>
     </section>
 
-    <!-- 9. صورة البوت -->
     <section id="sec_cmd_bot_avatar" class="card hidden">
       <div class="card-title"><span class="em anim-emoji">🖼️</span> تـغـيـر صوره البوت 🖼️</div>
       <div><label>اختيار الصوره من البوم</label><input id="avatarFileInput" type="file" accept="image/*" /></div>
@@ -654,7 +580,6 @@
       <div class="msg" id="msg_bot_avatar"></div>
     </section>
 
-    <!-- الدعم -->
     <section id="sec_rate" class="card hidden">
       <div class="card-title"><span class="em anim-emoji">🤖</span> تـقـيـم الـبـوت</div>
       <div class="stars" id="ratingStars">
@@ -683,7 +608,6 @@
       <div class="msg" id="msg_suggestion"></div>
     </section>
 
-    <!-- المالك -->
     <section id="sec_owner_stats" class="card hidden">
       <div class="card-title"><span class="em anim-emoji">🤖</span> احصائيات البوت</div>
       <div class="grid-2">
@@ -718,11 +642,20 @@
         <button class="btn secondary" type="button" onclick="setPrime(false)">إلغاء البريميوم</button>
       </div>
       <div class="msg" id="msg_prime"></div>
+      <div class="sub-title">الاشتراكات النشطة</div>
+      <div id="primeSubscriptionsList" style="display:grid; gap:8px;"></div>
       <div id="primeMembersList" style="display:grid; gap:8px;"></div>
     </section>
 
     <section id="sec_owner_logs" class="card hidden">
       <div class="card-title"><span class="em anim-emoji">🗂️</span> قائمه اقترحات و التقييمات و المشاكل</div>
+      <div class="row">
+        <select id="logsEditionFilter" style="max-width:220px;" onchange="loadOwnerData()">
+          <option value="">كل النسخ</option>
+          <option value="standard">النسخة العادية 🤖</option>
+          <option value="premium">النسخة البريميوم 💎</option>
+        </select>
+      </div>
       <div id="logsRatings" style="display:grid; gap:8px;"></div>
       <div id="logsSuggestions" style="display:grid; gap:8px;"></div>
       <div id="logsIssues" style="display:grid; gap:8px;"></div>
@@ -810,7 +743,10 @@
       document.querySelectorAll(".role-select").forEach(sel => { sel.innerHTML = roleOpts; });
       const catOpts = `<option value="">${cats.length ? "اختيار كتاقوري" : "لا توجد كاتاقوريات"}</option>` + cats.map(c => `<option value="${c.id}">📁 ${c.name}</option>`).join("");
       document.querySelectorAll(".cat-select").forEach(sel => { sel.innerHTML = catOpts; });
-      document.getElementById("metaStatus").textContent = (chs.length || roles.length) ? `تم تحميل ${chs.length} روم و ${roles.length} رتبة` : "تنبيه: السيرفر ظاهر لكن الرومات/الرتب لم تتزامن بعد.";
+      const edLabel = activeEdition === "premium" ? "البريميوم 💎" : "العادية 🤖";
+      document.getElementById("metaStatus").textContent = (chs.length || roles.length)
+        ? `النسخة ${edLabel}: تم تحميل ${chs.length} روم و ${roles.length} رتبة`
+        : `النسخة ${edLabel}: السيرفر ظاهر لكن الرومات/الرتب لم تتزامن بعد.`;
     }
 
     function collectVerify() {
@@ -899,9 +835,9 @@
       const msgEl = document.getElementById(msgId);
       if (!text) { msgEl.textContent = "يرجى الكتابة أولاً"; msgEl.className = "msg err"; return; }
       try {
-        await api("/api/feedback", { method: "POST", body: JSON.stringify({ kind, rating, message: text }) });
+        await api("/api/feedback", { method: "POST", body: JSON.stringify({ kind, edition: activeEdition, rating, message: text }) });
         document.getElementById(elId).value = "";
-        msgEl.textContent = "تم الإرسال بنجاح ✅";
+        msgEl.textContent = "تم الإرسال والحفظ بنجاح ✅";
         msgEl.className = "msg ok";
       } catch (err) { msgEl.textContent = err.message; msgEl.className = "msg err"; }
     }
@@ -913,22 +849,25 @@
     }
 
     async function loadGuildsAndMeta() {
-      const res = await api("/api/guilds");
+      const res = await api(`/api/guilds?edition=${encodeURIComponent(activeEdition)}`);
       const sel = document.getElementById("guildSelect");
       const guilds = res.guilds || [];
       if (!guilds.length) {
         sel.innerHTML = `<option value="">لا يوجد سيرفر تملك فيه صلاحية عالية</option>`;
         document.getElementById("metaStatus").textContent = res.reason || "مسموح فقط لمالك السيرفر أو أصحاب الرتب العالية.";
+        guildMeta = { channels: [], roles: [], categories: [] };
+        populateSelects();
         return;
       }
       sel.innerHTML = `<option value="">اختر السيرفر...</option>` + guilds.map((g, i) => `<option value="${g.id}">${formatGuildLabel(g, i)}</option>`).join("");
-      if (!sel.value) { sel.value = guilds[0].id; await loadGuildMeta(guilds[0].id); }
+      sel.value = guilds[0].id;
+      await loadGuildMeta(guilds[0].id);
     }
 
     async function loadGuildMeta(guildId) {
       if (!guildId) return;
       try {
-        const res = await api(`/api/guild/${guildId}/meta`);
+        const res = await api(`/api/guild/${guildId}/meta?edition=${encodeURIComponent(activeEdition)}`);
         guildMeta = { channels: res.channels || [], roles: res.roles || [], categories: res.categories || [] };
         populateSelects();
       } catch (err) { document.getElementById("metaStatus").textContent = err.message; }
@@ -945,7 +884,7 @@
       if (!user_id) { msgEl.textContent = "اكتب ID العضو"; msgEl.className = "msg err"; return; }
       try {
         await api("/api/admin/prime", { method: "POST", body: JSON.stringify({ user_id, prime: active, plan, days }) });
-        msgEl.textContent = active ? "تم تفعيل البريميوم ✅" : "تم إلغاء البريميوم ✅";
+        msgEl.textContent = active ? "تم تفعيل البريميوم وحفظه ✅" : "تم إلغاء البريميوم وحفظه ✅";
         msgEl.className = "msg ok";
         await loadOwnerData();
       } catch (err) { msgEl.textContent = err.message; msgEl.className = "msg err"; }
@@ -954,17 +893,31 @@
     async function loadOwnerData() {
       if (!currentSession || !currentSession.is_admin) return;
       try {
-        const stats = await api("/api/bot/stats");
+        const stats = await api(`/api/bot/stats?edition=${encodeURIComponent(activeEdition)}`);
         document.getElementById("statGuilds").textContent = stats.guilds_count ?? 0;
         document.getElementById("statMembers").textContent = stats.members_count ?? 0;
+
         const usersData = await api("/api/admin/users");
         const users = usersData.users || [];
-        document.getElementById("ownerUsersList").innerHTML = users.length ? users.map(u => `<div class="list-item"><strong>${u.username || u.user_id}</strong><span class="muted">${u.guild_name || "-"} | ${u.member_count ?? "-"}</span></div>`).join("") : `<div class="muted">لا يوجد أعضاء.</div>`;
-        document.getElementById("primeMembersList").innerHTML = users.filter(u => u.prime_active).map(u => `<div class="list-item"><strong>💎 ${u.username || u.user_id}</strong><span class="muted">${u.plan_label || ""}</span></div>`).join("") || `<div class="muted">لا يوجد بريميوم.</div>`;
-        const fb = await api("/api/admin/feedback");
-        document.getElementById("logsRatings").innerHTML = (fb.ratings || []).map(x => `<div class="list-item"><strong>${x.username}</strong><span>${x.rating ?? 5} ⭐ - ${x.message}</span></div>`).join("");
-        document.getElementById("logsSuggestions").innerHTML = (fb.suggestions || []).map(x => `<div class="list-item"><strong>${x.username}</strong><span>${x.message}</span></div>`).join("");
-        document.getElementById("logsIssues").innerHTML = (fb.issues || []).map(x => `<div class="list-item"><strong>${x.username}</strong><span>${x.message}</span></div>`).join("");
+        document.getElementById("ownerUsersList").innerHTML = users.length
+          ? users.map(u => `<div class="list-item"><strong>${u.username || u.user_id}</strong><span class="muted">${u.guild_name || "-"} | ${u.member_count ?? "-"} ${u.prime_active ? "| 💎 " + (u.plan_label || "بريميوم") : ""}</span></div>`).join("")
+          : `<div class="muted">لا يوجد أعضاء.</div>`;
+
+        const primeData = await api("/api/admin/prime");
+        const subs = primeData.subscriptions || [];
+        document.getElementById("primeSubscriptionsList").innerHTML = subs.length
+          ? subs.map(s => `<div class="list-item"><strong>💎 ${s.username || s.user_id}</strong><span class="muted">${s.plan_label || ""} — ينتهي: ${s.expires_iso || "-"}</span></div>`).join("")
+          : `<div class="muted">لا توجد اشتراكات بريميوم نشطة.</div>`;
+
+        document.getElementById("primeMembersList").innerHTML = users.filter(u => u.prime_active)
+          .map(u => `<div class="list-item"><strong>💎 ${u.username || u.user_id}</strong><span class="muted">${u.plan_label || ""}</span></div>`).join("");
+
+        const filterVal = document.getElementById("logsEditionFilter").value;
+        const fbQuery = filterVal ? `?edition=${encodeURIComponent(filterVal)}` : "";
+        const fb = await api(`/api/admin/feedback${fbQuery}`);
+        document.getElementById("logsRatings").innerHTML = (fb.ratings || []).map(x => `<div class="list-item"><strong>${x.username} <span class="muted">(${x.edition === "premium" ? "💎" : "🤖"})</span></strong><span>${x.rating ?? 5} ⭐ - ${x.message}</span></div>`).join("");
+        document.getElementById("logsSuggestions").innerHTML = (fb.suggestions || []).map(x => `<div class="list-item"><strong>${x.username} <span class="muted">(${x.edition === "premium" ? "💎" : "🤖"})</span></strong><span>${x.message}</span></div>`).join("");
+        document.getElementById("logsIssues").innerHTML = (fb.issues || []).map(x => `<div class="list-item"><strong>${x.username} <span class="muted">(${x.edition === "premium" ? "💎" : "🤖"})</span></strong><span>${x.message}</span></div>`).join("");
       } catch {}
     }
 
@@ -987,13 +940,21 @@
       } catch {}
     }
 
-    document.getElementById("chooseStandardBtn").addEventListener("click", () => { activeEdition = "standard"; applyEditionUI(); document.getElementById("authGate").classList.add("hidden"); });
+    document.getElementById("chooseStandardBtn").addEventListener("click", async () => {
+      activeEdition = "standard";
+      applyEditionUI();
+      document.getElementById("authGate").classList.add("hidden");
+      await loadGuildsAndMeta();
+    });
     document.getElementById("choosePremiumBtn").addEventListener("click", async () => {
       const errEl = document.getElementById("editionErr"); errEl.textContent = "";
       try {
         const p = await api("/api/prime/status");
         if (!p.prime) { errEl.textContent = "انت لا تملك نسخه البريميوم للشراء توجه سيرفر الدعم الفني 🤖"; return; }
-        activeEdition = "premium"; applyEditionUI(); document.getElementById("authGate").classList.add("hidden");
+        activeEdition = "premium";
+        applyEditionUI();
+        document.getElementById("authGate").classList.add("hidden");
+        await loadGuildsAndMeta();
       } catch (e) { errEl.textContent = e.message; }
     });
     document.getElementById("switchEditionBtn").addEventListener("click", () => {
