@@ -667,6 +667,9 @@
       if (data.error) {
         $("guildNote").textContent = data.error;
         $("guildNote").classList.remove("hidden");
+      } else if (data.bot_configured === false) {
+        $("guildNote").textContent = "التوكن غير واصل للبايثون في Render — تأكد من حفظه في Environment ثم Manual Deploy / Clear build cache & deploy";
+        $("guildNote").classList.remove("hidden");
       } else {
         $("guildNote").classList.add("hidden");
       }
