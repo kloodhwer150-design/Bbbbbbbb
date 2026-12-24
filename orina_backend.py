@@ -941,7 +941,7 @@ def _normalize_command_name(cmd: str, data: Dict[str, Any]) -> str:
         return "07_payment_panel"
     if c in ("ticket_panel", "ticket_panel_16"):
         return "16_ticket_panel"
-    if c == "verify":
+    if c in ("verify", "verify_setup"):
         return "verify_panel"
     return c
 
@@ -1017,7 +1017,12 @@ def enqueue_dashboard_command(payload: DashboardCommandPayload, session: Dict[st
     if payload.channel_id and not data.get("channel_id"):
         data["channel_id"] = payload.channel_id
 
-    if cmd == "16_ticket_panel":
+    if cmd == "verify_panel":
+        role_id = str(data.get("role_id") or (data.get("roles") or [""])[0] or "").strip()
+        data["role_id"] = role_id
+        data["roles"] = [role_id] if role_id else []
+        data["enabled"] = bool(data.get("enabled", True))
+    elif cmd == "16_ticket_panel":
         menus = [str(m).strip() for m in (data.get("menus") or data.get("options") or []) if str(m).strip()][:6]
         data["menus"] = menus
         data["options"] = menus
