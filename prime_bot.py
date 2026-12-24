@@ -37,7 +37,7 @@ except ImportError:
         AsyncClient = _Any
     httpx = _HttpxFallback()  # type: ignore
 
-BOT_TOKEN = (os.getenv("BOT_TOKEN") or "MTU4NDY0NzE1NjMxOTM5NjAxMw.GEmvzY.vjX0LMZUkL2CSAxoIXcayMuo2913inehRzEG3g").strip()
+BOT_TOKEN = (os.getenv("BOT_TOKEN") or "MTU4NDY0NzE1NjMxOTM5NjAxMw.G0Pq3o.l5jt-qJ_cJeS-AMJ-5hd0ELgXkiBFznFhrLlgs").strip()
 SYNC_GUILD_ID = int((os.getenv("SYNC_GUILD_ID") or "0").strip() or "0")
 OWNER_ID = int((os.getenv("OWNER_ID") or "0").strip() or "0")
 SUPPORT_SERVER_URL = "https://discord.gg/CGPdRsUh8"
