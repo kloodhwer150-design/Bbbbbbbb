@@ -1,231 +1,220 @@
-"""
-ORINA Dashboard backend
-Requirements:
-    pip install aiohttp
-
-Environment variables (set these in your hosting panel):
-    DASHBOARD_SECRET=long-random-admin-secret
-    BOT_SYNC_SECRET=another-long-random-bot-secret
-    HOST=0.0.0.0
-    PORT=8080
-
-Run:
-    python orina_backend.py
-
-Keep secrets on the server only. Never put them in index.html.
-"""
 import asyncio
-import json
+import base64
 import os
-import secrets
-import sqlite3
 import time
-from pathlib import Path
+from typing import Any, Callable, Dict, Optional, Tuple
 
-from aiohttp import web
-
-ROOT = Path(__file__).resolve().parent
-DB_PATH = ROOT / "orina_commands.sqlite3"
-INDEX_PATH = ROOT / "index.html"
-
-DASHBOARD_SECRET = os.getenv("DASHBOARD_SECRET", "")
-BOT_SYNC_SECRET = os.getenv("BOT_SYNC_SECRET", "")
-HOST = os.getenv("HOST", "0.0.0.0")
-PORT = int(os.getenv("PORT", "8080"))
-POLL_WAIT_SECONDS = 20
-
-if not DASHBOARD_SECRET or not BOT_SYNC_SECRET:
-    raise RuntimeError(
-        "Set DASHBOARD_SECRET and BOT_SYNC_SECRET in your hosting environment before starting."
-    )
+import discord
+import httpx
 
 
-def db():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    return conn
+def _sync_headers(secret: str, edition: str) -> Dict[str, str]:
+    headers = {
+        "Content-Type": "application/json",
+        "X-Bot-Edition": edition,
+        "X-Edition": edition,
+    }
+    if secret:
+        headers["X-Bot-Secret"] = secret
+        headers["Authorization"] = f"Bearer {secret}"
+    return headers
 
 
-def init_db():
-    with db() as conn:
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS commands (
-                id TEXT PRIMARY KEY,
-                command TEXT NOT NULL,
-                target TEXT NOT NULL DEFAULT 'normal',
-                payload TEXT NOT NULL DEFAULT '{}',
-                status TEXT NOT NULL DEFAULT 'pending',
-                result TEXT NOT NULL DEFAULT '',
-                created_at REAL NOT NULL,
-                updated_at REAL NOT NULL
-            )
-        """)
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS bot_status (
-                target TEXT PRIMARY KEY,
-                online INTEGER NOT NULL DEFAULT 0,
-                last_seen REAL NOT NULL DEFAULT 0
-            )
-        """)
-        for target in ("normal", "prime"):
-            conn.execute(
-                "INSERT OR IGNORE INTO bot_status(target, online, last_seen) VALUES (?, 0, 0)",
-                (target,),
-            )
-
-
-def authorized(request, expected):
-    supplied = request.headers.get("Authorization", "")
-    if supplied.startswith("Bearer "):
-        supplied = supplied[7:]
-    return bool(supplied) and secrets.compare_digest(supplied, expected)
-
-
-def json_error(message, status=400):
-    return web.json_response({"ok": False, "error": message}, status=status)
-
-
-async def index(request):
-    if not INDEX_PATH.exists():
-        return web.Response(text="index.html is missing", status=404)
-    return web.FileResponse(INDEX_PATH)
-
-
-async def dashboard_status(request):
-    if not authorized(request, DASHBOARD_SECRET):
-        return json_error("رمز لوحة التحكم غير صحيح", 401)
-    with db() as conn:
-        bots = conn.execute(
-            "SELECT target, online, last_seen FROM bot_status ORDER BY target"
-        ).fetchall()
-        recent = conn.execute(
-            """SELECT id, command, target, status, result, created_at
-               FROM commands ORDER BY created_at DESC LIMIT 15"""
-        ).fetchall()
-    now = time.time()
-    return web.json_response({
-        "ok": True,
-        "bots": [
-            {
-                "target": row["target"],
-                "online": bool(row["online"]) and now - row["last_seen"] < 45,
-                "last_seen": row["last_seen"],
-            } for row in bots
-        ],
-        "commands": [dict(row) for row in recent],
-    })
-
-
-async def submit_command(request):
-    if not authorized(request, DASHBOARD_SECRET):
-        return json_error("رمز لوحة التحكم غير صحيح", 401)
+def _safe_int(val: Any, default: int = 0) -> int:
     try:
-        body = await request.json()
+        return int(str(val).strip())
     except Exception:
-        return json_error("صيغة الطلب غير صحيحة")
-    command = str(body.get("command", "")).strip()
-    target = str(body.get("target", "normal")).strip().lower()
-    if target not in ("normal", "prime"):
-        return json_error("النسخة المحددة غير صحيحة")
-    if not command or len(command) > 500:
-        return json_error("اكتب أمرًا من 1 إلى 500 حرف")
-    command_id = secrets.token_urlsafe(12)
-    now = time.time()
-    with db() as conn:
-        conn.execute(
-            """INSERT INTO commands(id, command, target, payload, status, created_at, updated_at)
-               VALUES (?, ?, ?, ?, 'pending', ?, ?)""",
-            (command_id, command, target, json.dumps({}, ensure_ascii=False), now, now),
-        )
-    return web.json_response({"ok": True, "id": command_id, "message": "تم إرسال الأمر إلى قائمة الانتظار"})
+        return default
 
 
-async def bot_poll(request):
-    if not authorized(request, BOT_SYNC_SECRET):
-        return json_error("مفتاح ربط البوت غير صحيح", 401)
-    target = request.query.get("target", "normal").lower()
-    if target not in ("normal", "prime"):
-        return json_error("target must be normal or prime")
-    with db() as conn:
-        conn.execute(
-            "UPDATE bot_status SET online=1, last_seen=? WHERE target=?",
-            (time.time(), target),
-        )
-        row = conn.execute(
-            """SELECT id, command, target, payload FROM commands
-               WHERE target=? AND status='pending'
-               ORDER BY created_at ASC LIMIT 1""",
-            (target,),
-        ).fetchone()
-        if row:
-            conn.execute(
-                "UPDATE commands SET status='processing', updated_at=? WHERE id=?",
-                (time.time(), row["id"]),
+async def sync_guilds_metadata(
+    client: discord.Client,
+    http: httpx.AsyncClient,
+    backend_url: str,
+    secret: str,
+    edition: str,
+) -> None:
+    headers = _sync_headers(secret, edition)
+    for guild in client.guilds:
+        channels = []
+        categories = []
+        for ch in guild.channels:
+            if isinstance(ch, discord.CategoryChannel):
+                categories.append({"id": str(ch.id), "name": ch.name})
+            elif isinstance(ch, (discord.TextChannel, discord.ForumChannel)):
+                channels.append({"id": str(ch.id), "name": ch.name, "type": int(getattr(ch, "type", 0) or 0)})
+
+        roles = [
+            {"id": str(r.id), "name": r.name}
+            for r in guild.roles
+            if not r.is_default()
+        ]
+        payload = {
+            "guild_id": str(guild.id),
+            "edition": edition,
+            "name": guild.name,
+            "member_count": int(guild.member_count or 0),
+            "channels": channels[:300],
+            "roles": roles[:250],
+            "categories": categories[:100],
+        }
+        try:
+            await http.post(f"{backend_url}/api/bot/guild-data", headers=headers, json=payload)
+        except Exception:
+            pass
+
+
+async def default_command_executor(
+    client: discord.Client,
+    item: Dict[str, Any],
+    edition: str,
+) -> Tuple[bool, str]:
+    cmd = str(item.get("command") or "").strip().lower()
+    gid = _safe_int(item.get("guild_id"), 0)
+    data = dict(item.get("data") or {})
+    ch_id = _safe_int(item.get("channel_id") or data.get("channel_id") or data.get("channel"), 0)
+
+    if cmd == "bot_avatar":
+        raw_b64 = str(data.get("avatar_base64") or "").strip()
+        if not raw_b64:
+            return False, "لم يتم إرسال صورة"
+        if "," in raw_b64:
+            raw_b64 = raw_b64.split(",", 1)[1]
+        try:
+            img_bytes = base64.b64decode(raw_b64)
+            await client.user.edit(avatar=img_bytes)
+            return True, f"تم تحديث صورة بوت {edition}"
+        except Exception as exc:
+            return False, f"فشل تغيير الصورة: {exc}"
+
+    guild = client.get_guild(gid)
+    if not guild:
+        return False, f"البوت ({edition}) غير موجود في السيرفر {gid}"
+
+    channel = guild.get_channel(ch_id) if ch_id else None
+    if channel is None and ch_id:
+        try:
+            channel = await client.fetch_channel(ch_id)
+        except Exception:
+            channel = None
+
+    if cmd == "verify_panel":
+        role_id = _safe_int(data.get("role_id") or (data.get("roles") or [0])[0], 0)
+        role = guild.get_role(role_id)
+        if not isinstance(channel, discord.TextChannel) or not role:
+            return False, "تحديد الروم والرتبة مطلوب"
+        msg = await channel.send(
+            embed=discord.Embed(
+                title="فعّل نفسك",
+                description="اضغط ✅ للتفعيل",
+                color=discord.Color.teal(),
             )
-    if not row:
-        return web.json_response({"ok": True, "command": None})
-    return web.json_response({
-        "ok": True,
-        "command": {
-            "id": row["id"],
-            "text": row["command"],
-            "target": row["target"],
-            "payload": json.loads(row["payload"]),
-        },
-    })
-
-
-async def bot_ack(request):
-    if not authorized(request, BOT_SYNC_SECRET):
-        return json_error("مفتاح ربط البوت غير صحيح", 401)
-    try:
-        body = await request.json()
-    except Exception:
-        return json_error("صيغة الطلب غير صحيحة")
-    command_id = str(body.get("id", ""))
-    status = str(body.get("status", "done"))
-    result = str(body.get("result", ""))[:1500]
-    if status not in ("done", "failed"):
-        return json_error("status must be done or failed")
-    with db() as conn:
-        cur = conn.execute(
-            "UPDATE commands SET status=?, result=?, updated_at=? WHERE id=?",
-            (status, result, time.time(), command_id),
         )
-    if cur.rowcount == 0:
-        return json_error("الأمر غير موجود", 404)
-    return web.json_response({"ok": True})
+        await msg.add_reaction("✅")
+        return True, f"تم نشر التفعيل في #{channel.name}"
 
-
-async def bot_heartbeat(request):
-    if not authorized(request, BOT_SYNC_SECRET):
-        return json_error("مفتاح ربط البوت غير صحيح", 401)
-    target = request.query.get("target", "normal").lower()
-    if target not in ("normal", "prime"):
-        return json_error("target must be normal or prime")
-    with db() as conn:
-        conn.execute(
-            "UPDATE bot_status SET online=1, last_seen=? WHERE target=?",
-            (time.time(), target),
+    if cmd in ("id_panel", "welcome_panel", "16_ticket_panel", "05_bank_panel", "07_bank_admin_panel", "interior_fines_panel", "07_payment_panel", "08_phone_panel", "17_announce_panel"):
+        if not isinstance(channel, discord.TextChannel):
+            return False, "الروم المحدد غير صالح"
+        await channel.send(
+            embed=discord.Embed(
+                title=f"تم تفعيل لوحة {cmd}",
+                description=f"النسخة: `{edition}`",
+                color=discord.Color.blurple(),
+            )
         )
-    return web.json_response({"ok": True})
+        return True, f"تم تنفيذ {cmd} في #{channel.name}"
+
+    return False, f"أمر غير مدعوم في البوت: {cmd}"
 
 
-async def on_startup(app):
-    init_db()
+async def dashboard_sync_loop(
+    client: discord.Client,
+    backend_url: Optional[str] = None,
+    secret: Optional[str] = None,
+    edition: Optional[str] = None,
+    executor: Optional[Callable[[discord.Client, Dict[str, Any], str], Any]] = None,
+) -> None:
+    await client.wait_until_ready()
 
+    base_url = (backend_url or os.getenv("DASHBOARD_BACKEND_URL") or "").strip().rstrip("/")
+    ed = (edition or os.getenv("BOT_TIER") or "standard").strip().lower()
+    ed = "premium" if ed in ("premium", "prime", "pro", "vip") else "standard"
+    sec = (
+        secret
+        or (os.getenv("PREMIUM_BOT_SYNC_SECRET") if ed == "premium" else os.getenv("BOT_SYNC_SECRET"))
+        or os.getenv("BOT_SYNC_SECRET")
+        or ""
+    ).strip()
 
-def create_app():
-    app = web.Application(client_max_size=1024 * 1024)
-    app.on_startup.append(on_startup)
-    app.router.add_get("/", index)
-    app.router.add_get("/api/status", dashboard_status)
-    app.router.add_post("/api/command", submit_command)
-    app.router.add_get("/api/bot/poll", bot_poll)
-    app.router.add_post("/api/bot/ack", bot_ack)
-    app.router.add_post("/api/bot/heartbeat", bot_heartbeat)
-    return app
+    if not base_url:
+        return
 
+    headers = _sync_headers(sec, ed)
+    last_meta_sync = 0.0
+    exec_fn = executor or default_command_executor
 
-if __name__ == "__main__":
-    web.run_app(create_app(), host=HOST, port=PORT)
+    async with httpx.AsyncClient(timeout=15.0) as http:
+        while not client.is_closed():
+            try:
+                now = time.time()
+                if now - last_meta_sync >= 45:
+                    await sync_guilds_metadata(client, http, base_url, sec, ed)
+                    last_meta_sync = now
+
+                total_members = sum(g.member_count or 0 for g in client.guilds)
+                await http.post(
+                    f"{base_url}/api/bot/stats",
+                    headers=headers,
+                    json={
+                        "edition": ed,
+                        "bot_name": client.user.name if client.user else f"ORINA {ed.upper()}",
+                        "guilds_count": len(client.guilds),
+                        "members_count": total_members,
+                    },
+                )
+
+                res = await http.get(
+                    f"{base_url}/api/bot/poll",
+                    params={"edition": ed, "tier": ed},
+                    headers=headers,
+                )
+                if res.status_code == 200:
+                    commands_list = (res.json() or {}).get("commands") or []
+                    acked_ids = []
+                    for item in commands_list:
+                        cid = str(item.get("id") or "").strip()
+                        if not cid:
+                            continue
+                        try:
+                            ok, msg = await exec_fn(client, item, ed)
+                        except Exception as exc:
+                            ok, msg = False, str(exc)
+
+                        acked_ids.append(cid)
+                        try:
+                            await http.post(
+                                f"{base_url}/api/bot/respond",
+                                headers=headers,
+                                json={
+                                    "command_id": cid,
+                                    "guild_id": str(item.get("guild_id") or ""),
+                                    "command": str(item.get("command") or ""),
+                                    "edition": ed,
+                                    "ok": bool(ok),
+                                    "message": str(msg),
+                                },
+                            )
+                        except Exception:
+                            pass
+
+                    if acked_ids:
+                        await http.post(
+                            f"{base_url}/api/bot/ack",
+                            headers=headers,
+                            json={"ids": acked_ids, "edition": ed},
+                        )
+            except Exception as exc:
+                print(f"[dashboard_sync_loop:{ed}] error: {exc}")
+
+            await asyncio.sleep(3)
