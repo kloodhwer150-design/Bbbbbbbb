@@ -572,8 +572,11 @@
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        const extra = data.sent_discord ? "وتم إرسال البانل للروم في الديسكورد" : "وتم إرسال الأمر لطابور البوت لتنفيذ البانل (Embed/أزرار)";
-        setCmdMsg(`تم التنفيذ بنجاح ✅ (${extra})`, true);
+        if (data.discord_error && !data.sent_discord) {
+          setCmdMsg(`تم إرسال الأمر لطابور البوت (${data.discord_error})`, true);
+        } else {
+          setCmdMsg("تم التنفيذ بنجاح ✅ (وتم إرسال الأمر لطابور البوت لتنفيذ البانل (Embed/أزرار))", true);
+        }
       } else {
         setCmdMsg(data.detail || "فشل التنفيذ", false);
       }
@@ -669,7 +672,7 @@
         $("guildNote").textContent = data.error;
         $("guildNote").classList.remove("hidden");
       } else if (data.bot_configured === false) {
-        $("guildNote").textContent = "التوكن غير واصل للبايثون في Render — تأكد من حفظه في Environment ثم Manual Deploy / Clear build cache & deploy";
+        $("guildNote").textContent = "التوكن غير واصل للبايثون في Render — تأكد من حفظه في Environment ثم Manual Deploy";
         $("guildNote").classList.remove("hidden");
       } else {
         $("guildNote").classList.add("hidden");
