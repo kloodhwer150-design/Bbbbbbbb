@@ -38,19 +38,19 @@
       background: var(--card-2); color: var(--text); border: 1px solid var(--line);
       border-radius: 11px; padding: 8px 12px; font-weight: 700; cursor: pointer;
     }
-    .hero {
+    .card {
       margin-top: 14px; background: var(--card); border: 1px solid var(--line);
-      border-radius: 20px; padding: 22px 16px; text-align: center;
+      border-radius: 18px; padding: 16px;
     }
-    .bot-icon { font-size: 46px; line-height: 1; }
-    .hero h1 { margin: 10px 0 4px; font-size: 28px; letter-spacing: 1px; }
+    .hero { text-align: center; padding: 22px 16px; }
+    .hero h1 { margin: 8px 0 4px; font-size: 28px; }
     .hero p { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
     .owner-box {
       background: #080e1a; border: 1px solid rgba(245,158,11,.35);
       border-radius: 14px; padding: 12px; margin-bottom: 14px;
     }
     .owner-box .lbl { color: #fbbf24; font-size: 13px; font-weight: 700; }
-    .owner-box .val { font-size: 20px; font-weight: 800; margin-top: 2px; }
+    .owner-box .val { font-size: 20px; font-weight: 800; }
     .stack { display: flex; flex-direction: column; gap: 10px; }
     .btn {
       width: 100%; border: none; border-radius: 12px; padding: 13px 14px;
@@ -61,36 +61,32 @@
     .btn-dark { background: var(--card-2); color: var(--text); border: 1px solid var(--line); }
     .btn-gold { background: linear-gradient(180deg, #fbbf24, var(--gold)); color: #111827; }
     .btn-red { background: rgba(239,68,68,.18); color: #fecaca; border: 1px solid rgba(239,68,68,.45); }
-    .section {
-      margin-top: 14px; background: var(--card); border: 1px solid var(--line);
-      border-radius: 18px; padding: 16px;
-    }
     .section-title { text-align: center; font-size: 18px; font-weight: 800; margin: 0 0 12px; }
-    .feat {
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .tile {
       background: #080f1d; border: 1px solid var(--line); border-radius: 14px;
-      padding: 14px; text-align: center; margin-bottom: 10px;
+      padding: 14px 10px; color: var(--text); font: inherit; font-weight: 800;
+      cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 6px;
+      text-align: center;
     }
-    .feat .k { color: #60a5fa; font-size: 22px; font-weight: 900; }
-    .feat .t { font-weight: 800; margin-top: 4px; }
-    .feat .d { color: var(--muted); font-size: 13px; }
-    .cmd-item {
-      width: 100%; display: flex; justify-content: space-between; align-items: center;
-      background: #080f1d; border: 1px solid var(--line); border-radius: 12px;
-      padding: 13px 14px; color: var(--text); font: inherit; font-weight: 700; cursor: pointer;
-    }
-    .cmd-item:hover, .cmd-item.active { border-color: var(--blue-2); background: var(--card-2); }
-    .cmd-item.gold-border { border-color: rgba(245,158,11,.55); }
-    .drawer-backdrop {
-      position: fixed; inset: 0; background: rgba(0,0,0,.65); z-index: 40; display: none;
-    }
+    .tile:hover { border-color: var(--blue-2); background: var(--card-2); }
+    .tile.vip { border-color: rgba(245,158,11,.55); }
+    .tile .ico { font-size: 20px; }
+    .tile .lbl { font-size: 13px; }
+    .drawer-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.65); z-index: 40; display: none; }
     .drawer {
-      position: fixed; top: 0; right: 0; width: min(360px, 90vw); height: 100vh;
+      position: fixed; top: 0; right: 0; width: min(350px, 90vw); height: 100vh;
       background: var(--card); border-left: 1px solid var(--line); z-index: 50;
       padding: 14px; overflow-y: auto; transform: translateX(100%); transition: transform .2s ease;
     }
     .drawer.open { transform: translateX(0); }
     .drawer-backdrop.open { display: block; }
     .group-lbl { color: #fbbf24; font-weight: 800; font-size: 13px; margin: 14px 0 8px; }
+    .cmd-item {
+      width: 100%; display: flex; justify-content: space-between; align-items: center;
+      background: #080f1d; border: 1px solid var(--line); border-radius: 12px;
+      padding: 11px 12px; color: var(--text); font: inherit; font-weight: 700; cursor: pointer;
+    }
     .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
     label { font-size: 13px; color: var(--muted); }
     input, select, textarea {
@@ -111,23 +107,18 @@
   <div id="backdrop" class="drawer-backdrop"></div>
   <aside id="drawer" class="drawer">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-      <strong>قائمة الأوامر</strong>
+      <strong>القائمة الجانبية</strong>
       <button id="closeDrawer" class="icon-btn" type="button">إغلاق ✕</button>
     </div>
+    <button id="drawerEditionBtn" class="btn btn-dark" type="button" style="margin-bottom:10px;">تغيير النسخة (مجانية / بريميوم)</button>
     <div class="stack" id="drawerCmds"></div>
-    <div class="group-lbl">الدعم والتقييم</div>
-    <div class="stack">
-      <button class="cmd-item" data-view="feedback" data-kind="rating" type="button"><span>⭐ تقييم البوت</span><span>←</span></button>
-      <button class="cmd-item" data-view="feedback" data-kind="issue" type="button"><span>⚠️ مشاكل البوت</span><span>←</span></button>
-      <button class="cmd-item" data-view="feedback" data-kind="suggestion" type="button"><span>💡 اقتراحاتكم</span><span>←</span></button>
-    </div>
     <div id="adminMenu" class="hidden">
       <div class="group-lbl">قائمة أبو سعد 👑</div>
       <div class="stack">
-        <button class="cmd-item" data-view="stats" type="button"><span>📊 إحصائيات البوت</span><span>←</span></button>
-        <button class="cmd-item" data-view="users" type="button"><span>👥 الأعضاء المسجلين</span><span>←</span></button>
-        <button class="cmd-item" data-view="prime" type="button"><span>💎 اشتراك البريميوم</span><span>←</span></button>
-        <button class="cmd-item" data-view="logs" type="button"><span>📁 السجل</span><span>←</span></button>
+        <button class="cmd-item" data-admin="stats" type="button"><span>📊 إحصائيات البوت</span><span>←</span></button>
+        <button class="cmd-item" data-admin="users" type="button"><span>👥 الأعضاء المسجلين</span><span>←</span></button>
+        <button class="cmd-item" data-admin="prime" type="button"><span>💎 اشتراك البريميوم</span><span>←</span></button>
+        <button class="cmd-item" data-admin="logs" type="button"><span>📁 السجل</span><span>←</span></button>
       </div>
     </div>
   </aside>
@@ -144,52 +135,46 @@
       </div>
     </div>
 
-    <div id="homeView">
-      <div class="hero">
-        <div class="bot-icon">🤖</div>
-        <h1>ORINA BOT</h1>
-        <p>سجّل دخولك بحساب Discord للمتابعة.</p>
-        <div class="owner-box">
-          <div class="lbl">👑 المالك</div>
-          <div class="val">أبو سعد</div>
-        </div>
-        <div id="guestActions" class="stack">
-          <a class="btn btn-blue" href="/auth/discord/login">تسجيل الدخول 🔓</a>
-          <a class="btn btn-dark" href="https://discord.com/oauth2/authorize" target="_blank" rel="noreferrer">إضافة البوت ➕</a>
-        </div>
-        <div id="authActions" class="stack hidden">
-          <div id="welcomeUser" style="font-weight:800;margin-bottom:4px;"></div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-            <button id="stdBtn" class="btn btn-blue" type="button">النسخة العادية 🤖</button>
-            <button id="premBtn" class="btn btn-gold" type="button">النسخة البريميوم 💎</button>
-          </div>
-          <button id="switchEditionBtn" class="btn btn-dark" type="button">تبديل النسخة</button>
-          <button id="logoutBtn" class="btn btn-red" type="button">خروج</button>
-        </div>
+    <div id="loginView" class="card hero">
+      <div style="font-size:44px;">🤖</div>
+      <h1>ORINA BOT</h1>
+      <p>سجّل دخولك بحساب Discord لاختيار النسخة والدخول للوحة الأوامر.</p>
+      <div class="owner-box">
+        <div class="lbl">👑 المالك</div>
+        <div class="val">أبو سعد</div>
       </div>
-
-      <div class="section">
-        <h2 class="section-title">وش يميز أورينا 🤖</h2>
-        <div class="feat"><div class="k">24/7</div><div class="t">يعمل أورينا طوال الوقت 🤖</div><div class="d">استقرار مستمر بدون توقف</div></div>
-        <div class="feat"><div class="k">1s</div><div class="t">سرعة البوت</div><div class="d">استجابة فورية للأوامر واللوحة</div></div>
-        <div class="feat"><div class="k">🔥</div><div class="t">أوامر أسطورية 🔥</div><div class="d">أنظمة متكاملة للسيرفرات</div></div>
-      </div>
-
-      <div class="section">
-        <h2 class="section-title">أوامر البوت 🤖</h2>
-        <div id="mainCmds" class="stack"></div>
+      <div class="stack">
+        <a class="btn btn-blue" href="/auth/discord/login">تسجيل الدخول 🔓</a>
+        <a class="btn btn-dark" href="https://discord.com/oauth2/authorize" target="_blank" rel="noreferrer">إضافة البوت ➕</a>
       </div>
     </div>
 
-    <div id="cmdView" class="section hidden">
+    <div id="editionView" class="card hero hidden">
+      <div style="font-size:38px;">🛡️</div>
+      <h2 style="margin:6px 0;">أهلاً بك في لوحة التحكم</h2>
+      <p id="welcomeUser">اختر النسخة للدخول إلى قائمة الأوامر</p>
+      <div class="stack">
+        <button id="pickFreeBtn" class="btn btn-blue" type="button">النسخة المجانية 🤖</button>
+        <button id="pickPremiumBtn" class="btn btn-gold" type="button">النسخة البريميوم 💎</button>
+        <button id="logoutBtn" class="btn btn-red" type="button">خروج</button>
+      </div>
+    </div>
+
+    <div id="dashboardView" class="card hidden">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <h2 id="dashTitle" class="section-title" style="margin:0;">أوامر البوت</h2>
+        <button id="backEditionBtn" class="icon-btn" type="button">تبديل النسخة</button>
+      </div>
+      <div id="cmdGrid" class="grid-2"></div>
+    </div>
+
+    <div id="cmdView" class="card hidden">
       <h2 id="cmdTitle" class="section-title">إعداد الأمر</h2>
       <div id="guildNote" class="note hidden"></div>
-
       <div class="field">
-        <label>السيرفر (المملوك أو رتبة عالية)</label>
+        <label>السيرفر</label>
         <select id="cfgGuildSelect"></select>
       </div>
-
       <div class="field">
         <label>الحالة</label>
         <select id="cfgEnabled">
@@ -197,28 +182,24 @@
           <option value="0">معطل ⛔</option>
         </select>
       </div>
-
       <div class="field">
         <label>الروم (#)</label>
         <select id="cfgChannelSelect"></select>
       </div>
-
       <div class="field">
         <label>الرتبة (@)</label>
         <select id="cfgRoleSelect"></select>
       </div>
-
       <div class="field">
         <label>رسالة / إعداد إضافي</label>
-        <textarea id="cfgMessage" placeholder="اكتب نص الترحيب أو التذكرة أو الإعلان..."></textarea>
+        <textarea id="cfgMessage" placeholder="اكتب الإعداد أو الرسالة..."></textarea>
       </div>
-
       <button id="saveCmdBtn" class="btn btn-blue" type="button">حفظ الإعدادات</button>
       <div id="cmdMsg" class="msg"></div>
     </div>
 
-    <div id="feedbackView" class="section hidden">
-      <h2 id="fbTitle" class="section-title">تقييم البوت</h2>
+    <div id="feedbackView" class="card hidden">
+      <h2 id="fbTitle" class="section-title">تقييم الموقع</h2>
       <div class="field">
         <label>النوع</label>
         <select id="fbKind">
@@ -241,13 +222,13 @@
       <div id="fbMsg" class="msg"></div>
     </div>
 
-    <div id="adminView" class="section hidden">
+    <div id="adminView" class="card hidden">
       <h2 id="adminTitle" class="section-title">لوحة أبو سعد</h2>
       <div id="statsBox" class="hidden"></div>
       <div id="primeBox" class="hidden">
         <div class="field"><label>User ID</label><input id="primeUid" placeholder="Discord User ID" /></div>
         <div class="field"><label>المدة بالأيام (0 = دائم)</label><input id="primeDays" type="number" value="30" min="0" /></div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <div class="grid-2">
           <button id="grantPrimeBtn" class="btn btn-gold" type="button">تفعيل البريميوم</button>
           <button id="revokePrimeBtn" class="btn btn-red" type="button">إلغاء البريميوم</button>
         </div>
@@ -259,21 +240,46 @@
 
   <script>
     const FALLBACK_COMMANDS = [
-      { id: "verify", num: 1, title: "التفعيل", icon: "✅", premium: false },
-      { id: "auto_id", num: 2, title: "الهوية التلقائية", icon: "🪪", premium: false },
-      { id: "welcome", num: 3, title: "الترحيب", icon: "🎉", premium: false },
-      { id: "tickets", num: 4, title: "التذاكر", icon: "🎟️", premium: false },
-      { id: "bank", num: 5, title: "البنك", icon: "🏦", premium: false },
-      { id: "interior", num: 6, title: "شؤون الداخلية", icon: "🚨", premium: false },
-      { id: "phone", num: 7, title: "الجوال", icon: "📱", premium: false },
-      { id: "broadcast", num: 8, title: "أرسل إعلانك", icon: "📢", premium: true },
-      { id: "avatar", num: 9, title: "صورة البوت", icon: "💎", premium: true },
+      { id: "themes", num: 1, title: "الثيمات", icon: "🌐", premium: false },
+      { id: "emojis", num: 2, title: "الإيموجيات", icon: "🎨", premium: false },
+      { id: "language", num: 3, title: "اللغة", icon: "🌍", premium: false },
+      { id: "stats", num: 4, title: "الإحصائيات", icon: "📈", premium: false },
+      { id: "erlc_logs", num: 5, title: "لوق الأوامر ERLC", icon: "👑", premium: true },
+      { id: "server_status", num: 6, title: "حالة السيرفر", icon: "📡", premium: false },
+      { id: "vehicles", num: 7, title: "المركبات", icon: "🚗", premium: false },
+      { id: "weapons", num: 8, title: "الأسلحة", icon: "👑", premium: true },
+      { id: "craft_weapons", num: 9, title: "تصنيع الأسلحة", icon: "⚙️", premium: false },
+      { id: "inventory", num: 10, title: "الحقيبة", "icon": "🎒", premium: false },
+      { id: "traffic", num: 11, title: "المرور", icon: "🚓", premium: false },
+      { id: "staff_points", num: 12, title: "نقاط الإدارة", icon: "👑", premium: true },
+      { id: "points_setup", num: 13, title: "تسطيب نظام النقاط", icon: "📊", premium: false },
+      { id: "staff_status", num: 14, title: "حالة الإدارة", icon: "👑", premium: true },
+      { id: "warnings", num: 15, title: "التحذيرات", icon: "⚠️", premium: true },
+      { id: "bank", num: 16, title: "البنك", icon: "🏦", premium: false },
+      { id: "justice", num: 17, title: "وزارة العدل", icon: "⚖️", premium: false },
+      { id: "reports", num: 18, title: "المحاضر", icon: "📝", premium: false },
+      { id: "tickets", num: 19, title: "التذاكر", icon: "🎫", premium: false },
+      { id: "applications", num: 20, title: "التقديمات", icon: "✍️", premium: false },
+      { id: "verify", num: 21, title: "التفعيل", icon: "✅", premium: false },
+      { id: "welcome", num: 22, title: "الترحيب والمغادرة", icon: "👋", premium: false },
+      { id: "auto_role", num: 23, title: "الرتبة التلقائية", icon: "🏷️", premium: false },
+      { id: "auto_reply", num: 24, title: "الردود التلقائية", icon: "AR", premium: false },
+      { id: "shortcuts", num: 25, title: "الاختصارات", icon: "SC", premium: false },
+      { id: "log_system", num: 26, title: "LOG", icon: "📋", premium: false },
+      { id: "logs", num: 27, title: "اللوقات", icon: "🧾", premium: false },
+      { id: "adhkar", num: 28, title: "الأذكار", icon: "🔎", premium: false },
+      { id: "levels", num: 29, title: "المستويات", icon: "👑", premium: true },
+      { id: "security", num: 30, title: "أنظمة الحماية", icon: "👑", premium: true },
+      { id: "bad_words", num: 31, title: "الكلمات المحظورة", icon: "BW", premium: false },
+      { id: "site_rating", num: 32, title: "تقييم الموقع", icon: "⭐", premium: false },
+      { id: "reviews", num: 33, title: "التقييمات", icon: "💬", premium: false },
     ];
     const $ = (id) => document.getElementById(id);
     let auth = { authenticated: false, is_admin: false, prime_active: false };
-    let edition = "standard";
+    let edition = localStorage.getItem("orina_edition") || "free";
     let activeCmd = null;
     let guildsCache = [];
+    let commandsCache = FALLBACK_COMMANDS;
 
     function openDrawer(open) {
       $("drawer").classList.toggle("open", open);
@@ -284,39 +290,80 @@
     $("backdrop").onclick = () => openDrawer(false);
 
     function showView(name) {
-      for (const id of ["homeView", "cmdView", "feedbackView", "adminView"]) $(id).classList.add("hidden");
+      for (const id of ["loginView", "editionView", "dashboardView", "cmdView", "feedbackView", "adminView"]) {
+        $(id).classList.add("hidden");
+      }
       $(name).classList.remove("hidden");
       openDrawer(false);
     }
-    $("homeBtn").onclick = () => showView("homeView");
+
+    $("homeBtn").onclick = () => {
+      if (!auth.authenticated) return showView("loginView");
+      showView("dashboardView");
+    };
+    $("backEditionBtn").onclick = () => showView("editionView");
+    $("drawerEditionBtn").onclick = () => showView("editionView");
+
+    function enterEdition(ed) {
+      edition = ed;
+      localStorage.setItem("orina_edition", ed);
+      $("dashTitle").textContent = ed === "premium" ? "أوامر البوت — بريميوم 💎" : "أوامر البوت — مجانية 🤖";
+      showView("dashboardView");
+    }
+
+    $("pickFreeBtn").onclick = () => enterEdition("free");
+    $("pickPremiumBtn").onclick = () => enterEdition("premium");
+    $("logoutBtn").onclick = async () => {
+      await fetch("/auth/logout", { method: "POST", credentials: "include" });
+      await init();
+    };
 
     function renderCommands(list) {
-      const html = list.map((c) => `
-        <button class="cmd-item ${c.premium ? "gold-border" : ""}" data-cmd="${c.id}" type="button">
-          <span>${c.num}. ${c.icon} ${c.title}</span>
-          <span>←</span>
+      commandsCache = list;
+      $("cmdGrid").innerHTML = list.map((c) => `
+        <button class="tile ${c.premium ? "vip" : ""}" data-cmd="${c.id}" type="button">
+          <span class="ico">${c.icon}</span>
+          <span class="lbl">${c.title}</span>
         </button>
       `).join("");
-      $("mainCmds").innerHTML = html;
-      $("drawerCmds").innerHTML = html;
+      $("drawerCmds").innerHTML = list.map((c) => `
+        <button class="cmd-item" data-cmd="${c.id}" type="button">
+          <span>${c.icon} ${c.title}</span><span>←</span>
+        </button>
+      `).join("");
       document.querySelectorAll("[data-cmd]").forEach((btn) => {
-        btn.onclick = () => openCommand(list.find((x) => x.id === btn.dataset.cmd));
+        btn.onclick = () => {
+          const cmd = commandsCache.find((x) => x.id === btn.dataset.cmd);
+          if (!cmd) return;
+          if (cmd.id === "site_rating" || cmd.id === "reviews") {
+            $("fbKind").value = "rating";
+            $("fbRatingWrap").classList.remove("hidden");
+            $("fbTitle").textContent = cmd.title;
+            $("fbMsg").textContent = "";
+            return showView("feedbackView");
+          }
+          openCommand(cmd);
+        };
       });
     }
 
     async function loadGuilds() {
+      const sel = $("cfgGuildSelect");
       const res = await fetch("/api/discord/guilds", { credentials: "include" });
       if (!res.ok) return;
       const data = await res.json();
       guildsCache = data.guilds || [];
-      const sel = $("cfgGuildSelect");
+      if (data.needs_relogin) {
+        sel.innerHTML = `<option value="">أعد تسجيل الدخول لتحديث قائمة السيرفرات</option>`;
+        return;
+      }
       if (!guildsCache.length) {
-        sel.innerHTML = `<option value="">لا توجد سيرفرات تملك فيها ملكية أو رتبة عالية</option>`;
+        sel.innerHTML = `<option value="">لا توجد سيرفرات مملوكة أو رتبة عالية</option>`;
         return;
       }
       sel.innerHTML = guildsCache.map((g) => {
-        const botTag = g.bot_present === false ? " (البوت غير مضاف)" : "";
-        return `<option value="${g.id}">${g.name} — ${g.role_label}${botTag}</option>`;
+        const tag = g.bot_present === false ? " (البوت غير مضاف)" : "";
+        return `<option value="${g.id}">${g.name} — ${g.role_label}${tag}</option>`;
       }).join("");
     }
 
@@ -326,35 +373,17 @@
       chSel.innerHTML = `<option value="">بدون روم محدد</option>`;
       rlSel.innerHTML = `<option value="">بدون رتبة محددة</option>`;
       if (!guildId) return;
-
       const res = await fetch(`/api/discord/guilds/${encodeURIComponent(guildId)}/resources`, { credentials: "include" });
       if (!res.ok) return;
       const data = await res.json();
-
       for (const ch of (data.channels || [])) {
-        const opt = document.createElement("option");
-        opt.value = ch.id;
-        opt.textContent = `# ${ch.name}`;
-        chSel.appendChild(opt);
+        chSel.insertAdjacentHTML("beforeend", `<option value="${ch.id}"># ${ch.name}</option>`);
       }
       for (const rl of (data.roles || [])) {
-        const opt = document.createElement("option");
-        opt.value = rl.id;
-        opt.textContent = `@ ${rl.name}`;
-        rlSel.appendChild(opt);
+        rlSel.insertAdjacentHTML("beforeend", `<option value="${rl.id}">@ ${rl.name}</option>`);
       }
-      if (selectedChannel) {
-        if (![...chSel.options].some((o) => o.value === selectedChannel)) {
-          chSel.insertAdjacentHTML("beforeend", `<option value="${selectedChannel}"># ${selectedChannel}</option>`);
-        }
-        chSel.value = selectedChannel;
-      }
-      if (selectedRole) {
-        if (![...rlSel.options].some((o) => o.value === selectedRole)) {
-          rlSel.insertAdjacentHTML("beforeend", `<option value="${selectedRole}">@ ${selectedRole}</option>`);
-        }
-        rlSel.value = selectedRole;
-      }
+      if (selectedChannel) chSel.value = selectedChannel;
+      if (selectedRole) rlSel.value = selectedRole;
     }
 
     async function loadCommandConfig() {
@@ -363,30 +392,25 @@
       const g = guildsCache.find((x) => x.id === guildId);
       const note = $("guildNote");
       if (g && g.bot_present === false) {
-        note.textContent = "البوت غير مضاف لهذا السيرفر بعد — أضفه من زر (إضافة البوت) لتظهر الرومات والرتب تلقائياً.";
+        note.textContent = "البوت غير مضاف لهذا السيرفر بعد — أضفه من زر (إضافة البوت) لتظهر الرومات والرتب.";
         note.classList.remove("hidden");
       } else {
         note.classList.add("hidden");
       }
-
       if (!guildId) return;
       const res = await fetch(`/api/commands/${activeCmd.id}/config?guild_id=${encodeURIComponent(guildId)}&edition=${edition}`, { credentials: "include" });
       let cfg = { enabled: true, channel_id: "", role_id: "", message: "" };
-      if (res.ok) {
-        const data = await res.json();
-        cfg = data.config || cfg;
-      }
+      if (res.ok) cfg = (await res.json()).config || cfg;
       $("cfgEnabled").value = cfg.enabled === false ? "0" : "1";
       $("cfgMessage").value = cfg.message || "";
       await loadGuildResources(guildId, cfg.channel_id || "", cfg.role_id || "");
     }
-
     $("cfgGuildSelect").onchange = loadCommandConfig;
 
     async function openCommand(cmd) {
-      if (!auth.authenticated) return alert("سجّل دخولك عبر Discord أولاً.");
+      if (!auth.authenticated) return showView("loginView");
       activeCmd = cmd;
-      $("cmdTitle").textContent = `${cmd.num}. ${cmd.icon} ${cmd.title} (${edition === "premium" ? "بريميوم" : "عادية"})`;
+      $("cmdTitle").textContent = `${cmd.icon} ${cmd.title} (${edition === "premium" ? "بريميوم" : "مجانية"})`;
       $("cmdMsg").textContent = "";
       showView("cmdView");
       if (!guildsCache.length) await loadGuilds();
@@ -418,18 +442,6 @@
       $("cmdMsg").textContent = res.ok ? "تم حفظ الإعدادات ✅" : (data.detail || "فشل الحفظ");
       $("cmdMsg").className = "msg " + (res.ok ? "ok" : "err");
     };
-
-    document.querySelectorAll('[data-view="feedback"]').forEach((btn) => {
-      btn.onclick = () => {
-        const kind = btn.dataset.kind || "rating";
-        $("fbKind").value = kind;
-        $("fbRatingWrap").classList.toggle("hidden", kind !== "rating");
-        $("fbTitle").textContent = btn.textContent.replace("←", "").trim();
-        $("fbMsg").textContent = "";
-        showView("feedbackView");
-      };
-    });
-    $("fbKind").onchange = () => $("fbRatingWrap").classList.toggle("hidden", $("fbKind").value !== "rating");
 
     $("sendFbBtn").onclick = async () => {
       const kind = $("fbKind").value;
@@ -463,9 +475,9 @@
     $("grantPrimeBtn").onclick = () => setPrime(true);
     $("revokePrimeBtn").onclick = () => setPrime(false);
 
-    document.querySelectorAll('[data-view="stats"],[data-view="users"],[data-view="prime"],[data-view="logs"]').forEach((btn) => {
+    document.querySelectorAll("[data-admin]").forEach((btn) => {
       btn.onclick = async () => {
-        const mode = btn.dataset.view;
+        const mode = btn.dataset.admin;
         showView("adminView");
         $("adminTitle").textContent = btn.textContent.replace("←", "").trim();
         $("statsBox").classList.toggle("hidden", mode !== "stats");
@@ -475,16 +487,16 @@
           const r = await fetch("/api/admin/stats", { credentials: "include" });
           if (r.ok) {
             const s = await r.json();
-            $("statsBox").innerHTML = `<div class="feat"><div class="k">${s.users}</div><div class="d">الأعضاء المسجلين</div></div>
-              <div class="feat"><div class="k">${s.prime_users}</div><div class="d">مشتركي البريميوم</div></div>
-              <div class="feat"><div class="k">${s.configured_commands}</div><div class="d">الأوامر المضبوطة</div></div>`;
+            $("statsBox").innerHTML = `<div class="tile"><div class="ico">${s.users}</div><div class="lbl">الأعضاء المسجلين</div></div>
+              <div class="tile" style="margin-top:8px;"><div class="ico">${s.prime_users}</div><div class="lbl">مشتركي البريميوم</div></div>
+              <div class="tile" style="margin-top:8px;"><div class="ico">${s.configured_commands}</div><div class="lbl">الأوامر المضبوطة</div></div>`;
           }
         } else if (mode === "users") {
           const r = await fetch("/api/admin/users", { credentials: "include" });
           if (r.ok) {
             const d = await r.json();
             $("tableBox").innerHTML = `<table><thead><tr><th>المستخدم</th><th>ID</th><th>الحالة</th></tr></thead><tbody>${
-              (d.users || []).map((u) => `<tr><td>${u.username || "-"}</td><td>${u.user_id}</td><td>${u.prime_active ? "💎 Prime" : "عادي"}</td></tr>`).join("")
+              (d.users || []).map((u) => `<tr><td>${u.username || "-"}</td><td>${u.user_id}</td><td>${u.prime_active ? "💎 Prime" : "مجاني"}</td></tr>`).join("")
             }</tbody></table>`;
           }
         } else if (mode === "logs") {
@@ -498,14 +510,6 @@
         }
       };
     });
-
-    function syncEdition() {
-      $("switchEditionBtn").textContent = edition === "premium" ? "تبديل النسخة (الحالية: بريميوم 💎)" : "تبديل النسخة (الحالية: عادية 🤖)";
-    }
-    $("stdBtn").onclick = () => { edition = "standard"; syncEdition(); };
-    $("premBtn").onclick = () => { edition = "premium"; syncEdition(); };
-    $("switchEditionBtn").onclick = () => { edition = edition === "premium" ? "standard" : "premium"; syncEdition(); };
-    $("logoutBtn").onclick = async () => { await fetch("/auth/logout", { method: "POST", credentials: "include" }); await init(); };
 
     async function init() {
       try {
@@ -521,19 +525,16 @@
       }
       if (auth.authenticated) {
         $("sessionText").textContent = `${auth.username} (${auth.user_id})`;
-        $("welcomeUser").textContent = `مرحباً ${auth.username}`;
-        $("guestActions").classList.add("hidden");
-        $("authActions").classList.remove("hidden");
+        $("welcomeUser").textContent = `مرحباً ${auth.username} — اختر النسخة للدخول للوحة`;
         $("adminMenu").classList.toggle("hidden", !auth.is_admin);
         await loadGuilds();
+        showView("editionView");
       } else {
         guildsCache = [];
         $("sessionText").textContent = "غير مسجل دخول";
-        $("guestActions").classList.remove("hidden");
-        $("authActions").classList.add("hidden");
         $("adminMenu").classList.add("hidden");
+        showView("loginView");
       }
-      syncEdition();
     }
     init();
   </script>
