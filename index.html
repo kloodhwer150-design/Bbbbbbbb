@@ -572,11 +572,7 @@
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        if (data.discord_error && !data.sent_discord) {
-          setCmdMsg(`تم إرسال الأمر لطابور البوت (${data.discord_error})`, true);
-        } else {
-          setCmdMsg("تم التنفيذ بنجاح ✅ (وتم إرسال الأمر لطابور البوت لتنفيذ البانل (Embed/أزرار))", true);
-        }
+        setCmdMsg("تم التنفيذ بنجاح ✅ (وتم إرسال الأمر لطابور البوت لتنفيذ البانل (Embed/أزرار))", true);
       } else {
         setCmdMsg(data.detail || "فشل التنفيذ", false);
       }
