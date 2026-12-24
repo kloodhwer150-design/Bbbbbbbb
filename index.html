@@ -1,718 +1,123 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>𝐎𝐑𝐈𝐍𝐀 𝐁𝐎𝐓 — لوحة التحكم الفاخرة</title>
-  <style>
-    :root {
-      --panel: rgba(11, 25, 52, 0.92);
-      --card: rgba(15, 34, 70, 0.94);
-      --input-bg: #071329;
-      --border: rgba(56, 139, 253, 0.28);
-      --accent-glow: #38bdf8;
-      --text: #f0f6ff;
-      --muted: #93b0d9;
-      --ok: #22c55e;
-      --err: #ef4444;
-      --warn: #fbbf24;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0; min-height: 100vh; font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
-      color: var(--text); background: linear-gradient(-45deg, #030712, #071633, #0b224f, #061229);
-      padding: 20px 14px 60px;
-    }
-    .container { max-width: 980px; margin: 0 auto; display: grid; gap: 16px; }
-    .auth-gate {
-      position: fixed; inset: 0; z-index: 999; overflow-y: auto;
-      padding: 24px 14px 60px; background: radial-gradient(circle at top, rgba(15, 42, 92, 0.97), rgba(3, 8, 20, 0.995));
-    }
-    .gate-wrap { max-width: 780px; margin: 0 auto; display: grid; gap: 16px; }
-    .gate-box { width: 100%; background: var(--panel); border: 1px solid var(--border); border-radius: 24px; padding: 28px 22px; text-align: center; display: grid; gap: 14px; }
-    .owner-card {
-      background: rgba(7, 19, 41, 0.85); border: 1px solid rgba(245, 158, 11, 0.55);
-      border-radius: 18px; padding: 16px; display: grid; gap: 6px; justify-items: center;
-    }
-    .owner-badge { font-size: 13px; color: #fde68a; font-weight: 700; }
-    .owner-name { font-size: 22px; font-weight: 900; color: #fff; }
-    .section-box {
-      background: var(--panel); border: 1px solid var(--border); border-radius: 22px; padding: 20px; display: grid; gap: 12px; text-align: right;
-    }
-    .section-heading { margin: 0; font-size: 18px; font-weight: 900; color: #e0f2fe; text-align: center; }
-    .features-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
-    .feature-card {
-      background: rgba(7, 19, 41, 0.82); border: 1px solid rgba(56, 139, 253, 0.25);
-      border-radius: 16px; padding: 16px 14px; text-align: center; display: grid; gap: 6px;
-    }
-    .feature-num { font-size: 24px; font-weight: 900; color: #38bdf8; }
-    .feature-title { font-size: 15px; font-weight: 800; color: #fff; }
-    .feature-desc { font-size: 13px; color: var(--muted); }
-    .cmds-ordered-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
-    .cmd-order-item {
-      background: rgba(7, 19, 41, 0.82); border: 1px solid rgba(56, 139, 253, 0.24);
-      border-radius: 14px; padding: 12px 14px; display: flex; align-items: center; justify-content: space-between;
-      color: var(--text); font: inherit; font-weight: 700; cursor: pointer; text-align: right;
-    }
-    .cmd-order-item.gold-item { border-color: rgba(245, 158, 11, 0.55); color: #fde68a; }
-    .topbar, .guild-bar, .card { background: var(--panel); border: 1px solid var(--border); border-radius: 20px; padding: 16px 18px; }
-    .topbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
-    .brand { display: flex; align-items: center; gap: 10px; }
-    .brand h1 { margin: 0; font-size: 20px; }
-    .muted { color: var(--muted); font-size: 13px; }
-    .pill { display: inline-flex; align-items: center; gap: 6px; padding: 7px 13px; border-radius: 999px; background: var(--card); border: 1px solid var(--border); font-size: 13px; }
-    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-    .card { display: grid; gap: 12px; }
-    .card-title { font-size: 18px; font-weight: 800; }
-    .sub-box { background: rgba(7, 19, 41, 0.75); border: 1px solid rgba(56, 139, 253, 0.22); border-radius: 16px; padding: 14px; display: grid; gap: 10px; }
-    .sub-title { font-weight: 800; font-size: 15px; color: #7dd3fc; }
-    .quick-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
-    .quick-tile {
-      background: var(--panel); border: 1px solid var(--border); border-radius: 18px; padding: 16px;
-      display: flex; align-items: center; justify-content: space-between; color: var(--text); font: inherit; font-weight: 700; cursor: pointer;
-    }
-    .quick-tile.gold-tile { border-color: rgba(245, 158, 11, 0.55); }
-    label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 5px; font-weight: 600; }
-    select, input, textarea { width: 100%; background: var(--input-bg); color: var(--text); border: 1px solid var(--border); border-radius: 13px; padding: 11px 13px; font: inherit; }
-    .btn { width: 100%; padding: 12px 16px; border-radius: 14px; border: 1px solid rgba(96, 165, 250, 0.45); background: linear-gradient(135deg, #1d4ed8, #2563eb); color: #fff; font: inherit; font-weight: 700; cursor: pointer; text-decoration: none; }
-    .btn.secondary { width: auto; padding: 9px 14px; background: var(--card); }
-    .btn.gold { background: linear-gradient(135deg, #d97706, #f59e0b); color: #071329; border-color: rgba(253, 224, 71, 0.55); }
-    .check-row { display: flex; align-items: center; gap: 10px; background: var(--input-bg); border: 1px solid var(--border); border-radius: 13px; padding: 11px 13px; cursor: pointer; }
-    .check-row input[type="checkbox"] { width: 20px; height: 20px; margin: 0; }
-    .msg { font-size: 13px; min-height: 20px; }
-    .ok { color: var(--ok); } .err { color: var(--err); } .warn { color: var(--warn); }
-    .hidden { display: none !important; }
-    .drawer-backdrop { position: fixed; inset: 0; z-index: 1050; background: rgba(2, 6, 16, 0.72); display: flex; justify-content: flex-start; }
-    .drawer-panel { width: min(360px, 90vw); height: 100%; background: var(--panel); border-left: 1px solid var(--border); padding: 20px 16px; overflow-y: auto; display: grid; align-content: start; gap: 8px; }
-    .drawer-item { width: 100%; text-align: right; padding: 11px 14px; border-radius: 13px; border: 1px solid var(--border); background: var(--card); color: var(--text); font: inherit; font-weight: 700; cursor: pointer; display: flex; justify-content: space-between; }
-    .drawer-item.active { border-color: var(--accent-glow); }
-    .owner-group { margin-top: 8px; padding-top: 10px; border-top: 1px solid rgba(245, 158, 11, 0.35); display: grid; gap: 6px; }
-    .owner-group-header { padding: 8px 12px; border-radius: 12px; background: linear-gradient(135deg, rgba(217, 119, 6, 0.22), rgba(245, 158, 11, 0.12)); border: 1px solid rgba(245, 158, 11, 0.55); color: #fde68a; font-weight: 800; font-size: 13px; display: flex; align-items: center; justify-content: space-between; }
-    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
-    .stat-box, .list-item { background: var(--input-bg); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; display: grid; gap: 4px; font-size: 13px; }
-    .stat-num { font-size: 24px; font-weight: 800; color: #7dd3fc; }
-    .stars { display: flex; gap: 6px; flex-wrap: wrap; }
-    .star-btn { padding: 8px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--input-bg); color: var(--text); cursor: pointer; }
-    .star-btn.active { background: linear-gradient(135deg, #d97706, #f59e0b); color: #071329; }
-    .avatar-preview { width: 96px; height: 96px; border-radius: 50%; object-fit: cover; border: 2px solid var(--accent-glow); margin: 0 auto; }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ORINA BOT | Dashboard</title>
+<style>
+:root{color-scheme:dark;--bg:#090b10;--panel:#11151e;--panel2:#171d29;--line:#252d3b;--text:#f4f6fb;--muted:#9aa5b5;--red:#d8323e;--red2:#8f1823;--green:#31c48d}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#241018 0,#090b10 48%);color:var(--text);font-family:Tahoma,Arial,sans-serif;min-height:100vh}
+.wrap{max-width:1050px;margin:auto;padding:28px 18px 50px}.top{display:flex;align-items:center;justify-content:space-between;gap:15px;margin-bottom:24px}
+.brand{display:flex;align-items:center;gap:13px}.logo{width:48px;height:48px;border-radius:15px;background:linear-gradient(145deg,#ef3947,#721522);display:grid;place-items:center;font-weight:900;font-size:20px;box-shadow:0 8px 28px #d8323e33}
+h1{font-size:21px;margin:0 0 5px;letter-spacing:1px}.sub{color:var(--muted);font-size:12px}.pill{border:1px solid var(--line);background:#11151e;border-radius:30px;padding:9px 13px;color:var(--muted);font-size:12px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:15px}.panel{background:linear-gradient(145deg,#151a25,#0f131b);border:1px solid var(--line);border-radius:18px;padding:20px;box-shadow:0 14px 40px #0003}
+.panel h2{font-size:16px;margin:0 0 16px}.bots{display:grid;grid-template-columns:1fr 1fr;gap:12px}.bot{background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:15px}.bot strong{display:block;margin-bottom:9px}.state{font-size:12px;color:var(--muted)}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#737d8d;margin-left:7px}.dot.on{background:var(--green);box-shadow:0 0 10px #31c48d77}
+label{display:block;color:var(--muted);font-size:12px;margin:13px 0 7px}input,select,textarea{width:100%;background:#090d14;color:var(--text);border:1px solid var(--line);border-radius:11px;padding:13px;font:inherit;outline:none}input:focus,select:focus,textarea:focus{border-color:var(--red)}textarea{resize:vertical;min-height:105px}
+button{border:0;border-radius:11px;padding:13px 18px;background:linear-gradient(110deg,var(--red),var(--red2));color:white;font-weight:700;font:inherit;cursor:pointer;width:100%;margin-top:14px}button:disabled{opacity:.55;cursor:wait}
+.note{font-size:11px;color:var(--muted);line-height:1.8;margin-top:10px}.message{font-size:13px;margin-top:12px;min-height:20px;color:var(--green)}.message.err{color:#ff8188}
+.history{grid-column:1/-1}.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;min-width:570px}th,td{text-align:right;padding:12px 9px;border-bottom:1px solid var(--line);font-size:12px}th{color:var(--muted);font-weight:400}.tag{padding:5px 8px;border-radius:20px;background:#242b39;color:#cbd3df;font-size:11px}.tag.done{background:#12372d;color:#7be0b8}.tag.failed{background:#421c24;color:#ff9ba2}
+.login{max-width:430px;margin:8vh auto 0}.hidden{display:none}
+@media(max-width:700px){.grid{grid-template-columns:1fr}.history{grid-column:auto}.top{align-items:flex-start;flex-direction:column}.bots{grid-template-columns:1fr 1fr}}
+</style>
 </head>
 <body>
-  <div id="authGate" class="auth-gate">
-    <div class="gate-wrap">
-      <div class="gate-box">
-        <div style="font-size:52px;">🤖</div>
-        <h1 style="margin:0;">𝐎𝐑𝐈𝐍𝐀 𝐁𝐎𝐓</h1>
-        <p class="muted" style="margin:0;">سجّل دخولك بحساب Discord للمتابعة.</p>
-        <div class="owner-card"><div class="owner-badge">👑 المالك</div><div class="owner-name">أبو سعد</div></div>
-        <div id="preLoginActions" style="display:grid; gap:10px;">
-          <button id="gateLoginBtn" class="btn" type="button">تسجيل الدخول 🔐</button>
-          <a id="gateInviteBtn" class="btn secondary" style="width:100%; text-align:center;" target="_blank" rel="noopener">إضافة البوت ➕</a>
-        </div>
-        <div id="editionPicker" class="hidden" style="display:grid; gap:10px;">
-          <div class="pill" style="justify-content:center;">مرحباً <strong id="gateUserName"></strong></div>
-          <button id="chooseStandardBtn" class="btn" type="button">النسخة العادية 🤖</button>
-          <button id="choosePremiumBtn" class="btn gold" type="button">النسخة البريميوم 💎</button>
-          <div id="editionErr" class="msg err"></div>
-        </div>
-      </div>
-      <div class="section-box">
-        <h2 class="section-heading">وش يميز اوريـنـا 🤖</h2>
-        <div class="features-grid">
-          <div class="feature-card"><div class="feature-num">24/7</div><div class="feature-title">يعمل اورينا طوال الوقت 🤖</div><div class="feature-desc">استقرار مستمر بدون توقف</div></div>
-          <div class="feature-card"><div class="feature-num">1s</div><div class="feature-title">سرعة البوت</div><div class="feature-desc">استجابة فورية للأوامر واللوحة</div></div>
-          <div class="feature-card"><div class="feature-num">🔥</div><div class="feature-title">أوامر أسطورية 🔥</div><div class="feature-desc">أنظمة متكاملة للسيرفرات</div></div>
-        </div>
-      </div>
-      <div class="section-box">
-        <h2 class="section-heading">أوامر البوت 🤖</h2>
-        <div class="cmds-ordered-list">
-          <button type="button" class="cmd-order-item" onclick="gateGoCommand('cmd_verify_panel')"><span>1. ✅ التفعيل</span><span>←</span></button>
-          <button type="button" class="cmd-order-item" onclick="gateGoCommand('cmd_id_panel')"><span>2. 🪪 الهوية التلقائية</span><span>←</span></button>
-          <button type="button" class="cmd-order-item" onclick="gateGoCommand('cmd_welcome_panel')"><span>3. 🎉 الترحيب</span><span>←</span></button>
-          <button type="button" class="cmd-order-item" onclick="gateGoCommand('cmd_16_ticket_panel')"><span>4. 🎫 التذاكر</span><span>←</span></button>
-          <button type="button" class="cmd-order-item" onclick="gateGoCommand('cmd_05_bank_panel')"><span>5. 🏦 البنك</span><span>←</span></button>
-          <button type="button" class="cmd-order-item" onclick="gateGoCommand('cmd_interior_fines_panel')"><span>6. 🚨 شؤون الداخلية</span><span>←</span></button>
-          <button type="button" class="cmd-order-item" onclick="gateGoCommand('cmd_08_phone_panel')"><span>7. 📱 الجوال</span><span>←</span></button>
-          <button type="button" class="cmd-order-item" onclick="gateGoCommand('cmd_17_announce_panel')"><span>8. 📢 ارسل اعلانك</span><span>←</span></button>
-          <button type="button" class="cmd-order-item gold-item" onclick="gateGoCommand('cmd_bot_avatar')"><span>9. 🖼️ صورة البوت 💎</span><span>←</span></button>
-        </div>
-      </div>
-    </div>
+<div class="wrap">
+  <div class="login panel" id="login">
+    <div class="brand"><div class="logo">O</div><div><h1>𝐎𝐑𝐈𝐍𝐀 𝐁𝐎𝐓</h1><div class="sub">لوحة التحكم الرسمية</div></div></div>
+    <label for="secret">رمز دخول لوحة التحكم</label>
+    <input id="secret" type="password" placeholder="أدخل DASHBOARD_SECRET">
+    <button id="loginBtn">دخول</button>
+    <div class="message" id="loginMsg"></div>
+    <div class="note">رمز الدخول يتم التحقق منه من السيرفر ولا يوضع داخل ملفات الصفحة.</div>
   </div>
 
-  <div id="menuDrawer" class="drawer-backdrop hidden" onclick="if(event.target===this)closeDrawer()">
-    <aside class="drawer-panel">
-      <div class="row" style="justify-content:space-between;"><strong>☰ قائمة الأوامر</strong><button class="btn secondary" type="button" onclick="closeDrawer()">إغلاق ✕</button></div>
-      <button class="drawer-item active" type="button" data-nav="home" onclick="switchSection('home')"><span>🏠 الرئيسية</span><span>←</span></button>
-      <button class="drawer-item" type="button" data-nav="cmd_verify_panel" onclick="switchSection('cmd_verify_panel')"><span>1. ✅ التفعيل</span><span>←</span></button>
-      <button class="drawer-item" type="button" data-nav="cmd_id_panel" onclick="switchSection('cmd_id_panel')"><span>2. 🪪 الهوية التلقائية</span><span>←</span></button>
-      <button class="drawer-item" type="button" data-nav="cmd_welcome_panel" onclick="switchSection('cmd_welcome_panel')"><span>3. 🎉 الترحيب</span><span>←</span></button>
-      <button class="drawer-item" type="button" data-nav="cmd_16_ticket_panel" onclick="switchSection('cmd_16_ticket_panel')"><span>4. 🎫 التذاكر</span><span>←</span></button>
-      <button class="drawer-item" type="button" data-nav="cmd_05_bank_panel" onclick="switchSection('cmd_05_bank_panel')"><span>5. 🏦 البنك</span><span>←</span></button>
-      <button class="drawer-item" type="button" data-nav="cmd_interior_fines_panel" onclick="switchSection('cmd_interior_fines_panel')"><span>6. 🚨 شؤون الداخلية</span><span>←</span></button>
-      <button class="drawer-item" type="button" data-nav="cmd_08_phone_panel" onclick="switchSection('cmd_08_phone_panel')"><span>7. 📱 الجوال</span><span>←</span></button>
-      <button class="drawer-item" type="button" data-nav="cmd_17_announce_panel" onclick="switchSection('cmd_17_announce_panel')"><span>8. 📢 ارسل اعلانك</span><span>←</span></button>
-      <button id="drawerAvatarBtn" class="drawer-item hidden" type="button" data-nav="cmd_bot_avatar" onclick="switchSection('cmd_bot_avatar')"><span>9. 🖼️ صورة البوت 💎</span><span>←</span></button>
-      <button class="drawer-item" type="button" data-nav="rate" onclick="switchSection('rate')"><span>⭐ تقييم البوت</span><span>←</span></button>
-      <button class="drawer-item" type="button" data-nav="issues" onclick="switchSection('issues')"><span>⚠️ مشاكل البوت</span><span>←</span></button>
-      <button class="drawer-item" type="button" data-nav="suggestions" onclick="switchSection('suggestions')"><span>🗳️ اقتراحاتكم</span><span>←</span></button>
-      <div id="ownerDrawerGroup" class="owner-group hidden">
-        <div class="owner-group-header"><span id="ownerMenuTitle">قائمة أبو سعد 🤖</span><span>👑</span></div>
-        <button class="drawer-item" type="button" data-nav="owner_stats" onclick="switchSection('owner_stats')"><span>📊 إحصائيات البوت</span><span>←</span></button>
-        <button class="drawer-item" type="button" data-nav="owner_users" onclick="switchSection('owner_users')"><span>👥 الأعضاء المسجلين</span><span>←</span></button>
-        <button class="drawer-item" type="button" data-nav="owner_prime" onclick="switchSection('owner_prime')"><span>💎 اشتراك البريميوم</span><span>←</span></button>
-        <button class="drawer-item" type="button" data-nav="owner_logs" onclick="switchSection('owner_logs')"><span>🗂️ السجل</span><span>←</span></button>
-      </div>
-    </aside>
-  </div>
+  <main id="app" class="hidden">
+    <header class="top">
+      <div class="brand"><div class="logo">O</div><div><h1>𝐎𝐑𝐈𝐍𝐀 𝐁𝐎𝐓</h1><div class="sub">Dashboard • إدارة البوتات</div></div></div>
+      <div class="pill">تحديث الحالة تلقائيًا</div>
+    </header>
 
-  <div class="container">
-    <div class="topbar">
-      <div class="brand">
-        <button id="menuBtn" class="btn secondary" type="button">☰</button>
-        <button class="btn secondary" type="button" onclick="switchSection('home')">🏠</button>
-        <div><h1>𝐎𝐑𝐈𝐍𝐀 𝐁𝐎𝐓 Dashboard</h1><div id="sessionLabel" class="muted">جاري تحميل الجلسة...</div></div>
-      </div>
-      <div class="row">
-        <span id="editionBadge" class="pill">النسخة العادية 🤖</span>
-        <button id="switchEditionBtn" class="btn secondary" type="button">تبديل النسخة</button>
-        <button id="logoutBtn" class="btn secondary" type="button">خروج</button>
-      </div>
+    <div class="grid">
+      <section class="panel">
+        <h2>حالة البوتات</h2>
+        <div class="bots">
+          <div class="bot"><strong>ORINA BOT</strong><div class="state" id="normalState"><i class="dot"></i>غير متصل</div></div>
+          <div class="bot"><strong>ORINA PRIME</strong><div class="state" id="primeState"><i class="dot"></i>غير متصل</div></div>
+        </div>
+        <div class="note">إذا ظهر البوت غير متصل، تأكد أن عملية البوت تعمل وأنها تسحب الأوامر من السيرفر.</div>
+      </section>
+
+      <section class="panel">
+        <h2>إرسال أمر للبوت</h2>
+        <label for="target">اختر البوت</label>
+        <select id="target"><option value="normal">ORINA BOT</option><option value="prime">ORINA PRIME</option></select>
+        <label for="command">الأمر</label>
+        <textarea id="command" maxlength="500" placeholder="مثال: help"></textarea>
+        <button id="sendBtn">إرسال الأمر</button>
+        <div class="message" id="sendMsg"></div>
+        <div class="note">يتم وضع الأمر في قائمة انتظار آمنة. يجب أن يكون داخل كود البوت مستهلك للأوامر حتى ينفذها.</div>
+      </section>
+
+      <section class="panel history">
+        <h2>آخر الأوامر</h2>
+        <div class="tablewrap"><table><thead><tr><th>الأمر</th><th>البوت</th><th>الحالة</th><th>النتيجة</th></tr></thead><tbody id="history"><tr><td colspan="4">لا توجد أوامر بعد</td></tr></tbody></table></div>
+      </section>
     </div>
-
-    <div id="guildBar" class="guild-bar hidden">
-      <div class="row">
-        <select id="guildSelect" style="flex:1; min-width:220px;"><option value="">اختر السيرفر...</option></select>
-        <button id="refreshMetaBtn" class="btn secondary" type="button">تحديث الرومات والرتب 🔄</button>
-      </div>
-      <div id="metaStatus" class="muted">يُسمح فقط لمالك السيرفر أو أصحاب الرتب العالية.</div>
-    </div>
-
-    <section id="sec_home" class="card">
-      <div class="card-title">أوامر البوت 🤖</div>
-      <div class="quick-grid">
-        <button type="button" class="quick-tile" onclick="switchSection('cmd_verify_panel')">1. ✅ التفعيل</button>
-        <button type="button" class="quick-tile" onclick="switchSection('cmd_id_panel')">2. 🪪 الهوية التلقائية</button>
-        <button type="button" class="quick-tile" onclick="switchSection('cmd_welcome_panel')">3. 🎉 الترحيب</button>
-        <button type="button" class="quick-tile" onclick="switchSection('cmd_16_ticket_panel')">4. 🎫 التذاكر</button>
-        <button type="button" class="quick-tile" onclick="switchSection('cmd_05_bank_panel')">5. 🏦 البنك</button>
-        <button type="button" class="quick-tile" onclick="switchSection('cmd_interior_fines_panel')">6. 🚨 شؤون الداخلية</button>
-        <button type="button" class="quick-tile" onclick="switchSection('cmd_08_phone_panel')">7. 📱 الجوال</button>
-        <button type="button" class="quick-tile" onclick="switchSection('cmd_17_announce_panel')">8. 📢 أرسل إعلانك</button>
-        <button id="homeAvatarTile" type="button" class="quick-tile gold-tile hidden" onclick="switchSection('cmd_bot_avatar')">9. 🖼️ صورة البوت 💎</button>
-      </div>
-    </section>
-
-    <section id="sec_cmd_verify_panel" class="card hidden">
-      <div class="card-title">✅ التفعيل</div>
-      <label class="check-row"><input id="verifyEnabled" type="checkbox" checked /><span>تفعيل ✅</span></label>
-      <div><label>الروم</label><select class="ch-select" id="verifyChannel"></select></div>
-      <div><label>الرتبة</label><select class="role-select" id="verifyRole"></select></div>
-      <button class="btn" type="button" onclick="sendCmd('verify_panel', collectVerify, 'msg_verify_panel')">إرسال / verify_panel</button>
-      <div class="msg" id="msg_verify_panel"></div>
-    </section>
-
-    <section id="sec_cmd_id_panel" class="card hidden">
-      <div class="card-title">🪪 الهوية التلقائية</div>
-      <div><label>روم الهوية</label><select class="ch-select" id="idChannel"></select></div>
-      <div><label>بداية الهوية</label><input id="idStart" type="number" placeholder="1000" /></div>
-      <div><label>الرتبة 1 (إلزامي)</label><select class="role-select id-role"></select></div>
-      <div><label>الرتبة 2</label><select class="role-select id-role"></select></div>
-      <div><label>الرتبة 3</label><select class="role-select id-role"></select></div>
-      <div><label>الرتبة 4</label><select class="role-select id-role"></select></div>
-      <div><label>الرتبة 5</label><select class="role-select id-role"></select></div>
-      <button class="btn" type="button" onclick="sendCmd('id_panel', collectIdentity, 'msg_id_panel')">إرسال / id_panel</button>
-      <div class="msg" id="msg_id_panel"></div>
-    </section>
-
-    <section id="sec_cmd_welcome_panel" class="card hidden">
-      <div class="card-title">🎉 الترحيب</div>
-      <label class="check-row"><input id="welcomeEnabled" type="checkbox" checked /><span>تفعيل الترحيب</span></label>
-      <div><label>الروم</label><select class="ch-select" id="welcomeChannel"></select></div>
-      <div><label>الرتبة 1</label><select class="role-select" id="welcomeRole1"></select></div>
-      <div><label>رسالة الترحيب</label><textarea id="welcomeMsg"></textarea></div>
-      <button class="btn" type="button" onclick="sendCmd('welcome_panel', collectWelcome, 'msg_welcome_panel')">إرسال / welcome_panel</button>
-      <div class="msg" id="msg_welcome_panel"></div>
-    </section>
-
-    <section id="sec_cmd_16_ticket_panel" class="card hidden">
-      <div class="card-title">🎫 التذاكر</div>
-      <div><label>روم البانل</label><select class="ch-select" id="ticketChannel"></select></div>
-      <div><label>كاتاقوري التكت</label><select class="cat-select" id="ticketCategory"></select></div>
-      <div class="sub-box">
-        <div class="sub-title">القوائم (حد أقصى 6)</div>
-        <input class="ticket-menu" type="text" placeholder="اسم القائمة الأولى" />
-        <div id="extraTicketMenus" style="display:grid; gap:8px;"></div>
-        <button id="addTicketMenuBtn" class="btn secondary" type="button" onclick="addTicketMenu()">إضافة قائمة +</button>
-      </div>
-      <div><label>رتبة المسؤول 1</label><select class="role-select ticket-role"></select></div>
-      <div><label>رتبة المسؤول 2</label><select class="role-select ticket-role"></select></div>
-      <div><label>رتبة المسؤول 3</label><select class="role-select ticket-role"></select></div>
-      <div><label>رتبة المسؤول 4</label><select class="role-select ticket-role"></select></div>
-      <button class="btn" type="button" onclick="sendCmd('16_ticket_panel', collectTickets, 'msg_16_ticket_panel')">إرسال / 16_ticket_panel</button>
-      <div class="msg" id="msg_16_ticket_panel"></div>
-    </section>
-
-    <section id="sec_cmd_05_bank_panel" class="card hidden">
-      <div class="card-title">🏦 البنك</div>
-      <div><label>روم خدمات البنك</label><select class="ch-select" id="bankServiceChannel"></select></div>
-      <div><label>روم إدارة البنك</label><select class="ch-select" id="bankAdminChannel"></select></div>
-      <div><label>رتبة إدارة البنك</label><select class="role-select" id="bankAdminRole"></select></div>
-      <button class="btn" type="button" onclick="sendCmd('05_bank_panel', collectBank, 'msg_05_bank_panel')">إرسال / 05_bank_panel</button>
-      <div class="msg" id="msg_05_bank_panel"></div>
-    </section>
-
-    <section id="sec_cmd_interior_fines_panel" class="card hidden">
-      <div class="card-title">🚨 شؤون الداخلية</div>
-      <div class="sub-box">
-        <div class="sub-title">رصد المخالفات</div>
-        <select class="ch-select" id="interiorFinesChannel"></select>
-        <select class="role-select" id="interiorOfficerRole"></select>
-        <button class="btn" type="button" onclick="sendCmd('interior_fines_panel', collectInteriorReport, 'msg_interior_fines_panel')">إرسال رصد المخالفات</button>
-      </div>
-      <div class="sub-box">
-        <div class="sub-title">تسديد واعتراض المخالفات</div>
-        <select class="ch-select" id="interiorCitizenChannel"></select>
-        <button class="btn" type="button" onclick="sendCmd('07_payment_panel', collectInteriorPayment, 'msg_interior_fines_panel')">إرسال / 07_payment_panel</button>
-      </div>
-      <div class="msg" id="msg_interior_fines_panel"></div>
-    </section>
-
-    <section id="sec_cmd_08_phone_panel" class="card hidden">
-      <div class="card-title">📱 الجوال</div>
-      <select class="ch-select" id="phoneChannel"></select>
-      <button class="btn" type="button" onclick="sendCmd('08_phone_panel', collectPhone, 'msg_08_phone_panel')">إرسال / 08_phone_panel</button>
-      <div class="msg" id="msg_08_phone_panel"></div>
-    </section>
-
-    <section id="sec_cmd_17_announce_panel" class="card hidden">
-      <div class="card-title">📢 أرسل إعلانك</div>
-      <select class="ch-select" id="announcePanelChannel"></select>
-      <select class="ch-select" id="announceTargetChannel"></select>
-      <button class="btn" type="button" onclick="sendCmd('17_announce_panel', collectAnnounce, 'msg_17_announce_panel')">إرسال / 17_announce_panel</button>
-      <div class="msg" id="msg_17_announce_panel"></div>
-    </section>
-
-    <section id="sec_cmd_bot_avatar" class="card hidden">
-      <div class="card-title">🖼️ تغيير صورة البوت 💎</div>
-      <input id="avatarFileInput" type="file" accept="image/*" />
-      <img id="avatarPreview" class="avatar-preview hidden" alt="معاينة" />
-      <button class="btn gold" type="button" onclick="sendCmd('bot_avatar', collectAvatar, 'msg_bot_avatar')">تحديث صورة بوت البريميوم 💎</button>
-      <div class="msg" id="msg_bot_avatar"></div>
-    </section>
-
-    <section id="sec_rate" class="card hidden">
-      <div class="card-title">⭐ تقييم البوت</div>
-      <div class="stars" id="ratingStars">
-        <button type="button" class="star-btn" data-val="1">1 ⭐</button>
-        <button type="button" class="star-btn" data-val="2">2 ⭐</button>
-        <button type="button" class="star-btn" data-val="3">3 ⭐</button>
-        <button type="button" class="star-btn" data-val="4">4 ⭐</button>
-        <button type="button" class="star-btn active" data-val="5">5 ⭐</button>
-      </div>
-      <textarea id="ratingMsg"></textarea>
-      <button class="btn" type="button" onclick="sendFeedback('rating')">إرسال التقييم</button>
-      <div class="msg" id="msg_rating"></div>
-    </section>
-
-    <section id="sec_issues" class="card hidden">
-      <div class="card-title">⚠️ مشاكل البوت</div>
-      <textarea id="issueMsg"></textarea>
-      <button class="btn" type="button" onclick="sendFeedback('issue')">إرسال المشكلة</button>
-      <div class="msg" id="msg_issue"></div>
-    </section>
-
-    <section id="sec_suggestions" class="card hidden">
-      <div class="card-title">🗳️ اقتراحاتكم</div>
-      <textarea id="suggestionMsg"></textarea>
-      <button class="btn" type="button" onclick="sendFeedback('suggestion')">إرسال الاقتراح</button>
-      <div class="msg" id="msg_suggestion"></div>
-    </section>
-
-    <section id="sec_owner_stats" class="card hidden">
-      <div class="card-title">📊 إحصائيات البوت</div>
-      <div class="grid-2">
-        <div class="stat-box"><div class="muted">السيرفرات</div><div id="statGuilds" class="stat-num">0</div></div>
-        <div class="stat-box"><div class="muted">الأعضاء</div><div id="statMembers" class="stat-num">0</div></div>
-      </div>
-      <button class="btn secondary" type="button" onclick="loadOwnerData()">تحديث 🔄</button>
-    </section>
-
-    <section id="sec_owner_users" class="card hidden">
-      <div class="card-title">👥 الأعضاء المسجلين</div>
-      <div id="ownerUsersList" style="display:grid; gap:10px;"></div>
-    </section>
-
-    <section id="sec_owner_prime" class="card hidden">
-      <div class="card-title">💎 اشتراك البريميوم</div>
-      <div class="grid-2">
-        <div><label>ID العضو</label><input id="primeUserId" type="text" /></div>
-        <div><label>المدة</label><select id="primePlan" onchange="toggleCustomDays()"><option value="permanent">دائم 💎</option><option value="month">شهر</option><option value="week">اسبوع</option><option value="custom">مخصص</option></select></div>
-      </div>
-      <div id="primeCustomWrap" class="hidden"><label>عدد الأيام</label><input id="primeCustomDays" type="number" min="1" /></div>
-      <div class="row">
-        <button class="btn gold" style="flex:1;" type="button" onclick="setPrime(true)">تفعيل البريميوم 💎</button>
-        <button class="btn secondary" type="button" onclick="setPrime(false)">إلغاء البريميوم</button>
-      </div>
-      <div class="msg" id="msg_prime"></div>
-      <div id="primeSubscriptionsList" style="display:grid; gap:8px;"></div>
-    </section>
-
-    <section id="sec_owner_logs" class="card hidden">
-      <div class="card-title">🗂️ السجل</div>
-      <select id="logsEditionFilter" style="max-width:220px;" onchange="loadOwnerData()">
-        <option value="">كل النسخ</option>
-        <option value="standard">العادية 🤖</option>
-        <option value="premium">البريميوم 💎</option>
-      </select>
-      <div id="logsRatings" style="display:grid; gap:8px;"></div>
-      <div id="logsSuggestions" style="display:grid; gap:8px;"></div>
-      <div id="logsIssues" style="display:grid; gap:8px;"></div>
-    </section>
-  </div>
-
-  <script>
-    const API_BASE = window.location.origin;
-    const BOT_CLIENT_ID = "1583202191920074794";
-    const BOT_INVITE_URL = `https://discord.com/oauth2/authorize?client_id=${BOT_CLIENT_ID}&permissions=8&scope=bot%20applications.commands`;
-
-    let currentSession = null;
-    let activeEdition = "standard";
-    let guildMeta = { channels: [], roles: [], categories: [] };
-    let selectedRating = 5;
-    let avatarBase64 = "";
-    let extraTicketMenuCount = 0;
-
-    document.getElementById("gateInviteBtn").href = BOT_INVITE_URL;
-
-    async function api(path, opts = {}) {
-      const res = await fetch(`${API_BASE}${path}`, {
-        credentials: "include",
-        headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
-        ...opts,
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.detail || data.error || `HTTP ${res.status}`);
-      return data;
-    }
-
-    function openDrawer() { document.getElementById("menuDrawer").classList.remove("hidden"); }
-    function closeDrawer() { document.getElementById("menuDrawer").classList.add("hidden"); }
-
-    function gateGoCommand(sectionKey) {
-      if (!currentSession || !currentSession.authenticated) {
-        window.location.href = `${API_BASE}/auth/discord/login`;
-        return;
-      }
-      if (sectionKey === "cmd_bot_avatar" && activeEdition !== "premium") {
-        activeEdition = "premium";
-        applyEditionUI();
-      }
-      document.getElementById("authGate").classList.add("hidden");
-      switchSection(sectionKey);
-    }
-
-    function addTicketMenu() {
-      if (extraTicketMenuCount >= 5) return;
-      extraTicketMenuCount += 1;
-      const div = document.createElement("div");
-      div.innerHTML = `<input class="ticket-menu" type="text" placeholder="اسم القائمة ${extraTicketMenuCount + 1}" />`;
-      document.getElementById("extraTicketMenus").appendChild(div);
-      if (extraTicketMenuCount >= 5) document.getElementById("addTicketMenuBtn").classList.add("hidden");
-    }
-
-    function applyEditionUI() {
-      const isPrem = activeEdition === "premium";
-      document.getElementById("editionBadge").textContent = isPrem ? "النسخة البريميوم 💎" : "النسخة العادية 🤖";
-      document.getElementById("drawerAvatarBtn").classList.toggle("hidden", !isPrem);
-      document.getElementById("homeAvatarTile").classList.toggle("hidden", !isPrem);
-      if (!isPrem && !document.getElementById("sec_cmd_bot_avatar").classList.contains("hidden")) switchSection("home");
-    }
-
-    function switchSection(key) {
-      const ownerSections = ["owner_stats", "owner_users", "owner_prime", "owner_logs"];
-      if (ownerSections.includes(key) && (!currentSession || !currentSession.is_admin)) key = "home";
-      const sections = [
-        "home", "cmd_verify_panel", "cmd_id_panel", "cmd_welcome_panel", "cmd_16_ticket_panel",
-        "cmd_05_bank_panel", "cmd_interior_fines_panel", "cmd_08_phone_panel",
-        "cmd_17_announce_panel", "cmd_bot_avatar", "rate", "issues", "suggestions",
-        ...ownerSections
-      ];
-      sections.forEach(s => {
-        const el = document.getElementById(`sec_${s}`);
-        if (el) el.classList.toggle("hidden", s !== key);
-      });
-      document.querySelectorAll(".drawer-item").forEach(btn => btn.classList.toggle("active", btn.dataset.nav === key));
-      document.getElementById("guildBar").classList.toggle("hidden", !key.startsWith("cmd_") || key === "cmd_bot_avatar");
-      closeDrawer();
-      if (key.startsWith("owner_")) loadOwnerData();
-    }
-
-    function toggleCustomDays() {
-      document.getElementById("primeCustomWrap").classList.toggle("hidden", document.getElementById("primePlan").value !== "custom");
-    }
-
-    function populateSelects() {
-      const chs = guildMeta.channels || [];
-      const roles = guildMeta.roles || [];
-      const cats = guildMeta.categories || [];
-      const chOpts = `<option value="">${chs.length ? "اختر الروم" : "لا توجد رومات متزامنة"}</option>` + chs.map(c => `<option value="${c.id}"># ${c.name}</option>`).join("");
-      document.querySelectorAll(".ch-select").forEach(sel => { sel.innerHTML = chOpts; });
-      const roleOpts = `<option value="">${roles.length ? "اختر الرتبة" : "لا توجد رتب متزامنة"}</option>` + roles.map(r => `<option value="${r.id}">@ ${r.name}</option>`).join("");
-      document.querySelectorAll(".role-select").forEach(sel => { sel.innerHTML = roleOpts; });
-      const catOpts = `<option value="">${cats.length ? "اختر الكاتاقوري" : "لا توجد كاتاقوريات"}</option>` + cats.map(c => `<option value="${c.id}">📁 ${c.name}</option>`).join("");
-      document.querySelectorAll(".cat-select").forEach(sel => { sel.innerHTML = catOpts; });
-      const edLabel = activeEdition === "premium" ? "البريميوم 💎" : "العادية 🤖";
-      document.getElementById("metaStatus").textContent = (chs.length || roles.length)
-        ? `النسخة ${edLabel}: ${chs.length} روم و ${roles.length} رتبة`
-        : `النسخة ${edLabel}: لم تتزامن الرومات/الرتب بعد.`;
-    }
-
-    function collectVerify() {
-      const channel_id = document.getElementById("verifyChannel").value;
-      const role_id = document.getElementById("verifyRole").value;
-      if (!channel_id || !role_id) throw new Error("اختر الروم والرتبة");
-      return { enabled: document.getElementById("verifyEnabled").checked, channel_id, role_id, roles: [role_id] };
-    }
-    function collectIdentity() {
-      const channel_id = document.getElementById("idChannel").value;
-      const roles = Array.from(document.querySelectorAll(".id-role")).map(s => s.value).filter(Boolean);
-      if (!channel_id || !roles[0]) throw new Error("اختر الروم والرتبة 1");
-      return { channel_id, start_number: Number(document.getElementById("idStart").value || 1000), roles };
-    }
-    function collectWelcome() {
-      const channel_id = document.getElementById("welcomeChannel").value;
-      const role_id = document.getElementById("welcomeRole1").value;
-      if (!channel_id || !role_id) throw new Error("اختر الروم والرتبة 1");
-      return { enabled: document.getElementById("welcomeEnabled").checked, channel_id, role_id, roles: [role_id], message: document.getElementById("welcomeMsg").value.trim().replaceAll("{serve}", "{server}") };
-    }
-    function collectTickets() {
-      const channel_id = document.getElementById("ticketChannel").value;
-      const category_id = document.getElementById("ticketCategory").value;
-      const menus = Array.from(document.querySelectorAll(".ticket-menu")).map(i => i.value.trim()).filter(Boolean).slice(0, 6);
-      const admin_roles = Array.from(document.querySelectorAll(".ticket-role")).map(s => s.value).filter(Boolean);
-      if (!channel_id || !menus[0] || !admin_roles[0]) throw new Error("أكمل الروم والقائمة الأولى ورتبة المسؤول");
-      return { channel_id, category_id, menus, options: menus, admin_roles, roles: admin_roles };
-    }
-    function collectBank() {
-      const service_channel_id = document.getElementById("bankServiceChannel").value;
-      const admin_channel_id = document.getElementById("bankAdminChannel").value;
-      const admin_role_id = document.getElementById("bankAdminRole").value;
-      if (!service_channel_id && !admin_channel_id) throw new Error("اختر روم البنك");
-      return { channel_id: service_channel_id || admin_channel_id, service_channel_id, admin_channel_id, admin_role_id };
-    }
-    function collectInteriorReport() {
-      const fines_channel_id = document.getElementById("interiorFinesChannel").value;
-      const officer_role_id = document.getElementById("interiorOfficerRole").value;
-      if (!fines_channel_id) throw new Error("اختر روم رصد المخالفات");
-      return { panel_mode: "fines_report", channel_id: fines_channel_id, fines_channel_id, officer_role_id };
-    }
-    function collectInteriorPayment() {
-      const citizen_channel_id = document.getElementById("interiorCitizenChannel").value;
-      if (!citizen_channel_id) throw new Error("اختر روم تسديد واعتراض المخالفات");
-      return { panel_mode: "payment_panel", channel_id: citizen_channel_id, citizen_channel_id };
-    }
-    function collectPhone() {
-      const channel_id = document.getElementById("phoneChannel").value;
-      if (!channel_id) throw new Error("اختر روم الجوال");
-      return { channel_id };
-    }
-    function collectAnnounce() {
-      const panel_channel_id = document.getElementById("announcePanelChannel").value;
-      const announce_channel_id = document.getElementById("announceTargetChannel").value;
-      if (!panel_channel_id && !announce_channel_id) throw new Error("اختر روم الإعلان");
-      return { channel_id: panel_channel_id || announce_channel_id, panel_channel_id, announce_channel_id };
-    }
-    function collectAvatar() {
-      if (!avatarBase64) throw new Error("اختر صورة أولاً");
-      return { avatar_base64: avatarBase64 };
-    }
-
-    async function pollCommandResponse(commandId, msgEl) {
-      let lastBotPolling = false;
-      for (let i = 0; i < 18; i++) {
-        await new Promise(r => setTimeout(r, 2000));
-        try {
-          const st = await api(`/api/dashboard/command/${encodeURIComponent(commandId)}/status?edition=${encodeURIComponent(activeEdition)}`);
-          lastBotPolling = Boolean(st.bot_polling);
-          if (st.response) {
-            msgEl.textContent = st.response.ok ? `استجاب البوت: ${st.response.message || "تم"} ✅` : `خطأ من البوت: ${st.response.message || "فشل"} ❌`;
-            msgEl.className = st.response.ok ? "msg ok" : "msg err";
-            return;
-          }
-          msgEl.textContent = lastBotPolling ? `البوت متصل ويسحب الأوامر... (${commandId})` : `الأمر في الطابور (${commandId}) — البوت غير متصل أو Secret غير مطابق`;
-          msgEl.className = "msg warn";
-        } catch {}
-      }
-      msgEl.textContent = lastBotPolling ? `البوت سحب الأمر ولم يرسل /respond بعد (${commandId})` : `انتهت المهلة: بوت ${activeEdition === "premium" ? "البريميوم" : "العادي"} لا يسحب الأوامر.`;
-      msgEl.className = "msg err";
-    }
-
-    async function sendCmd(command, collector, msgId) {
-      const msgEl = document.getElementById(msgId);
-      const guild_id = document.getElementById("guildSelect").value;
-      if (command !== "bot_avatar" && !guild_id) { msgEl.textContent = "اختر السيرفر أولاً"; msgEl.className = "msg err"; return; }
-      try {
-        const data = collector();
-        const res = await api("/api/dashboard/command", {
-          method: "POST",
-          body: JSON.stringify({ guild_id: guild_id || "global", command, edition: activeEdition, channel_id: data.channel_id || "", data }),
-        });
-        msgEl.textContent = `${res.message || "تم الإرسال"} (${res.command_id || ""})...`;
-        msgEl.className = "msg warn";
-        if (res.command_id) pollCommandResponse(res.command_id, msgEl);
-      } catch (err) { msgEl.textContent = err.message; msgEl.className = "msg err"; }
-    }
-
-    async function sendFeedback(kind) {
-      const map = { rating: ["ratingMsg", "msg_rating", selectedRating], issue: ["issueMsg", "msg_issue", null], suggestion: ["suggestionMsg", "msg_suggestion", null] };
-      const [elId, msgId, rating] = map[kind];
-      const text = document.getElementById(elId).value.trim();
-      const msgEl = document.getElementById(msgId);
-      if (!text) { msgEl.textContent = "يرجى الكتابة أولاً"; msgEl.className = "msg err"; return; }
-      try {
-        await api("/api/feedback", { method: "POST", body: JSON.stringify({ kind, edition: activeEdition, rating, message: text }) });
-        document.getElementById(elId).value = "";
-        msgEl.textContent = "تم الإرسال والحفظ ✅";
-        msgEl.className = "msg ok";
-      } catch (err) { msgEl.textContent = err.message; msgEl.className = "msg err"; }
-    }
-
-    async function loadGuildsAndMeta() {
-      const sel = document.getElementById("guildSelect");
-      try {
-        const res = await api(`/api/guilds?edition=${encodeURIComponent(activeEdition)}`);
-        const guilds = res.guilds || [];
-        if (!guilds.length) {
-          sel.innerHTML = `<option value="">لا يوجد سيرفر متاح</option>`;
-          document.getElementById("metaStatus").textContent = res.reason || "لا توجد سيرفرات متزامنة لهذه النسخة.";
-          guildMeta = { channels: [], roles: [], categories: [] };
-          populateSelects();
-          return;
-        }
-        sel.innerHTML = `<option value="">اختر السيرفر...</option>` + guilds.map((g, i) => `<option value="${g.id}">${g.name || "سيرفر #" + (i + 1)}</option>`).join("");
-        sel.value = guilds[0].id;
-        await loadGuildMeta(guilds[0].id, true);
-        if (res.reason) document.getElementById("metaStatus").textContent = res.reason;
-      } catch (err) {
-        sel.innerHTML = `<option value="">لا يوجد سيرفر متاح</option>`;
-        document.getElementById("metaStatus").textContent = err.message || "تعذر جلب السيرفرات.";
-      }
-    }
-
-    async function loadGuildMeta(guildId, forceRefresh = false) {
-      if (!guildId) return;
-      try {
-        const q = forceRefresh ? "&refresh=1" : "";
-        const res = await api(`/api/guild/${encodeURIComponent(guildId)}/meta?edition=${encodeURIComponent(activeEdition)}${q}`);
-        guildMeta = { channels: res.channels || [], roles: res.roles || [], categories: res.categories || [] };
-        populateSelects();
-      } catch (err) { document.getElementById("metaStatus").textContent = err.message; }
-    }
-
-    async function setPrime(active) {
-      const msgEl = document.getElementById("msg_prime");
-      const user_id = document.getElementById("primeUserId").value.trim();
-      const plan = document.getElementById("primePlan").value;
-      let days = 30;
-      if (plan === "permanent") days = 36500;
-      else if (plan === "week") days = 7;
-      else if (plan === "custom") days = Math.max(1, Number(document.getElementById("primeCustomDays").value || 1));
-      if (!user_id) { msgEl.textContent = "اكتب ID العضو"; msgEl.className = "msg err"; return; }
-      try {
-        await api("/api/admin/prime", { method: "POST", body: JSON.stringify({ user_id, prime: active, plan, days }) });
-        msgEl.textContent = active ? "تم تفعيل البريميوم ✅" : "تم إلغاء البريميوم ✅";
-        msgEl.className = "msg ok";
-        await loadOwnerData();
-      } catch (err) { msgEl.textContent = err.message; msgEl.className = "msg err"; }
-    }
-
-    async function loadOwnerData() {
-      if (!currentSession || !currentSession.is_admin) return;
-      try {
-        const stats = await api(`/api/bot/stats?edition=${encodeURIComponent(activeEdition)}`);
-        document.getElementById("statGuilds").textContent = stats.guilds_count ?? 0;
-        document.getElementById("statMembers").textContent = stats.members_count ?? 0;
-        const usersData = await api("/api/admin/users");
-        document.getElementById("ownerUsersList").innerHTML = (usersData.users || []).map(u => `<div class="list-item"><strong>${u.username || u.user_id}</strong><span class="muted">${u.guild_name || "-"}</span></div>`).join("");
-        const primeData = await api("/api/admin/prime");
-        document.getElementById("primeSubscriptionsList").innerHTML = (primeData.subscriptions || []).map(s => `<div class="list-item"><strong>💎 ${s.username || s.user_id}</strong><span class="muted">${s.plan_label} — ${s.expires_iso}</span></div>`).join("");
-        const filterVal = document.getElementById("logsEditionFilter").value;
-        const fb = await api(`/api/admin/feedback${filterVal ? `?edition=${encodeURIComponent(filterVal)}` : ""}`);
-        document.getElementById("logsRatings").innerHTML = (fb.ratings || []).map(x => `<div class="list-item"><strong>${x.username}</strong><span>${x.rating ?? 5} ⭐ - ${x.message}</span></div>`).join("");
-        document.getElementById("logsSuggestions").innerHTML = (fb.suggestions || []).map(x => `<div class="list-item"><strong>${x.username}</strong><span>${x.message}</span></div>`).join("");
-        document.getElementById("logsIssues").innerHTML = (fb.issues || []).map(x => `<div class="list-item"><strong>${x.username}</strong><span>${x.message}</span></div>`).join("");
-      } catch {}
-    }
-
-    async function initAuth() {
-      document.getElementById("authGate").classList.remove("hidden");
-      try {
-        const me = await api("/auth/me");
-        if (me && me.authenticated) {
-          currentSession = me;
-          document.getElementById("sessionLabel").textContent = `مسجل: ${me.username} (${me.user_id})`;
-          document.getElementById("gateUserName").textContent = me.username;
-          document.getElementById("preLoginActions").classList.add("hidden");
-          document.getElementById("editionPicker").classList.remove("hidden");
-          const ownerGroup = document.getElementById("ownerDrawerGroup");
-          if (me.is_admin) {
-            document.getElementById("ownerMenuTitle").textContent = me.owner_menu_title || "قائمة أبو سعد 🤖";
-            ownerGroup.classList.remove("hidden");
-          } else {
-            ownerGroup.classList.add("hidden");
-          }
-          await loadGuildsAndMeta();
-        }
-      } catch {}
-    }
-
-    document.getElementById("chooseStandardBtn").addEventListener("click", async () => {
-      activeEdition = "standard";
-      applyEditionUI();
-      document.getElementById("authGate").classList.add("hidden");
-      await loadGuildsAndMeta();
-    });
-    document.getElementById("choosePremiumBtn").addEventListener("click", async () => {
-      const errEl = document.getElementById("editionErr"); errEl.textContent = "";
-      try {
-        const p = await api("/api/prime/status");
-        if (!p.prime) { errEl.textContent = "انت لا تملك نسخه البريميوم للشراء توجه سيرفر الدعم الفني 🤖"; return; }
-        activeEdition = "premium";
-        applyEditionUI();
-        document.getElementById("authGate").classList.add("hidden");
-        await loadGuildsAndMeta();
-      } catch (e) { errEl.textContent = e.message; }
-    });
-    document.getElementById("switchEditionBtn").addEventListener("click", () => {
-      if (!currentSession) return;
-      document.getElementById("preLoginActions").classList.add("hidden");
-      document.getElementById("editionPicker").classList.remove("hidden");
-      document.getElementById("editionErr").textContent = "";
-      document.getElementById("authGate").classList.remove("hidden");
-    });
-    document.getElementById("avatarFileInput").addEventListener("change", (e) => {
-      const file = e.target.files && e.target.files[0]; if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => { avatarBase64 = String(reader.result || ""); const img = document.getElementById("avatarPreview"); img.src = avatarBase64; img.classList.remove("hidden"); };
-      reader.readAsDataURL(file);
-    });
-    document.querySelectorAll(".star-btn").forEach(btn => btn.addEventListener("click", () => {
-      selectedRating = Number(btn.dataset.val);
-      document.querySelectorAll(".star-btn").forEach(b => b.classList.toggle("active", b === btn));
-    }));
-    document.getElementById("menuBtn").addEventListener("click", openDrawer);
-    document.getElementById("gateLoginBtn").addEventListener("click", () => { window.location.href = `${API_BASE}/auth/discord/login`; });
-    document.getElementById("logoutBtn").addEventListener("click", async () => { await api("/auth/logout", { method: "POST" }).catch(() => {}); window.location.reload(); });
-    document.getElementById("guildSelect").addEventListener("change", (e) => loadGuildMeta(e.target.value, true));
-    document.getElementById("refreshMetaBtn").addEventListener("click", async () => {
-      await loadGuildsAndMeta();
-      const gid = document.getElementById("guildSelect").value;
-      if (gid) await loadGuildMeta(gid, true);
-    });
-
-    initAuth();
-  </script>
+  </main>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+let secret = sessionStorage.getItem("orina_dashboard_secret") || "";
+async function api(path, options={}) {
+  const response = await fetch(path, {
+    ...options,
+    headers: {"Content-Type":"application/json","Authorization":"Bearer "+secret,...(options.headers||{})}
+  });
+  const data = await response.json().catch(()=>({ok:false,error:"استجابة غير مفهومة"}));
+  if (!response.ok || !data.ok) throw new Error(data.error || "حدث خطأ");
+  return data;
+}
+function setBot(id, online) {
+  $(id).innerHTML = `<i class="dot ${online?"on":""}"></i>${online?"متصل":"غير متصل"}`;
+}
+function statusLabel(status) {
+  const names={pending:"بالانتظار",processing:"قيد التنفيذ",done:"تم التنفيذ",failed:"فشل"};
+  const cls=status==="done"?"done":status==="failed"?"failed":"";
+  return `<span class="tag ${cls}">${names[status]||status}</span>`;
+}
+async function refresh() {
+  try {
+    const data=await api("/api/status");
+    for(const bot of data.bots) setBot(bot.target==="normal"?"normalState":"primeState",bot.online);
+    $("history").innerHTML=data.commands.length?data.commands.map(c=>`
+      <tr><td>${escapeHtml(c.command)}</td><td>${c.target==="prime"?"ORINA PRIME":"ORINA BOT"}</td>
+      <td>${statusLabel(c.status)}</td><td>${escapeHtml(c.result||"—")}</td></tr>`).join(""):`<tr><td colspan="4">لا توجد أوامر بعد</td></tr>`;
+  } catch(e) {
+    if(e.message.includes("رمز")) logout();
+  }
+}
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+function showApp(){ $("login").classList.add("hidden"); $("app").classList.remove("hidden"); refresh(); setInterval(refresh,4000); }
+function logout(){sessionStorage.removeItem("orina_dashboard_secret");secret="";$("app").classList.add("hidden");$("login").classList.remove("hidden");}
+$("loginBtn").addEventListener("click",async()=>{
+  secret=$("secret").value.trim();
+  try{await api("/api/status");sessionStorage.setItem("orina_dashboard_secret",secret);$("loginMsg").textContent="تم تسجيل الدخول";showApp();}
+  catch(e){$("loginMsg").textContent=e.message;$("loginMsg").classList.add("err");}
+});
+$("sendBtn").addEventListener("click",async()=>{
+  const command=$("command").value.trim();
+  if(!command){$("sendMsg").textContent="اكتب الأمر أولًا";$("sendMsg").classList.add("err");return;}
+  const btn=$("sendBtn");btn.disabled=true;$("sendMsg").classList.remove("err");$("sendMsg").textContent="جارٍ الإرسال...";
+  try{
+    await api("/api/command",{method:"POST",body:JSON.stringify({command,target:$("target").value})});
+    $("sendMsg").textContent="تم إرسال الأمر إلى قائمة الانتظار";
+    $("command").value="";refresh();
+  }catch(e){$("sendMsg").textContent=e.message;$("sendMsg").classList.add("err");}
+  finally{btn.disabled=false;}
+});
+if(secret){$("secret").value=secret;api("/api/status").then(showApp).catch(()=>logout());}
+</script>
 </body>
 </html>
