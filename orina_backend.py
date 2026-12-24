@@ -22,7 +22,12 @@ TOKEN_COOKIE = "orina_discord_token"
 DISCORD_CLIENT_ID = os.getenv("DISCORD_CLIENT_ID", "").strip()
 DISCORD_CLIENT_SECRET = os.getenv("DISCORD_CLIENT_SECRET", "").strip()
 DISCORD_REDIRECT_URI = os.getenv("DISCORD_REDIRECT_URI", "").strip()
-DISCORD_BOT_TOKEN = os.getenv("DISCORD_BOT_TOKEN", "").strip()
+DISCORD_BOT_TOKEN = (
+    os.getenv("DISCORD_BOT_TOKEN")
+    or os.getenv("BOT_TOKEN")
+    or os.getenv("DISCORD_TOKEN")
+    or ""
+).strip()
 SESSION_SECRET = os.getenv("SESSION_SECRET", "change-me-in-render-env").strip()
 FRONTEND_URL = os.getenv("FRONTEND_URL", "").strip()
 
@@ -247,8 +252,8 @@ def on_startup() -> None:
 
 
 @app.get("/health")
-def health() -> dict[str, bool]:
-    return {"ok": True}
+def health() -> dict[str, Any]:
+    return {"ok": True, "bot_token_set": bool(DISCORD_BOT_TOKEN), "bot_token_len": len(DISCORD_BOT_TOKEN)}
 
 
 @app.get("/")
@@ -400,7 +405,7 @@ def logout(response: Response, user: dict[str, Any] | None = Depends(get_current
 def auth_me(user: dict[str, Any] | None = Depends(get_current_user)) -> dict[str, Any]:
     if not user:
         return {"authenticated": False, "is_admin": False, "client_id": DISCORD_CLIENT_ID}
-    return {"authenticated": True, "client_id": DISCORD_CLIENT_ID, **user}
+    return {"authenticated": True, "client_id": DISCORD_CLIENT_ID, "bot_token_set": bool(DISCORD_BOT_TOKEN), **user}
 
 
 @app.get("/api/discord/guilds")
@@ -532,7 +537,12 @@ async def discord_guild_resources(
             categories.sort(key=lambda x: (x["position"], x["name"]))
             channels.sort(key=lambda x: (x["position"], x["name"]))
         else:
-            error = f"Discord channels HTTP {ch_resp.status_code}"
+            detail_ch = ""
+            try:
+                detail_ch = (ch_resp.json() or {}).get("message", "")
+            except Exception:
+                detail_ch = ch_resp.text[:120]
+            error = f"Discord channels HTTP {ch_resp.status_code}: {detail_ch}"
 
         role_resp = await client.get(f"https://discord.com/api/guilds/{gid}/roles", headers=headers)
         if role_resp.status_code == 200:
@@ -548,7 +558,12 @@ async def discord_guild_resources(
                 )
             roles.sort(key=lambda x: (-x["position"], x["name"]))
         else:
-            err_r = f"Discord roles HTTP {role_resp.status_code}"
+            detail_rl = ""
+            try:
+                detail_rl = (role_resp.json() or {}).get("message", "")
+            except Exception:
+                detail_rl = role_resp.text[:120]
+            err_r = f"Discord roles HTTP {role_resp.status_code}: {detail_rl}"
             error = f"{error} | {err_r}" if error else err_r
 
     all_ch = categories + channels
