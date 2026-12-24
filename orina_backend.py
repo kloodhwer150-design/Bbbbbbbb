@@ -87,6 +87,16 @@ def init_db() -> None:
             conn.execute("ALTER TABLE users ADD COLUMN guilds_cache_json TEXT NOT NULL DEFAULT '[]'")
         conn.execute(
             """
+            CREATE TABLE IF NOT EXISTS guild_resources_cache (
+                guild_id TEXT PRIMARY KEY,
+                channels_json TEXT NOT NULL DEFAULT '[]',
+                roles_json TEXT NOT NULL DEFAULT '[]',
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
             CREATE TABLE IF NOT EXISTS feedback (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 user_id TEXT NOT NULL,
@@ -447,29 +457,70 @@ async def discord_guilds(request: Request, user: dict[str, Any] = Depends(requir
 
 
 @app.get("/api/discord/guilds/{guild_id}/resources")
-async def discord_guild_resources(guild_id: str, user: dict[str, Any] = Depends(require_auth)) -> dict[str, Any]:
+async def discord_guild_resources(
+    guild_id: str,
+    refresh: int = Query(default=0),
+    user: dict[str, Any] = Depends(require_auth),
+) -> dict[str, Any]:
+    gid = guild_id.strip()
+    if not gid:
+        raise HTTPException(status_code=400, detail="معرف السيرفر مطلوب")
+
     if not DISCORD_BOT_TOKEN:
-        return {"bot_configured": False, "channels": [], "roles": []}
+        return {
+            "bot_configured": False,
+            "channels": [],
+            "roles": [],
+            "channels_error": "DISCORD_BOT_TOKEN غير مضبوط في Render",
+            "roles_error": "DISCORD_BOT_TOKEN غير مضبوط في Render",
+            "from_cache": False,
+        }
+
+    if not refresh:
+        with get_db() as conn:
+            cached = conn.execute(
+                "SELECT channels_json, roles_json, updated_at FROM guild_resources_cache WHERE guild_id = ?",
+                (gid,),
+            ).fetchone()
+        if cached:
+            ch_list = json.loads(cached["channels_json"] or "[]")
+            rl_list = json.loads(cached["roles_json"] or "[]")
+            if ch_list or rl_list:
+                return {
+                    "bot_configured": True,
+                    "channels": ch_list,
+                    "roles": rl_list,
+                    "channels_error": None,
+                    "roles_error": None,
+                    "from_cache": True,
+                }
 
     headers = {"Authorization": f"Bot {DISCORD_BOT_TOKEN}"}
-    channels = []
-    roles = []
+    channels: list[dict[str, Any]] = []
+    roles: list[dict[str, Any]] = []
+    channels_error: str | None = None
+    roles_error: str | None = None
+
     async with httpx.AsyncClient(timeout=15.0) as client:
-        ch_resp = await client.get(f"https://discord.com/api/guilds/{guild_id}/channels", headers=headers)
+        ch_resp = await client.get(f"https://discord.com/api/guilds/{gid}/channels", headers=headers)
         if ch_resp.status_code == 200:
             for ch in ch_resp.json():
-                if ch.get("type") in (0, 5, 15):
+                ctype = ch.get("type")
+                if ctype in (0, 5, 15, 2):
+                    prefix = "#" if ctype != 2 else "🔊 "
                     channels.append(
                         {
                             "id": str(ch["id"]),
-                            "name": str(ch.get("name") or ch["id"]),
-                            "type": ch.get("type"),
+                            "name": f"{prefix}{ch.get('name') or ch['id']}".strip(),
+                            "type": ctype,
                             "position": ch.get("position", 0),
                         }
                     )
-            channels.sort(key=lambda x: (x["position"], x["name"]))
+            channels.sort(key=lambda x: (x["type"] == 2, x["position"], x["name"]))
+        else:
+            channels_error = f"Discord channels HTTP {ch_resp.status_code}"
 
-        role_resp = await client.get(f"https://discord.com/api/guilds/{guild_id}/roles", headers=headers)
+        role_resp = await client.get(f"https://discord.com/api/guilds/{gid}/roles", headers=headers)
         if role_resp.status_code == 200:
             for rl in role_resp.json():
                 if str(rl.get("name")) == "@everyone":
@@ -482,8 +533,32 @@ async def discord_guild_resources(guild_id: str, user: dict[str, Any] = Depends(
                     }
                 )
             roles.sort(key=lambda x: (-x["position"], x["name"]))
+        else:
+            roles_error = f"Discord roles HTTP {role_resp.status_code}"
 
-    return {"bot_configured": True, "channels": channels, "roles": roles}
+    if channels or roles:
+        with get_db() as conn:
+            conn.execute(
+                """
+                INSERT INTO guild_resources_cache (guild_id, channels_json, roles_json, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(guild_id) DO UPDATE SET
+                    channels_json = excluded.channels_json,
+                    roles_json = excluded.roles_json,
+                    updated_at = excluded.updated_at
+                """,
+                (gid, json.dumps(channels, ensure_ascii=False), json.dumps(roles, ensure_ascii=False), utc_now_iso()),
+            )
+            conn.commit()
+
+    return {
+        "bot_configured": True,
+        "channels": channels,
+        "roles": roles,
+        "channels_error": channels_error,
+        "roles_error": roles_error,
+        "from_cache": False,
+    }
 
 
 @app.get("/api/prime/status")
