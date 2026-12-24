@@ -690,7 +690,7 @@
       buildCommandForm(activeCmd.id, currentConfig);
     }
 
-    $("cfgGuildSelect").onchange = () => loadActiveCommandData(false);
+    $("cfgGuildSelect").onchange = () => loadActiveCommandData(true);
     $("refreshResBtn").onclick = () => loadActiveCommandData(true);
 
     async function openCommand(cmd) {
