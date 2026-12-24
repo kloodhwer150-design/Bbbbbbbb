@@ -670,11 +670,12 @@ def enqueue_dashboard_command(payload: DashboardCommandPayload, session: Dict[st
             detail="انت لا تملك نسخه البريميوم للشراء توجه سيرفر الدعم الفني 🤖",
         )
 
-    gid = str(payload.guild_id).strip()
-    _check_guild_access(session, gid)
-
     data = dict(payload.data or {})
     cmd = _normalize_command_name(payload.command, data)
+
+    gid = str(payload.guild_id).strip()
+    if cmd != "bot_avatar" or gid != "global":
+        _check_guild_access(session, gid)
 
     if "message" in data and isinstance(data["message"], str):
         data["message"] = data["message"].replace("{serve}", "{server}")
@@ -747,9 +748,10 @@ def health():
 @app.head("/")
 def root_dashboard():
     html_path = Path("index.html")
+    headers = {"Cache-Control": "no-cache, no-store, must-revalidate"}
     if html_path.exists():
-        return HTMLResponse(content=html_path.read_text(encoding="utf-8"))
-    return HTMLResponse(content="<h1>ORINA BOT Dashboard</h1>", status_code=200)
+        return HTMLResponse(content=html_path.read_text(encoding="utf-8"), headers=headers)
+    return HTMLResponse(content="<h1>ORINA BOT Dashboard</h1>", status_code=200, headers=headers)
 
 
 app.include_router(router)
