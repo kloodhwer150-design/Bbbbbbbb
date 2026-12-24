@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import threading
 import time
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlencode, urlsplit, urlunsplit
@@ -17,22 +18,41 @@ from pydantic import BaseModel, Field
 
 router = APIRouter()
 
+DATA_DIR = Path(os.getenv("ORINA_DATA_DIR") or "orina_data")
+STATE_FILE = DATA_DIR / "state.json"
+_STATE_LOCK = threading.Lock()
+
 GUILD_META_STORE: Dict[str, Dict[str, Any]] = {}
+PREMIUM_GUILD_META_STORE: Dict[str, Dict[str, Any]] = {}
 REGISTERED_USERS: Dict[str, Dict[str, Any]] = {}
 USER_GUILD_ACCESS: Dict[str, Dict[str, Dict[str, Any]]] = {}
-COMMAND_QUEUE: List[Dict[str, Any]] = []
-COMMAND_RESPONSES: Dict[str, Dict[str, Any]] = {}
+
+COMMAND_QUEUES: Dict[str, List[Dict[str, Any]]] = {"standard": [], "premium": []}
+COMMAND_RESPONSES: Dict[str, Dict[str, Dict[str, Any]]] = {"standard": {}, "premium": {}}
+
 FEEDBACK_STORE: List[Dict[str, Any]] = []
 PRIME_USERS: Dict[str, Dict[str, Any]] = {}
 OAUTH_STATES: Dict[str, float] = {}
-BOT_STATS_STORE: Dict[str, Any] = {
-    "bot_name": "ORINA BOT",
-    "guilds_count": 0,
-    "members_count": 0,
-    "updated_at": 0.0,
+
+BOT_STATS_STORES: Dict[str, Dict[str, Any]] = {
+    "standard": {
+        "edition": "standard",
+        "bot_name": "ORINA BOT",
+        "guilds_count": 0,
+        "members_count": 0,
+        "updated_at": 0.0,
+    },
+    "premium": {
+        "edition": "premium",
+        "bot_name": "ORINA PRIME",
+        "guilds_count": 0,
+        "members_count": 0,
+        "updated_at": 0.0,
+    },
 }
+
 _CMD_SEQ = 0
-_LAST_DISCORD_SYNC = 0.0
+_LAST_DISCORD_SYNC: Dict[str, float] = {"standard": 0.0, "premium": 0.0}
 
 HIGH_PERM_MASK = (1 << 3) | (1 << 5) | (1 << 4) | (1 << 28) | (1 << 2) | (1 << 1)
 
@@ -58,6 +78,7 @@ def _normalize_redirect_uri(raw_uri: str) -> str:
 BOT_SYNC_SECRET = _clean_env("BOT_SYNC_SECRET")
 PREMIUM_BOT_SYNC_SECRET = _clean_env("PREMIUM_BOT_SYNC_SECRET") or BOT_SYNC_SECRET
 DISCORD_BOT_TOKEN = _clean_env("DISCORD_BOT_TOKEN") or _clean_env("BOT_TOKEN")
+PREMIUM_BOT_TOKEN = _clean_env("PREMIUM_BOT_TOKEN") or _clean_env("DISCORD_PREMIUM_BOT_TOKEN")
 SESSION_SECRET = _clean_env("SESSION_SECRET") or BOT_SYNC_SECRET or "change-me-in-prod"
 DISCORD_CLIENT_ID = _clean_env("DISCORD_CLIENT_ID") or _clean_env("CLIENT_ID")
 DISCORD_CLIENT_SECRET = _clean_env("DISCORD_CLIENT_SECRET") or _clean_env("CLIENT_SECRET")
@@ -80,6 +101,83 @@ PRIME_USER_IDS = {
 }
 
 
+def _normalize_edition(edition: Optional[str]) -> str:
+    return "premium" if (edition or "").strip().lower() == "premium" else "standard"
+
+
+def _guild_store_for(edition: str) -> Dict[str, Dict[str, Any]]:
+    return PREMIUM_GUILD_META_STORE if _normalize_edition(edition) == "premium" else GUILD_META_STORE
+
+
+def _save_state_locked() -> None:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    snapshot = {
+        "cmd_seq": _CMD_SEQ,
+        "guild_meta_standard": GUILD_META_STORE,
+        "guild_meta_premium": PREMIUM_GUILD_META_STORE,
+        "registered_users": REGISTERED_USERS,
+        "user_guild_access": USER_GUILD_ACCESS,
+        "command_queues": COMMAND_QUEUES,
+        "command_responses": COMMAND_RESPONSES,
+        "feedback_store": FEEDBACK_STORE,
+        "prime_users": PRIME_USERS,
+        "bot_stats": BOT_STATS_STORES,
+    }
+    tmp_file = STATE_FILE.with_suffix(".tmp")
+    tmp_file.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp_file.replace(STATE_FILE)
+
+
+def save_state() -> None:
+    with _STATE_LOCK:
+        _save_state_locked()
+
+
+def load_state() -> None:
+    global _CMD_SEQ
+    with _STATE_LOCK:
+        if not STATE_FILE.exists():
+            return
+        try:
+            raw = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            return
+        _CMD_SEQ = int(raw.get("cmd_seq") or 0)
+        GUILD_META_STORE.clear()
+        GUILD_META_STORE.update(raw.get("guild_meta_standard") or raw.get("guild_meta") or {})
+        PREMIUM_GUILD_META_STORE.clear()
+        PREMIUM_GUILD_META_STORE.update(raw.get("guild_meta_premium") or {})
+        REGISTERED_USERS.clear()
+        REGISTERED_USERS.update(raw.get("registered_users") or {})
+        USER_GUILD_ACCESS.clear()
+        USER_GUILD_ACCESS.update(raw.get("user_guild_access") or {})
+
+        queues = raw.get("command_queues") or {}
+        COMMAND_QUEUES["standard"] = list(queues.get("standard") or [])
+        COMMAND_QUEUES["premium"] = list(queues.get("premium") or [])
+
+        resps = raw.get("command_responses") or {}
+        COMMAND_RESPONSES["standard"] = dict(resps.get("standard") or {})
+        COMMAND_RESPONSES["premium"] = dict(resps.get("premium") or {})
+
+        FEEDBACK_STORE.clear()
+        FEEDBACK_STORE.extend(raw.get("feedback_store") or [])
+
+        PRIME_USERS.clear()
+        PRIME_USERS.update(raw.get("prime_users") or {})
+
+        stats = raw.get("bot_stats") or {}
+        if "standard" in stats:
+            BOT_STATS_STORES["standard"].update(stats["standard"])
+        if "premium" in stats:
+            BOT_STATS_STORES["premium"].update(stats["premium"])
+        if "guilds_count" in stats and "standard" not in stats:
+            BOT_STATS_STORES["standard"].update(stats)
+
+
+load_state()
+
+
 def _has_high_guild_perm(guild_obj: Dict[str, Any]) -> bool:
     if bool(guild_obj.get("owner")):
         return True
@@ -90,19 +188,21 @@ def _has_high_guild_perm(guild_obj: Dict[str, Any]) -> bool:
     return bool(perms & HIGH_PERM_MASK)
 
 
-async def _sync_guilds_from_discord_bot(force: bool = False) -> None:
-    global _LAST_DISCORD_SYNC
-    if not DISCORD_BOT_TOKEN:
+async def _sync_guilds_from_discord_bot(edition: str = "standard", force: bool = False) -> None:
+    ed = _normalize_edition(edition)
+    token = PREMIUM_BOT_TOKEN if ed == "premium" else DISCORD_BOT_TOKEN
+    if not token:
         return
     now = time.time()
-    if not force and (now - _LAST_DISCORD_SYNC) < 120:
+    if not force and (now - _LAST_DISCORD_SYNC.get(ed, 0.0)) < 120:
         return
-    _LAST_DISCORD_SYNC = now
+    _LAST_DISCORD_SYNC[ed] = now
+    store = _guild_store_for(ed)
     try:
         async with httpx.AsyncClient(timeout=12) as client:
             res = await client.get(
                 "https://discord.com/api/v10/users/@me/guilds?with_counts=true",
-                headers={"Authorization": f"Bot {DISCORD_BOT_TOKEN}"},
+                headers={"Authorization": f"Bot {token}"},
             )
             if res.status_code != 200:
                 return
@@ -115,9 +215,10 @@ async def _sync_guilds_from_discord_bot(force: bool = False) -> None:
                 name = str(g.get("name") or "").strip() or f"Server {gid}"
                 member_count = int(g.get("approximate_member_count") or 0)
                 total_members += member_count
-                existing = GUILD_META_STORE.get(gid, {})
-                GUILD_META_STORE[gid] = {
+                existing = store.get(gid, {})
+                store[gid] = {
                     "guild_id": gid,
+                    "edition": ed,
                     "name": name,
                     "member_count": member_count or int(existing.get("member_count") or 0),
                     "channels": existing.get("channels") or [],
@@ -125,11 +226,13 @@ async def _sync_guilds_from_discord_bot(force: bool = False) -> None:
                     "categories": existing.get("categories") or [],
                     "updated_at": now,
                 }
-            BOT_STATS_STORE.update({
+            BOT_STATS_STORES[ed].update({
+                "edition": ed,
                 "guilds_count": len(guilds),
-                "members_count": total_members or int(BOT_STATS_STORE.get("members_count") or 0),
+                "members_count": total_members or int(BOT_STATS_STORES[ed].get("members_count") or 0),
                 "updated_at": now,
             })
+            save_state()
     except Exception:
         return
 
@@ -159,7 +262,8 @@ def verify_session(token: Optional[str]) -> Optional[Dict[str, Any]]:
 
 
 def _verify_bot_secret(request: Request, edition: str = "standard") -> None:
-    expected = PREMIUM_BOT_SYNC_SECRET if edition == "premium" else BOT_SYNC_SECRET
+    ed = _normalize_edition(edition)
+    expected = PREMIUM_BOT_SYNC_SECRET if ed == "premium" else BOT_SYNC_SECRET
     if not expected:
         return
     hdr = (request.headers.get("X-Bot-Secret") or "").strip()
@@ -170,6 +274,7 @@ def _verify_bot_secret(request: Request, edition: str = "standard") -> None:
 
 class GuildMetaPayload(BaseModel):
     guild_id: str
+    edition: Optional[str] = "standard"
     name: Optional[str] = ""
     member_count: Optional[int] = 0
     channels: List[Dict[str, Any]] = Field(default_factory=list)
@@ -198,6 +303,7 @@ class BotRespondPayload(BaseModel):
 
 
 class BotStatsPayload(BaseModel):
+    edition: Optional[str] = "standard"
     bot_name: Optional[str] = ""
     guilds_count: int = 0
     members_count: int = 0
@@ -205,6 +311,7 @@ class BotStatsPayload(BaseModel):
 
 class FeedbackPayload(BaseModel):
     kind: str
+    edition: Optional[str] = "standard"
     rating: Optional[int] = None
     message: str
 
@@ -223,13 +330,19 @@ def _get_session_dep(request: Request) -> Dict[str, Any]:
     return sess
 
 
+def _prime_entry(user_id: str) -> Optional[Dict[str, Any]]:
+    entry = PRIME_USERS.get(user_id)
+    if not entry or not entry.get("active"):
+        return None
+    if float(entry.get("expires_at", 0)) <= time.time():
+        return None
+    return entry
+
+
 def _is_prime_user(user_id: str) -> bool:
     if user_id in ADMIN_USER_IDS or user_id in PRIME_USER_IDS:
         return True
-    entry = PRIME_USERS.get(user_id)
-    if not entry or not entry.get("active"):
-        return False
-    return float(entry.get("expires_at", 0)) > time.time()
+    return _prime_entry(user_id) is not None
 
 
 def _check_guild_access(session: Dict[str, Any], guild_id: str) -> None:
@@ -254,6 +367,7 @@ def auth_discord_check():
         "premium_bot_client_id": PREMIUM_BOT_CLIENT_ID,
         "has_client_secret": bool(DISCORD_CLIENT_SECRET),
         "has_bot_token": bool(DISCORD_BOT_TOKEN),
+        "has_premium_bot_token": bool(PREMIUM_BOT_TOKEN),
         "redirect_uri": DISCORD_REDIRECT_URI,
         "authorize_url": f"https://discord.com/oauth2/authorize?{params}",
     }
@@ -261,7 +375,8 @@ def auth_discord_check():
 
 @router.get("/auth/discord/invite")
 def auth_discord_invite(edition: str = "standard"):
-    cid = PREMIUM_BOT_CLIENT_ID if edition == "premium" else BOT_CLIENT_ID
+    ed = _normalize_edition(edition)
+    cid = PREMIUM_BOT_CLIENT_ID if ed == "premium" else BOT_CLIENT_ID
     params = urlencode({
         "client_id": cid,
         "permissions": "8",
@@ -339,18 +454,25 @@ async def auth_discord_callback(code: Optional[str] = None, state: Optional[str]
         access_map[gid] = {"id": gid, "name": gname, "owner": bool(g.get("owner"))}
         if first_guild_name == "-":
             first_guild_name = gname
-            first_member_count = int((GUILD_META_STORE.get(gid) or {}).get("member_count") or 0)
-        if gid in GUILD_META_STORE and not GUILD_META_STORE[gid].get("name"):
-            GUILD_META_STORE[gid]["name"] = gname
+            first_member_count = int(
+                (PREMIUM_GUILD_META_STORE.get(gid) or GUILD_META_STORE.get(gid) or {}).get("member_count") or 0
+            )
+        for store in (GUILD_META_STORE, PREMIUM_GUILD_META_STORE):
+            if gid in store and not store[gid].get("name"):
+                store[gid]["name"] = gname
 
     USER_GUILD_ACCESS[user_id] = access_map
+    prev = REGISTERED_USERS.get(user_id) or {}
     REGISTERED_USERS[user_id] = {
         "user_id": user_id,
         "username": username,
-        "guild_name": first_guild_name,
-        "member_count": first_member_count,
+        "guild_name": first_guild_name if first_guild_name != "-" else (prev.get("guild_name") or "-"),
+        "member_count": first_member_count or int(prev.get("member_count") or 0),
+        "first_login": prev.get("first_login") or time.time(),
         "last_login": time.time(),
     }
+    save_state()
+
     cookie_val = _sign_session({
         "user_id": user_id,
         "username": username,
@@ -376,12 +498,15 @@ def auth_me(request: Request):
     if not sess:
         return {"authenticated": False}
     uid = str(sess["user_id"])
+    entry = _prime_entry(uid)
     return {
         "authenticated": True,
         "user_id": uid,
         "username": sess["username"],
         "is_admin": bool(sess.get("is_admin")),
         "prime": _is_prime_user(uid),
+        "prime_plan": entry.get("plan_label") if entry else ("دائم 💎" if uid in PRIME_USER_IDS else ""),
+        "prime_expires_at": entry.get("expires_iso") if entry else "",
     }
 
 
@@ -394,7 +519,13 @@ def auth_logout(response: Response):
 @router.get("/api/prime/status")
 def prime_status(session: Dict[str, Any] = Depends(_get_session_dep)):
     uid = str(session["user_id"])
-    return {"prime": _is_prime_user(uid), "is_admin": uid in ADMIN_USER_IDS}
+    entry = _prime_entry(uid)
+    return {
+        "prime": _is_prime_user(uid),
+        "is_admin": uid in ADMIN_USER_IDS,
+        "plan_label": entry.get("plan_label") if entry else ("دائم 💎" if uid in PRIME_USER_IDS else ""),
+        "expires_at": entry.get("expires_iso") if entry else "",
+    }
 
 
 @router.post("/api/feedback")
@@ -402,7 +533,10 @@ def submit_feedback(payload: FeedbackPayload, session: Dict[str, Any] = Depends(
     kind = payload.kind.strip().lower()
     if kind not in ("rating", "issue", "suggestion"):
         raise HTTPException(status_code=400, detail="نوع غير صالح")
+    ed = _normalize_edition(payload.edition)
     FEEDBACK_STORE.append({
+        "id": f"fb_{int(time.time() * 1000)}_{secrets.token_hex(3)}",
+        "edition": ed,
         "user_id": session["user_id"],
         "username": session["username"],
         "kind": kind,
@@ -410,17 +544,21 @@ def submit_feedback(payload: FeedbackPayload, session: Dict[str, Any] = Depends(
         "message": payload.message.strip(),
         "created_at": time.time(),
     })
+    save_state()
     return {"ok": True}
 
 
 @router.get("/api/admin/feedback")
-def admin_feedback(session: Dict[str, Any] = Depends(_get_session_dep)):
+def admin_feedback(edition: Optional[str] = None, session: Dict[str, Any] = Depends(_get_session_dep)):
     if str(session["user_id"]) not in ADMIN_USER_IDS:
         raise HTTPException(status_code=403, detail="Admins only")
+    items = FEEDBACK_STORE
+    if edition in ("standard", "premium"):
+        items = [x for x in items if x.get("edition", "standard") == edition]
     return {
-        "ratings": [x for x in FEEDBACK_STORE if x["kind"] == "rating"][::-1],
-        "suggestions": [x for x in FEEDBACK_STORE if x["kind"] == "suggestion"][::-1],
-        "issues": [x for x in FEEDBACK_STORE if x["kind"] == "issue"][::-1],
+        "ratings": [x for x in items if x["kind"] == "rating"][::-1],
+        "suggestions": [x for x in items if x["kind"] == "suggestion"][::-1],
+        "issues": [x for x in items if x["kind"] == "issue"][::-1],
     }
 
 
@@ -429,25 +567,55 @@ def admin_users(session: Dict[str, Any] = Depends(_get_session_dep)):
     if str(session["user_id"]) not in ADMIN_USER_IDS:
         raise HTTPException(status_code=403, detail="Admins only")
 
-    first_guild = next(iter(GUILD_META_STORE.values()), {})
-    default_guild_name = first_guild.get("name") or "-"
-    default_member_count = first_guild.get("member_count") or 0
-
-    all_ids = set(REGISTERED_USERS.keys()) | set(PRIME_USERS.keys())
+    all_ids = set(REGISTERED_USERS.keys()) | set(PRIME_USERS.keys()) | set(PRIME_USER_IDS)
     users = []
     for uid in all_ids:
         u = REGISTERED_USERS.get(uid, {})
         p = PRIME_USERS.get(uid, {})
+        active_entry = _prime_entry(uid)
         users.append({
             "user_id": uid,
             "username": u.get("username") or p.get("username") or uid,
-            "guild_name": u.get("guild_name") or default_guild_name,
-            "member_count": u.get("member_count") or default_member_count,
+            "guild_name": u.get("guild_name") or "-",
+            "member_count": int(u.get("member_count") or 0),
+            "last_login": u.get("last_login") or 0,
             "prime_active": _is_prime_user(uid),
-            "plan_label": p.get("plan_label") or ("دائم 💎" if uid in PRIME_USER_IDS else ""),
-            "prime_expires_at": p.get("expires_iso", ""),
+            "plan_label": (active_entry or {}).get("plan_label") or ("دائم 💎" if uid in PRIME_USER_IDS else ""),
+            "prime_expires_at": (active_entry or {}).get("expires_iso", ""),
         })
+    users.sort(key=lambda x: float(x.get("last_login") or 0), reverse=True)
     return {"users": users}
+
+
+@router.get("/api/admin/prime")
+def admin_prime_list(session: Dict[str, Any] = Depends(_get_session_dep)):
+    if str(session["user_id"]) not in ADMIN_USER_IDS:
+        raise HTTPException(status_code=403, detail="Admins only")
+    subscriptions = []
+    for uid, entry in PRIME_USERS.items():
+        if not entry.get("active"):
+            continue
+        u = REGISTERED_USERS.get(uid, {})
+        subscriptions.append({
+            "user_id": uid,
+            "username": u.get("username") or uid,
+            "plan_label": entry.get("plan_label") or "بريميوم",
+            "expires_at": entry.get("expires_at") or 0,
+            "expires_iso": entry.get("expires_iso") or "",
+            "expired": float(entry.get("expires_at", 0)) <= time.time(),
+        })
+    for uid in PRIME_USER_IDS:
+        if not any(s["user_id"] == uid for s in subscriptions):
+            u = REGISTERED_USERS.get(uid, {})
+            subscriptions.append({
+                "user_id": uid,
+                "username": u.get("username") or uid,
+                "plan_label": "دائم (ENV) 💎",
+                "expires_at": 0,
+                "expires_iso": "دائم",
+                "expired": False,
+            })
+    return {"subscriptions": subscriptions}
 
 
 @router.post("/api/admin/prime")
@@ -471,41 +639,48 @@ def admin_prime(payload: AdminPrimePayload, session: Dict[str, Any] = Depends(_g
         }
     else:
         PRIME_USERS[uid] = {"active": False, "plan_label": "", "expires_at": 0, "expires_iso": ""}
+    save_state()
     return {"ok": True}
 
 
 @router.post("/api/bot/stats")
 def bot_stats(payload: BotStatsPayload, request: Request):
-    _verify_bot_secret(request)
-    BOT_STATS_STORE.update({
-        "bot_name": payload.bot_name or "ORINA BOT",
+    ed = _normalize_edition(payload.edition or request.query_params.get("edition"))
+    _verify_bot_secret(request, edition=ed)
+    BOT_STATS_STORES[ed].update({
+        "edition": ed,
+        "bot_name": payload.bot_name or ("ORINA PRIME" if ed == "premium" else "ORINA BOT"),
         "guilds_count": int(payload.guilds_count),
         "members_count": int(payload.members_count),
         "updated_at": time.time(),
     })
-    return {"ok": True}
+    save_state()
+    return {"ok": True, "edition": ed}
 
 
 @router.get("/api/bot/stats")
-async def get_bot_stats():
-    await _sync_guilds_from_discord_bot()
-    if BOT_STATS_STORE.get("guilds_count", 0) == 0 and GUILD_META_STORE:
-        total_members = sum(int(g.get("member_count") or 0) for g in GUILD_META_STORE.values())
-        return {
-            **BOT_STATS_STORE,
-            "guilds_count": len(GUILD_META_STORE),
-            "members_count": total_members,
-        }
-    return BOT_STATS_STORE
+async def get_bot_stats(edition: str = "standard"):
+    ed = _normalize_edition(edition)
+    await _sync_guilds_from_discord_bot(edition=ed)
+    store = _guild_store_for(ed)
+    stats = dict(BOT_STATS_STORES[ed])
+    if stats.get("guilds_count", 0) == 0 and store:
+        total_members = sum(int(g.get("member_count") or 0) for g in store.values())
+        stats["guilds_count"] = len(store)
+        stats["members_count"] = total_members
+    return stats
 
 
 @router.post("/api/bot/guild-data")
 def bot_guild_data(payload: GuildMetaPayload, request: Request):
-    _verify_bot_secret(request)
+    ed = _normalize_edition(payload.edition or request.query_params.get("edition"))
+    _verify_bot_secret(request, edition=ed)
+    store = _guild_store_for(ed)
     gid = str(payload.guild_id).strip()
-    existing = GUILD_META_STORE.get(gid) or {}
-    GUILD_META_STORE[gid] = {
+    existing = store.get(gid) or {}
+    store[gid] = {
         "guild_id": gid,
+        "edition": ed,
         "name": (payload.name or "").strip() or existing.get("name") or f"Server {gid}",
         "member_count": int(payload.member_count or existing.get("member_count") or 0),
         "channels": payload.channels[:300] or existing.get("channels") or [],
@@ -513,50 +688,60 @@ def bot_guild_data(payload: GuildMetaPayload, request: Request):
         "categories": payload.categories[:100] or existing.get("categories") or [],
         "updated_at": time.time(),
     }
-    return {"ok": True, "guild_id": gid}
+    save_state()
+    return {"ok": True, "guild_id": gid, "edition": ed}
 
 
 @router.get("/api/bot/poll")
 def bot_poll(request: Request, edition: str = "standard"):
-    _verify_bot_secret(request, edition=edition)
-    ed = "premium" if edition == "premium" else "standard"
-    pending = [c for c in COMMAND_QUEUE if not c.get("acked") and c.get("edition", "standard") == ed]
-    return {"commands": pending[:25]}
+    ed = _normalize_edition(edition)
+    _verify_bot_secret(request, edition=ed)
+    pending = [c for c in COMMAND_QUEUES[ed] if not c.get("acked")]
+    return {"edition": ed, "commands": pending[:25]}
 
 
 @router.post("/api/bot/ack")
 def bot_ack(payload: BotAckPayload, request: Request, edition: str = "standard"):
-    _verify_bot_secret(request, edition=edition)
+    ed = _normalize_edition(edition)
+    _verify_bot_secret(request, edition=ed)
     ids = set(str(x) for x in payload.ids)
-    for c in COMMAND_QUEUE:
+    for c in COMMAND_QUEUES[ed]:
         if c["id"] in ids:
             c["acked"] = True
-    return {"ok": True, "acked": len(ids)}
+    save_state()
+    return {"ok": True, "edition": ed, "acked": len(ids)}
 
 
 @router.post("/api/bot/respond")
 def bot_respond(payload: BotRespondPayload, request: Request, edition: str = "standard"):
-    _verify_bot_secret(request, edition=edition)
-    COMMAND_RESPONSES[str(payload.command_id)] = {
+    ed = _normalize_edition(edition)
+    _verify_bot_secret(request, edition=ed)
+    COMMAND_RESPONSES[ed][str(payload.command_id)] = {
         "ok": payload.ok,
         "message": payload.message,
         "ts": time.time(),
     }
-    return {"ok": True}
+    save_state()
+    return {"ok": True, "edition": ed}
 
 
 @router.post("/api/bot/queue/reset")
 def bot_queue_reset(request: Request, edition: str = "standard"):
-    _verify_bot_secret(request, edition=edition)
-    for c in COMMAND_QUEUE:
+    ed = _normalize_edition(edition)
+    _verify_bot_secret(request, edition=ed)
+    for c in COMMAND_QUEUES[ed]:
         c["acked"] = False
-    return {"ok": True, "count": len(COMMAND_QUEUE)}
+    save_state()
+    return {"ok": True, "edition": ed, "count": len(COMMAND_QUEUES[ed])}
 
 
 @router.get("/api/guilds")
-async def list_guilds(session: Dict[str, Any] = Depends(_get_session_dep)):
-    await _sync_guilds_from_discord_bot()
+async def list_guilds(edition: str = "standard", session: Dict[str, Any] = Depends(_get_session_dep)):
+    ed = _normalize_edition(edition)
+    await _sync_guilds_from_discord_bot(edition=ed)
+    store = _guild_store_for(ed)
     uid = str(session.get("user_id") or "")
+
     if uid in ADMIN_USER_IDS:
         guilds = [
             {
@@ -564,35 +749,38 @@ async def list_guilds(session: Dict[str, Any] = Depends(_get_session_dep)):
                 "name": (meta.get("name") or "").strip() or f"Server {gid}",
                 "member_count": int(meta.get("member_count") or 0),
             }
-            for gid, meta in GUILD_META_STORE.items()
+            for gid, meta in store.items()
         ]
-        return {"guilds": guilds, "reason": ""}
+        return {"edition": ed, "guilds": guilds, "reason": ""}
 
     allowed = USER_GUILD_ACCESS.get(uid) or {}
-    if not allowed and GUILD_META_STORE:
+    if not allowed and store:
         return {
+            "edition": ed,
             "guilds": [],
-            "reason": "لا تملك ملكية أو رتبة عالية في أي سيرفر مرتبط بالبوت.",
+            "reason": "لا تملك ملكية أو رتبة عالية في أي سيرفر مرتبط بهذه النسخة.",
         }
 
     guilds = []
     for gid, info in allowed.items():
-        meta = GUILD_META_STORE.get(gid) or {}
+        meta = store.get(gid) or {}
         guilds.append({
             "id": gid,
             "name": (meta.get("name") or info.get("name") or "").strip() or f"Server {gid}",
             "member_count": int(meta.get("member_count") or 0),
         })
-    return {"guilds": guilds, "reason": ""}
+    return {"edition": ed, "guilds": guilds, "reason": ""}
 
 
 @router.get("/api/guild/{guild_id}/meta")
-def get_guild_meta(guild_id: str, session: Dict[str, Any] = Depends(_get_session_dep)):
+def get_guild_meta(guild_id: str, edition: str = "standard", session: Dict[str, Any] = Depends(_get_session_dep)):
+    ed = _normalize_edition(edition)
     gid = str(guild_id).strip()
     _check_guild_access(session, gid)
-    meta = GUILD_META_STORE.get(gid)
+    store = _guild_store_for(ed)
+    meta = store.get(gid)
     if not meta:
-        return {"guild_id": gid, "name": "", "member_count": 0, "channels": [], "roles": [], "categories": []}
+        return {"guild_id": gid, "edition": ed, "name": "", "member_count": 0, "channels": [], "roles": [], "categories": []}
     return meta
 
 
@@ -662,7 +850,7 @@ def _validate_command_requirements(cmd: str, data: Dict[str, Any]) -> None:
 def enqueue_dashboard_command(payload: DashboardCommandPayload, session: Dict[str, Any] = Depends(_get_session_dep)):
     global _CMD_SEQ
     uid = str(session.get("user_id") or "")
-    edition = "premium" if (payload.edition or "standard").strip().lower() == "premium" else "standard"
+    edition = _normalize_edition(payload.edition)
 
     if edition == "premium" and not _is_prime_user(uid):
         raise HTTPException(
@@ -710,9 +898,12 @@ def enqueue_dashboard_command(payload: DashboardCommandPayload, session: Dict[st
         "acked": False,
         "created_at": time.time(),
     }
-    COMMAND_QUEUE.append(item)
-    if len(COMMAND_QUEUE) > 500:
-        del COMMAND_QUEUE[:-500]
+    queue = COMMAND_QUEUES[edition]
+    queue.append(item)
+    if len(queue) > 500:
+        del queue[:-500]
+    save_state()
+
     bot_label = "بوت البريميوم 💎" if edition == "premium" else "البوت العادي 🤖"
     return {"ok": True, "command_id": cmd_id, "edition": edition, "message": f"تم إرسال {cmd} إلى {bot_label}"}
 
@@ -739,8 +930,9 @@ app.add_middleware(
 def health():
     return {
         "ok": True,
-        "queued_standard": sum(1 for c in COMMAND_QUEUE if not c.get("acked") and c.get("edition", "standard") == "standard"),
-        "queued_premium": sum(1 for c in COMMAND_QUEUE if not c.get("acked") and c.get("edition") == "premium"),
+        "persistence_file": str(STATE_FILE),
+        "queued_standard": sum(1 for c in COMMAND_QUEUES["standard"] if not c.get("acked")),
+        "queued_premium": sum(1 for c in COMMAND_QUEUES["premium"] if not c.get("acked")),
     }
 
 
