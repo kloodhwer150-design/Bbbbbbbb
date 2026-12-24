@@ -15,6 +15,7 @@
       --muted: #93b0d9;
       --ok: #22c55e;
       --err: #ef4444;
+      --owner-gold: #f59e0b;
     }
     * { box-sizing: border-box; }
     body {
@@ -60,6 +61,18 @@
     .drawer-panel { width: min(360px, 90vw); height: 100%; background: var(--panel); border-left: 1px solid var(--border); padding: 20px 16px; overflow-y: auto; display: grid; align-content: start; gap: 8px; }
     .drawer-item { width: 100%; text-align: right; padding: 11px 14px; border-radius: 13px; border: 1px solid var(--border); background: var(--card); color: var(--text); font: inherit; font-weight: 700; cursor: pointer; display: flex; justify-content: space-between; }
     .drawer-item.active { border-color: var(--accent-glow); }
+    .owner-group {
+      margin-top: 8px; padding-top: 10px; border-top: 1px solid rgba(245, 158, 11, 0.35);
+      display: grid; gap: 6px;
+    }
+    .owner-group-header {
+      padding: 8px 12px; border-radius: 12px;
+      background: linear-gradient(135deg, rgba(217, 119, 6, 0.22), rgba(245, 158, 11, 0.12));
+      border: 1px solid rgba(245, 158, 11, 0.55);
+      color: #fde68a; font-weight: 800; font-size: 13px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .owner-group .drawer-item { border-color: rgba(245, 158, 11, 0.32); }
     .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
     .stat-box, .list-item { background: var(--input-bg); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; display: grid; gap: 4px; font-size: 13px; }
     .stat-num { font-size: 24px; font-weight: 800; color: #7dd3fc; }
@@ -107,7 +120,12 @@
       <button class="drawer-item" type="button" data-nav="rate" onclick="switchSection('rate')"><span>⭐ تقييم البوت</span><span>←</span></button>
       <button class="drawer-item" type="button" data-nav="issues" onclick="switchSection('issues')"><span>⚠️ مشاكل البوت</span><span>←</span></button>
       <button class="drawer-item" type="button" data-nav="suggestions" onclick="switchSection('suggestions')"><span>🗳️ اقتراحاتكم</span><span>←</span></button>
-      <div id="ownerDrawerGroup" class="hidden">
+
+      <div id="ownerDrawerGroup" class="owner-group hidden">
+        <div class="owner-group-header">
+          <span id="ownerMenuTitle">قائمة مالك الداشبورد 🤖</span>
+          <span>👑</span>
+        </div>
         <button class="drawer-item" type="button" data-nav="owner_stats" onclick="switchSection('owner_stats')"><span>📊 إحصائيات البوت</span><span>←</span></button>
         <button class="drawer-item" type="button" data-nav="owner_users" onclick="switchSection('owner_users')"><span>👥 الأعضاء المسجلين</span><span>←</span></button>
         <button class="drawer-item" type="button" data-nav="owner_prime" onclick="switchSection('owner_prime')"><span>💎 اشتراك البريميوم</span><span>←</span></button>
@@ -381,11 +399,15 @@
     }
 
     function switchSection(key) {
+      const ownerSections = ["owner_stats", "owner_users", "owner_prime", "owner_logs"];
+      if (ownerSections.includes(key) && (!currentSession || !currentSession.is_admin)) {
+        key = "home";
+      }
       const sections = [
         "home", "cmd_verify_panel", "cmd_id_panel", "cmd_welcome_panel", "cmd_16_ticket_panel",
         "cmd_05_bank_panel", "cmd_interior_fines_panel", "cmd_08_phone_panel",
         "cmd_17_announce_panel", "cmd_bot_avatar", "rate", "issues", "suggestions",
-        "owner_stats", "owner_users", "owner_prime", "owner_logs"
+        ...ownerSections
       ];
       sections.forEach(s => {
         const el = document.getElementById(`sec_${s}`);
@@ -600,7 +622,13 @@
           document.getElementById("gateUserName").textContent = me.username;
           document.getElementById("preLoginActions").classList.add("hidden");
           document.getElementById("editionPicker").classList.remove("hidden");
-          if (me.is_admin) document.getElementById("ownerDrawerGroup").classList.remove("hidden");
+          const ownerGroup = document.getElementById("ownerDrawerGroup");
+          if (me.is_admin) {
+            document.getElementById("ownerMenuTitle").textContent = me.owner_menu_title || `قائمة ${me.username} 🤖`;
+            ownerGroup.classList.remove("hidden");
+          } else {
+            ownerGroup.classList.add("hidden");
+          }
           await loadGuildsAndMeta();
         }
       } catch {}
