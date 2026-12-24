@@ -1,572 +1,655 @@
-<!doctype html>
-<html lang="ar" dir="rtl">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>ORINA BOT — Dashboard</title>
-  <style>
-    :root {
-      --bg: #070d19;
-      --card: #0e192e;
-      --card-2: #13223d;
-      --line: rgba(96, 165, 250, 0.22);
-      --text: #f3f7ff;
-      --muted: #9fb2d0;
-      --blue: #2563eb;
-      --blue-2: #3b82f6;
-      --gold: #f59e0b;
-      --ok: #10b981;
-      --err: #ef4444;
-    }
-    * { box-sizing: border-box; }
-    html, body { margin: 0; padding: 0; overflow-x: hidden; }
-    body {
-      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
-      background: radial-gradient(circle at top, #102140 0%, var(--bg) 60%);
-      color: var(--text);
-      min-height: 100dvh;
-    }
-    .app {
-      width: 100%;
-      max-width: 540px;
-      margin: 0 auto;
-      padding: 12px 12px 44px;
-    }
-    .topbar {
-      display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      background: var(--card); border: 1px solid var(--line); border-radius: 16px;
-      padding: 12px 14px; position: sticky; top: 8px; z-index: 20; backdrop-filter: blur(8px);
-    }
-    .brand-mini { font-weight: 800; font-size: 15px; }
-    .sub-mini { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
-    .icon-btn {
-      background: var(--card-2); color: var(--text); border: 1px solid var(--line);
-      border-radius: 11px; padding: 8px 12px; font-weight: 700; cursor: pointer; flex-shrink: 0;
-    }
-    .card {
-      margin-top: 12px; background: var(--card); border: 1px solid var(--line);
-      border-radius: 18px; padding: 16px;
-    }
-    .hero { text-align: center; padding: 20px 14px; }
-    .hero h1 { margin: 8px 0 4px; font-size: 28px; }
-    .hero p { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
-    .owner-box {
-      background: #080e1a; border: 1px solid rgba(245,158,11,.35);
-      border-radius: 14px; padding: 12px; margin-bottom: 14px;
-    }
-    .owner-box .lbl { color: #fbbf24; font-size: 13px; font-weight: 700; }
-    .owner-box .val { font-size: 20px; font-weight: 800; }
-    .stack { display: flex; flex-direction: column; gap: 10px; }
-    .btn {
-      width: 100%; border: none; border-radius: 12px; padding: 13px 14px;
-      font: inherit; font-weight: 800; cursor: pointer; text-decoration: none;
-      display: inline-flex; justify-content: center; align-items: center; gap: 8px;
-    }
-    .btn-blue { background: linear-gradient(180deg, var(--blue-2), var(--blue)); color: #fff; }
-    .btn-dark { background: var(--card-2); color: var(--text); border: 1px solid var(--line); }
-    .btn-gold { background: linear-gradient(180deg, #fbbf24, var(--gold)); color: #111827; }
-    .btn-red { background: rgba(239,68,68,.18); color: #fecaca; border: 1px solid rgba(239,68,68,.45); }
-    .section-title { text-align: center; font-size: 18px; font-weight: 800; margin: 0 0 12px; }
-    .feat {
-      background: #080f1d; border: 1px solid var(--line); border-radius: 14px;
-      padding: 13px; text-align: center; margin-bottom: 10px;
-    }
-    .feat .k { color: #60a5fa; font-size: 21px; font-weight: 900; }
-    .feat .t { font-weight: 800; margin-top: 3px; }
-    .feat .d { color: var(--muted); font-size: 13px; }
-    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-    .tile {
-      background: #080f1d; border: 1px solid var(--line); border-radius: 14px;
-      padding: 14px 10px; color: var(--text); font: inherit; font-weight: 800;
-      cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 6px;
-      text-align: center; min-width: 0;
-    }
-    .tile:hover { border-color: var(--blue-2); background: var(--card-2); }
-    .tile.vip { border-color: rgba(245,158,11,.55); }
-    .tile .ico { font-size: 20px; }
-    .tile .lbl { font-size: 13px; }
-    .drawer-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.65); z-index: 40; display: none; }
-    .drawer {
-      position: fixed; top: 0; right: 0; width: min(340px, 88vw); height: 100dvh;
-      background: var(--card); border-left: 1px solid var(--line); z-index: 50;
-      padding: 14px; overflow-y: auto; transform: translateX(100%); transition: transform .2s ease;
-    }
-    .drawer.open { transform: translateX(0); }
-    .drawer-backdrop.open { display: block; }
-    .group-lbl { color: #fbbf24; font-weight: 800; font-size: 13px; margin: 14px 0 8px; }
-    .cmd-item {
-      width: 100%; display: flex; justify-content: space-between; align-items: center;
-      background: #080f1d; border: 1px solid var(--line); border-radius: 12px;
-      padding: 11px 12px; color: var(--text); font: inherit; font-weight: 700; cursor: pointer;
-    }
-    .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
-    label { font-size: 13px; color: var(--muted); }
-    input, select, textarea {
-      width: 100%; max-width: 100%; background: #080f1d; color: var(--text); border: 1px solid var(--line);
-      border-radius: 11px; padding: 10px 12px; font: inherit;
-    }
-    textarea { min-height: 96px; resize: vertical; }
-    .note { font-size: 12px; color: #fbbf24; margin-bottom: 10px; }
-    .msg { font-size: 13px; margin-top: 8px; min-height: 18px; }
-    .ok { color: var(--ok); }
-    .err { color: var(--err); }
-    .hidden { display: none; }
-    table { width: 100%; border-collapse: collapse; font-size: 12px; }
-    th, td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: right; }
-  </style>
-</head>
-<body>
-  <div id="backdrop" class="drawer-backdrop"></div>
-  <aside id="drawer" class="drawer">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-      <strong>القائمة الجانبية</strong>
-      <button id="closeDrawer" class="icon-btn" type="button">إغلاق ✕</button>
-    </div>
-    <button id="drawerEditionBtn" class="btn btn-dark" type="button" style="margin-bottom:10px;">تغيير النسخة (مجانية / بريميوم)</button>
-    <div class="stack" id="drawerCmds"></div>
-    <div class="group-lbl">الدعم والتقييم</div>
-    <div class="stack">
-      <button class="cmd-item" data-fb="rating" type="button"><span>⭐ تقييم البوت</span><span>←</span></button>
-      <button class="cmd-item" data-fb="issue" type="button"><span>⚠️ مشاكل البوت</span><span>←</span></button>
-      <button class="cmd-item" data-fb="suggestion" type="button"><span>💡 اقتراحاتكم</span><span>←</span></button>
-    </div>
-    <div id="adminMenu" class="hidden">
-      <div class="group-lbl">قائمة أبو سعد 👑</div>
-      <div class="stack">
-        <button class="cmd-item" data-admin="stats" type="button"><span>📊 إحصائيات البوت</span><span>←</span></button>
-        <button class="cmd-item" data-admin="users" type="button"><span>👥 الأعضاء المسجلين</span><span>←</span></button>
-        <button class="cmd-item" data-admin="prime" type="button"><span>💎 اشتراك البريميوم</span><span>←</span></button>
-        <button class="cmd-item" data-admin="logs" type="button"><span>📁 السجل</span><span>←</span></button>
-      </div>
-    </div>
-  </aside>
+import hashlib
+import hmac
+import json
+import os
+import sqlite3
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlencode
 
-  <div class="app">
-    <div class="topbar">
-      <div style="min-width:0;">
-        <div class="brand-mini">ORINA BOT Dashboard</div>
-        <div id="sessionText" class="sub-mini">غير مسجل دخول</div>
-      </div>
-      <div style="display:flex;gap:8px;">
-        <button id="homeBtn" class="icon-btn" type="button">🏠</button>
-        <button id="menuBtn" class="icon-btn" type="button">☰</button>
-      </div>
-    </div>
+import httpx
+from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
-    <div id="loginView">
-      <div class="card hero">
-        <div style="font-size:44px;">🤖</div>
-        <h1>ORINA BOT</h1>
-        <p>سجّل دخولك بحساب Discord للمتابعة.</p>
-        <div class="owner-box">
-          <div class="lbl">👑 المالك</div>
-          <div class="val">أبو سعد</div>
-        </div>
-        <div class="stack">
-          <a class="btn btn-blue" href="/auth/discord/login">تسجيل الدخول 🔓</a>
-          <a id="inviteBotLink" class="btn btn-dark" href="https://discord.com/oauth2/authorize" target="_blank" rel="noreferrer">إضافة البوت ➕</a>
-        </div>
-      </div>
+APP_NAME = "ORINA BOT"
+DB_PATH = Path(os.getenv("ORINA_DB_PATH", "orina_dashboard.db"))
+SESSION_COOKIE = "orina_session"
+TOKEN_COOKIE = "orina_discord_token"
 
-      <div class="card">
-        <h2 class="section-title">وش يميز أورينا 🤖</h2>
-        <div class="feat"><div class="k">24/7</div><div class="t">يعمل أورينا طوال الوقت 🤖</div><div class="d">استقرار مستمر بدون توقف</div></div>
-        <div class="feat"><div class="k">1s</div><div class="t">سرعة البوت</div><div class="d">استجابة فورية للأوامر واللوحة</div></div>
-        <div class="feat"><div class="k">🔥</div><div class="t">أوامر أسطورية 🔥</div><div class="d">أنظمة متكاملة للسيرفرات</div></div>
-      </div>
-    </div>
+DISCORD_CLIENT_ID = os.getenv("DISCORD_CLIENT_ID", "").strip()
+DISCORD_CLIENT_SECRET = os.getenv("DISCORD_CLIENT_SECRET", "").strip()
+DISCORD_REDIRECT_URI = os.getenv("DISCORD_REDIRECT_URI", "").strip()
+DISCORD_BOT_TOKEN = os.getenv("DISCORD_BOT_TOKEN", "").strip()
+SESSION_SECRET = os.getenv("SESSION_SECRET", "change-me-in-render-env").strip()
+FRONTEND_URL = os.getenv("FRONTEND_URL", "").strip()
 
-    <div id="editionView" class="card hero hidden">
-      <div style="font-size:38px;">🛡️</div>
-      <h2 style="margin:6px 0;">أهلاً بك في لوحة التحكم</h2>
-      <p id="welcomeUser">اختر النسخة للدخول إلى قائمة الأوامر</p>
-      <div class="stack">
-        <button id="pickFreeBtn" class="btn btn-blue" type="button">النسخة المجانية 🤖</button>
-        <button id="pickPremiumBtn" class="btn btn-gold" type="button">النسخة البريميوم 💎</button>
-        <button id="logoutBtn" class="btn btn-red" type="button">خروج</button>
-      </div>
-    </div>
+ADMIN_IDS = {x.strip() for x in os.getenv("ADMIN_IDS", "").split(",") if x.strip()}
+ALLOWED_ORIGINS = [x.strip() for x in os.getenv("ALLOWED_ORIGINS", "").split(",") if x.strip()]
 
-    <div id="dashboardView" class="card hidden">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;">
-        <h2 id="dashTitle" class="section-title" style="margin:0;">أوامر البوت</h2>
-        <button id="backEditionBtn" class="icon-btn" type="button">تبديل النسخة</button>
-      </div>
-      <div id="cmdGrid" class="grid-2"></div>
-    </div>
+ADMINISTRATOR = 0x8
+MANAGE_GUILD = 0x20
 
-    <div id="cmdView" class="card hidden">
-      <h2 id="cmdTitle" class="section-title">إعداد الأمر</h2>
-      <div id="guildNote" class="note hidden"></div>
-      <div class="field">
-        <label>السيرفر</label>
-        <select id="cfgGuildSelect"></select>
-        <a id="reloginGuildBtn" class="btn btn-dark hidden" href="/auth/discord/login" style="margin-top:6px;">تحديث قائمة السيرفرات عبر Discord</a>
-      </div>
-      <div class="field">
-        <label>الحالة</label>
-        <select id="cfgEnabled">
-          <option value="1">مفعل ✅</option>
-          <option value="0">معطل ⛔</option>
-        </select>
-      </div>
-      <div class="field">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <label style="margin:0;">الروم (#)</label>
-          <button id="refreshResBtn" class="icon-btn" type="button" style="padding:4px 10px;font-size:12px;">تحديث 🔄</button>
-        </div>
-        <select id="cfgChannelSelect"></select>
-        <input id="cfgChannelManual" placeholder="أو اكتب Channel ID يدوياً إذا لم يظهر" style="margin-top:6px;" />
-      </div>
-      <div class="field">
-        <label>الرتبة (@)</label>
-        <select id="cfgRoleSelect"></select>
-        <input id="cfgRoleManual" placeholder="أو اكتب Role ID يدوياً إذا لم تظهر" style="margin-top:6px;" />
-      </div>
-      <div class="field">
-        <label>رسالة / إعداد إضافي</label>
-        <textarea id="cfgMessage" placeholder="اكتب الإعداد أو الرسالة..."></textarea>
-      </div>
-      <button id="saveCmdBtn" class="btn btn-blue" type="button">حفظ الإعدادات</button>
-      <div id="cmdMsg" class="msg"></div>
-    </div>
+COMMANDS_CATALOG = [
+    {"id": "verify", "num": 1, "title": "التفعيل", "icon": "✅"},
+    {"id": "auto_id", "num": 2, "title": "الهوية التلقائية", "icon": "🪪"},
+    {"id": "welcome", "num": 3, "title": "الترحيب", "icon": "🎉"},
+    {"id": "tickets", "num": 4, "title": "التذاكر", "icon": "🎟️"},
+    {"id": "bank", "num": 5, "title": "البنك", "icon": "🏦"},
+    {"id": "interior", "num": 6, "title": "شؤون الداخلية", "icon": "🚨"},
+    {"id": "phone", "num": 7, "title": "الجوال", "icon": "📱"},
+    {"id": "broadcast", "num": 8, "title": "أرسل إعلانك", "icon": "📢"},
+    {"id": "avatar", "num": 9, "title": "صورة البوت", "icon": "🖼️"},
+]
 
-    <div id="feedbackView" class="card hidden">
-      <h2 id="fbTitle" class="section-title">تقييم البوت</h2>
-      <div class="field">
-        <label>النوع</label>
-        <select id="fbKind">
-          <option value="rating">تقييم ⭐</option>
-          <option value="issue">بلاغ مشكلة ⚠️</option>
-          <option value="suggestion">اقتراح 💡</option>
-        </select>
-      </div>
-      <div id="fbRatingWrap" class="field">
-        <label>التقييم (1 - 5)</label>
-        <select id="fbRating">
-          <option value="5">5</option><option value="4">4</option><option value="3">3</option><option value="2">2</option><option value="1">1</option>
-        </select>
-      </div>
-      <div class="field">
-        <label>الرسالة</label>
-        <textarea id="fbMessage" placeholder="اكتب رسالتك..."></textarea>
-      </div>
-      <button id="sendFbBtn" class="btn btn-blue" type="button">إرسال</button>
-      <div id="fbMsg" class="msg"></div>
-    </div>
+app = FastAPI(title=APP_NAME)
 
-    <div id="adminView" class="card hidden">
-      <h2 id="adminTitle" class="section-title">لوحة أبو سعد</h2>
-      <div id="statsBox" class="hidden"></div>
-      <div id="primeBox" class="hidden">
-        <div class="field"><label>User ID</label><input id="primeUid" placeholder="Discord User ID" /></div>
-        <div class="field"><label>المدة بالأيام (0 = دائم)</label><input id="primeDays" type="number" value="30" min="0" /></div>
-        <div class="grid-2">
-          <button id="grantPrimeBtn" class="btn btn-gold" type="button">تفعيل البريميوم</button>
-          <button id="revokePrimeBtn" class="btn btn-red" type="button">إلغاء البريميوم</button>
-        </div>
-        <div id="primeMsg" class="msg"></div>
-      </div>
-      <div id="tableBox" style="overflow-x:auto;margin-top:10px;"></div>
-    </div>
-  </div>
+if ALLOWED_ORIGINS:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=ALLOWED_ORIGINS,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
-  <script>
-    const FALLBACK_COMMANDS = [
-      { id: "verify", num: 1, title: "التفعيل", icon: "✅", premium: false },
-      { id: "auto_id", num: 2, title: "الهوية التلقائية", icon: "🪪", premium: false },
-      { id: "welcome", num: 3, title: "الترحيب", icon: "🎉", premium: false },
-      { id: "tickets", num: 4, title: "التذاكر", icon: "🎟️", premium: false },
-      { id: "bank", num: 5, title: "البنك", icon: "🏦", premium: false },
-      { id: "interior", num: 6, title: "شؤون الداخلية", icon: "🚨", premium: false },
-      { id: "phone", num: 7, title: "الجوال", icon: "📱", premium: false },
-      { id: "broadcast", num: 8, title: "أرسل إعلانك", icon: "📢", premium: true },
-      { id: "avatar", num: 9, title: "صورة البوت", icon: "💎", premium: true },
-    ];
-    const $ = (id) => document.getElementById(id);
-    let auth = { authenticated: false, is_admin: false, prime_active: false };
-    let edition = localStorage.getItem("orina_edition") || "free";
-    let activeCmd = null;
-    let guildsCache = [];
-    let commandsCache = FALLBACK_COMMANDS;
 
-    function openDrawer(open) {
-      $("drawer").classList.toggle("open", open);
-      $("backdrop").classList.toggle("open", open);
-    }
-    $("menuBtn").onclick = () => openDrawer(true);
-    $("closeDrawer").onclick = () => openDrawer(false);
-    $("backdrop").onclick = () => openDrawer(false);
+def utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
 
-    function showView(name) {
-      for (const id of ["loginView", "editionView", "dashboardView", "cmdView", "feedbackView", "adminView"]) {
-        $(id).classList.add("hidden");
-      }
-      $(name).classList.remove("hidden");
-      openDrawer(false);
-    }
 
-    $("homeBtn").onclick = () => {
-      if (!auth.authenticated) return showView("loginView");
-      showView("dashboardView");
-    };
-    $("backEditionBtn").onclick = () => showView("editionView");
-    $("drawerEditionBtn").onclick = () => showView("editionView");
+def get_db() -> sqlite3.Connection:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
 
-    function enterEdition(ed) {
-      edition = ed;
-      localStorage.setItem("orina_edition", ed);
-      $("dashTitle").textContent = ed === "premium" ? "أوامر البوت — بريميوم 💎" : "أوامر البوت — مجانية 🤖";
-      showView("dashboardView");
-    }
 
-    $("pickFreeBtn").onclick = () => enterEdition("free");
-    $("pickPremiumBtn").onclick = () => enterEdition("premium");
-    $("logoutBtn").onclick = async () => {
-      await fetch("/auth/logout", { method: "POST", credentials: "include" });
-      await init();
-    };
+def init_db() -> None:
+    with get_db() as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                user_id TEXT PRIMARY KEY,
+                username TEXT NOT NULL DEFAULT '',
+                avatar TEXT NOT NULL DEFAULT '',
+                guilds_cache_json TEXT NOT NULL DEFAULT '[]',
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
+        if "guilds_cache_json" not in cols:
+            conn.execute("ALTER TABLE users ADD COLUMN guilds_cache_json TEXT NOT NULL DEFAULT '[]'")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS guild_resources_cache (
+                guild_id TEXT PRIMARY KEY,
+                channels_json TEXT NOT NULL DEFAULT '[]',
+                roles_json TEXT NOT NULL DEFAULT '[]',
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS feedback (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id TEXT NOT NULL,
+                username TEXT NOT NULL DEFAULT '',
+                kind TEXT NOT NULL,
+                rating INTEGER,
+                message TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS guild_command_configs (
+                guild_id TEXT NOT NULL,
+                command_id TEXT NOT NULL,
+                config_json TEXT NOT NULL DEFAULT '{}',
+                updated_by TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (guild_id, command_id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS audit_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                actor_id TEXT NOT NULL,
+                actor_name TEXT NOT NULL,
+                action TEXT NOT NULL,
+                detail TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.commit()
 
-    function renderCommands(list) {
-      commandsCache = list;
-      $("cmdGrid").innerHTML = list.map((c) => `
-        <button class="tile ${c.premium ? "vip" : ""}" data-cmd="${c.id}" type="button">
-          <span class="ico">${c.icon}</span>
-          <span class="lbl">${c.num}. ${c.title}</span>
-        </button>
-      `).join("");
-      $("drawerCmds").innerHTML = list.map((c) => `
-        <button class="cmd-item" data-cmd="${c.id}" type="button">
-          <span>${c.num}. ${c.icon} ${c.title}</span><span>←</span>
-        </button>
-      `).join("");
-      document.querySelectorAll("[data-cmd]").forEach((btn) => {
-        btn.onclick = () => {
-          const cmd = commandsCache.find((x) => x.id === btn.dataset.cmd);
-          if (cmd) openCommand(cmd);
-        };
-      });
-    }
 
-    async function loadGuilds() {
-      const sel = $("cfgGuildSelect");
-      const reloginBtn = $("reloginGuildBtn");
-      const res = await fetch("/api/discord/guilds", { credentials: "include" });
-      if (!res.ok) return;
-      const data = await res.json();
-      guildsCache = data.guilds || [];
-      reloginBtn.classList.toggle("hidden", !data.needs_relogin);
-      if (!guildsCache.length) {
-        sel.innerHTML = `<option value="">لا توجد سيرفرات مملوكة أو رتبة عالية</option>`;
-        return;
-      }
-      sel.innerHTML = guildsCache.map((g) => {
-        const tag = g.bot_present === false ? " (البوت غير مضاف)" : "";
-        return `<option value="${g.id}">${g.name} — ${g.role_label}${tag}</option>`;
-      }).join("");
-    }
+def log_action(conn: sqlite3.Connection, actor_id: str, actor_name: str, action: str, detail: str) -> None:
+    conn.execute(
+        "INSERT INTO audit_logs (actor_id, actor_name, action, detail, created_at) VALUES (?, ?, ?, ?, ?)",
+        (actor_id, actor_name, action, detail, utc_now_iso()),
+    )
 
-    async function loadGuildResources(guildId, selectedChannel = "", selectedRole = "", forceRefresh = false) {
-      const chSel = $("cfgChannelSelect");
-      const rlSel = $("cfgRoleSelect");
-      chSel.innerHTML = `<option value="">بدون روم محدد</option>`;
-      rlSel.innerHTML = `<option value="">بدون رتبة محددة</option>`;
-      $("cfgChannelManual").value = selectedChannel || "";
-      $("cfgRoleManual").value = selectedRole || "";
-      if (!guildId) return;
 
-      const q = forceRefresh ? "?refresh=1" : "";
-      const res = await fetch(`/api/discord/guilds/${encodeURIComponent(guildId)}/resources${q}`, { credentials: "include" });
-      if (!res.ok) return;
-      const data = await res.json();
+def _sign_value(kind: str, raw: str, ttl_seconds: int) -> str:
+    exp = int(time.time()) + ttl_seconds
+    payload = f"{kind}.{raw}.{exp}"
+    sig = hmac.new(SESSION_SECRET.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"{payload}.{sig}"
 
-      if (!data.bot_configured || data.channels_error || data.roles_error) {
-        $("guildNote").textContent = data.channels_error || data.roles_error || "تأكد من ضبط DISCORD_BOT_TOKEN في Render وأن البوت داخل السيرفر.";
-        $("guildNote").classList.remove("hidden");
-      }
 
-      for (const ch of (data.channels || [])) {
-        chSel.insertAdjacentHTML("beforeend", `<option value="${ch.id}">${ch.name}</option>`);
-      }
-      for (const rl of (data.roles || [])) {
-        rlSel.insertAdjacentHTML("beforeend", `<option value="${rl.id}">@ ${rl.name}</option>`);
-      }
-      if (selectedChannel && [...chSel.options].some((o) => o.value === selectedChannel)) chSel.value = selectedChannel;
-      if (selectedRole && [...rlSel.options].some((o) => o.value === selectedRole)) rlSel.value = selectedRole;
-    }
+def _verify_value(kind: str, token: str | None) -> str | None:
+    if not token:
+        return None
+    parts = token.split(".")
+    if len(parts) != 4:
+        return None
+    t_kind, raw, exp_str, sig = parts
+    if t_kind != kind:
+        return None
+    payload = f"{t_kind}.{raw}.{exp_str}"
+    expected = hmac.new(SESSION_SECRET.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig, expected):
+        return None
+    try:
+        if int(exp_str) < int(time.time()):
+            return None
+    except ValueError:
+        return None
+    return raw
 
-    $("cfgChannelSelect").onchange = () => { if ($("cfgChannelSelect").value) $("cfgChannelManual").value = $("cfgChannelSelect").value; };
-    $("cfgRoleSelect").onchange = () => { if ($("cfgRoleSelect").value) $("cfgRoleManual").value = $("cfgRoleSelect").value; };
-    $("refreshResBtn").onclick = () => loadGuildResources($("cfgGuildSelect").value, $("cfgChannelManual").value, $("cfgRoleManual").value, true);
 
-    async function loadCommandConfig() {
-      if (!activeCmd) return;
-      const guildId = $("cfgGuildSelect").value;
-      const g = guildsCache.find((x) => x.id === guildId);
-      const note = $("guildNote");
-      if (g && g.bot_present === false) {
-        note.textContent = "البوت غير مضاف لهذا السيرفر بعد — أضفه من زر (إضافة البوت) لتظهر الرومات والرتب.";
-        note.classList.remove("hidden");
-      } else {
-        note.classList.add("hidden");
-      }
-      if (!guildId) return;
-      const res = await fetch(`/api/commands/${activeCmd.id}/config?guild_id=${encodeURIComponent(guildId)}&edition=${edition}`, { credentials: "include" });
-      let cfg = { enabled: true, channel_id: "", role_id: "", message: "" };
-      if (res.ok) cfg = (await res.json()).config || cfg;
-      $("cfgEnabled").value = cfg.enabled === false ? "0" : "1";
-      $("cfgMessage").value = cfg.message || "";
-      await loadGuildResources(guildId, cfg.channel_id || "", cfg.role_id || "");
-    }
-    $("cfgGuildSelect").onchange = loadCommandConfig;
+def sign_session(user_id: str) -> str:
+    return _sign_value("uid", user_id, 60 * 60 * 24 * 7)
 
-    async function openCommand(cmd) {
-      if (!auth.authenticated) return showView("loginView");
-      activeCmd = cmd;
-      $("cmdTitle").textContent = `${cmd.num}. ${cmd.icon} ${cmd.title} (${edition === "premium" ? "بريميوم" : "مجانية"})`;
-      $("cmdMsg").textContent = "";
-      showView("cmdView");
-      if (!guildsCache.length) await loadGuilds();
-      await loadCommandConfig();
-    }
 
-    $("saveCmdBtn").onclick = async () => {
-      if (!activeCmd) return;
-      const guildId = $("cfgGuildSelect").value;
-      if (!guildId) {
-        $("cmdMsg").textContent = "اختر سيرفراً أولاً.";
-        $("cmdMsg").className = "msg err";
-        return;
-      }
-      const channelId = ($("cfgChannelManual").value || "").trim() || $("cfgChannelSelect").value;
-      const roleId = ($("cfgRoleManual").value || "").trim() || $("cfgRoleSelect").value;
-      const res = await fetch(`/api/commands/${activeCmd.id}/config`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({
-          guild_id: guildId,
-          edition,
-          enabled: $("cfgEnabled").value === "1",
-          channel_id: channelId,
-          role_id: roleId,
-          message: $("cfgMessage").value,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      $("cmdMsg").textContent = res.ok ? "تم حفظ الإعدادات ✅" : (data.detail || "فشل الحفظ");
-      $("cmdMsg").className = "msg " + (res.ok ? "ok" : "err");
-    };
+def verify_session(token: str | None) -> str | None:
+    return _verify_value("uid", token)
 
-    document.querySelectorAll("[data-fb]").forEach((btn) => {
-      btn.onclick = () => {
-        const kind = btn.dataset.fb || "rating";
-        $("fbKind").value = kind;
-        $("fbRatingWrap").classList.toggle("hidden", kind !== "rating");
-        $("fbTitle").textContent = btn.textContent.replace("←", "").trim();
-        $("fbMsg").textContent = "";
-        showView("feedbackView");
-      };
-    });
-    $("fbKind").onchange = () => $("fbRatingWrap").classList.toggle("hidden", $("fbKind").value !== "rating");
 
-    $("sendFbBtn").onclick = async () => {
-      const kind = $("fbKind").value;
-      const res = await fetch("/api/feedback", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({
-          kind,
-          rating: kind === "rating" ? Number($("fbRating").value) : null,
-          message: $("fbMessage").value.trim(),
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      $("fbMsg").textContent = res.ok ? "تم الإرسال ✅" : (data.detail || "سجّل دخولك أولاً");
-      $("fbMsg").className = "msg " + (res.ok ? "ok" : "err");
-      if (res.ok) $("fbMessage").value = "";
-    };
+def sign_oauth_token(access_token: str) -> str:
+    return _sign_value("tok", access_token, 60 * 60 * 24 * 7)
 
-    async function setPrime(prime) {
-      const res = await fetch("/api/admin/prime", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ user_id: $("primeUid").value.trim(), prime, days: Number($("primeDays").value || 30) }),
-      });
-      const data = await res.json().catch(() => ({}));
-      $("primeMsg").textContent = res.ok ? (prime ? "تم التفعيل ✅" : "تم الإلغاء ✅") : (data.detail || "خطأ");
-      $("primeMsg").className = "msg " + (res.ok ? "ok" : "err");
-    }
-    $("grantPrimeBtn").onclick = () => setPrime(true);
-    $("revokePrimeBtn").onclick = () => setPrime(false);
 
-    document.querySelectorAll("[data-admin]").forEach((btn) => {
-      btn.onclick = async () => {
-        const mode = btn.dataset.admin;
-        showView("adminView");
-        $("adminTitle").textContent = btn.textContent.replace("←", "").trim();
-        $("statsBox").classList.toggle("hidden", mode !== "stats");
-        $("primeBox").classList.toggle("hidden", mode !== "prime");
-        $("tableBox").innerHTML = "";
-        if (mode === "stats") {
-          const r = await fetch("/api/admin/stats", { credentials: "include" });
-          if (r.ok) {
-            const s = await r.json();
-            $("statsBox").innerHTML = `<div class="tile"><div class="ico">${s.users}</div><div class="lbl">الأعضاء المسجلين</div></div>
-              <div class="tile" style="margin-top:8px;"><div class="ico">${s.prime_users}</div><div class="lbl">مشتركي البريميوم</div></div>
-              <div class="tile" style="margin-top:8px;"><div class="ico">${s.configured_commands}</div><div class="lbl">الأوامر المضبوطة</div></div>`;
-          }
-        } else if (mode === "users") {
-          const r = await fetch("/api/admin/users", { credentials: "include" });
-          if (r.ok) {
-            const d = await r.json();
-            $("tableBox").innerHTML = `<table><thead><tr><th>المستخدم</th><th>ID</th><th>الحالة</th></tr></thead><tbody>${
-              (d.users || []).map((u) => `<tr><td>${u.username || "-"}</td><td>${u.user_id}</td><td>${u.prime_active ? "💎 Prime" : "مجاني"}</td></tr>`).join("")
-            }</tbody></table>`;
-          }
-        } else if (mode === "logs") {
-          const r = await fetch("/api/admin/logs", { credentials: "include" });
-          if (r.ok) {
-            const d = await r.json();
-            $("tableBox").innerHTML = `<table><thead><tr><th>الفاعل</th><th>الإجراء</th><th>التفاصيل</th></tr></thead><tbody>${
-              (d.logs || []).map((l) => `<tr><td>${l.actor_name}</td><td>${l.action}</td><td>${l.detail}</td></tr>`).join("")
-            }</tbody></table>`;
-          }
+def verify_oauth_token(token: str | None) -> str | None:
+    return _verify_value("tok", token)
+
+
+def get_current_user(request: Request) -> dict[str, Any] | None:
+    user_id = verify_session(request.cookies.get(SESSION_COOKIE))
+    if not user_id:
+        return None
+    with get_db() as conn:
+        row = conn.execute("SELECT * FROM users WHERE user_id = ?", (user_id,)).fetchone()
+        if not row:
+            return None
+        return {
+            "user_id": row["user_id"],
+            "username": row["username"],
+            "avatar": row["avatar"],
+            "is_admin": row["user_id"] in ADMIN_IDS,
         }
-      };
-    });
 
-    async function init() {
-      try {
-        const [meRes, cmdRes] = await Promise.all([
-          fetch("/auth/me", { credentials: "include" }),
-          fetch("/api/commands", { credentials: "include" }),
-        ]);
-        auth = await meRes.json();
-        if (auth.client_id) {
-          $("inviteBotLink").href = `https://discord.com/oauth2/authorize?client_id=${encodeURIComponent(auth.client_id)}&scope=bot%20applications.commands&permissions=8`;
+
+def require_auth(user: dict[str, Any] | None = Depends(get_current_user)) -> dict[str, Any]:
+    if not user:
+        raise HTTPException(status_code=401, detail="سجّل دخولك عبر Discord أولاً")
+    return user
+
+
+def require_admin(user: dict[str, Any] = Depends(require_auth)) -> dict[str, Any]:
+    if not user["is_admin"]:
+        raise HTTPException(status_code=403, detail="هذا القسم مخصص للمالك / الأدمن")
+    return user
+
+
+@app.on_event("startup")
+def on_startup() -> None:
+    init_db()
+
+
+@app.get("/health")
+def health() -> dict[str, bool]:
+    return {"ok": True}
+
+
+@app.get("/")
+def serve_index() -> Response:
+    index_path = Path("index.html")
+    if index_path.exists():
+        return FileResponse(index_path)
+    return JSONResponse({"ok": True, "service": APP_NAME})
+
+
+@app.get("/auth/discord/login")
+def discord_login(request: Request) -> RedirectResponse:
+    if not DISCORD_CLIENT_ID:
+        raise HTTPException(status_code=500, detail="DISCORD_CLIENT_ID غير مضبوط")
+    redirect_uri = DISCORD_REDIRECT_URI or str(request.url_for("discord_callback"))
+    params = urlencode(
+        {
+            "client_id": DISCORD_CLIENT_ID,
+            "response_type": "code",
+            "scope": "identify guilds",
+            "redirect_uri": redirect_uri,
+            "prompt": "consent",
         }
-        const cmdData = cmdRes.ok ? await cmdRes.json() : { commands: FALLBACK_COMMANDS };
-        renderCommands(cmdData.commands || FALLBACK_COMMANDS);
-      } catch {
-        renderCommands(FALLBACK_COMMANDS);
-      }
-      if (auth.authenticated) {
-        $("sessionText").textContent = `${auth.username} (${auth.user_id})`;
-        $("welcomeUser").textContent = `مرحباً ${auth.username} — اختر النسخة للدخول للوحة`;
-        $("adminMenu").classList.toggle("hidden", !auth.is_admin);
-        await loadGuilds();
-        showView("editionView");
-      } else {
-        guildsCache = [];
-        $("sessionText").textContent = "غير مسجل دخول";
-        $("adminMenu").classList.add("hidden");
-        showView("loginView");
-      }
+    )
+    return RedirectResponse(f"https://discord.com/oauth2/authorize?{params}")
+
+
+@app.get("/auth/discord/callback")
+async def discord_callback(request: Request, code: str = "") -> RedirectResponse:
+    if not code or not DISCORD_CLIENT_ID or not DISCORD_CLIENT_SECRET:
+        raise HTTPException(status_code=400, detail="بيانات Discord OAuth غير مكتملة")
+    redirect_uri = DISCORD_REDIRECT_URI or str(request.url_for("discord_callback"))
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        token_resp = await client.post(
+            "https://discord.com/api/oauth2/token",
+            data={
+                "client_id": DISCORD_CLIENT_ID,
+                "client_secret": DISCORD_CLIENT_SECRET,
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": redirect_uri,
+            },
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+        )
+        if token_resp.status_code != 200:
+            raise HTTPException(status_code=400, detail="فشل تبادل رمز Discord")
+        access_token = token_resp.json().get("access_token", "")
+        me_resp = await client.get(
+            "https://discord.com/api/users/@me",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        if me_resp.status_code != 200:
+            raise HTTPException(status_code=400, detail="فشل جلب بيانات المستخدم من Discord")
+        discord_user = me_resp.json()
+
+        guilds_cache: list[dict[str, Any]] = []
+        g_resp = await client.get(
+            "https://discord.com/api/users/@me/guilds",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        if g_resp.status_code == 200:
+            bot_guild_ids: set[str] = set()
+            if DISCORD_BOT_TOKEN:
+                br = await client.get(
+                    "https://discord.com/api/users/@me/guilds",
+                    headers={"Authorization": f"Bot {DISCORD_BOT_TOKEN}"},
+                )
+                if br.status_code == 200:
+                    bot_guild_ids = {str(g.get("id")) for g in br.json()}
+            for g in g_resp.json():
+                try:
+                    perms = int(g.get("permissions", 0))
+                except (TypeError, ValueError):
+                    perms = 0
+                is_owner = bool(g.get("owner"))
+                if not (is_owner or bool(perms & ADMINISTRATOR) or bool(perms & MANAGE_GUILD)):
+                    continue
+                gid = str(g["id"])
+                role_label = "مالك السيرفر 👑" if is_owner else ("إدارة عليا 🛡️" if (perms & ADMINISTRATOR) else "إدارة ⚙️")
+                guilds_cache.append(
+                    {
+                        "id": gid,
+                        "name": str(g.get("name") or gid),
+                        "icon": g.get("icon"),
+                        "owner": is_owner,
+                        "role_label": role_label,
+                        "bot_present": (gid in bot_guild_ids) if DISCORD_BOT_TOKEN else None,
+                    }
+                )
+            guilds_cache.sort(key=lambda x: (not x["owner"], x["name"]))
+
+    user_id = str(discord_user["id"])
+    username = str(discord_user.get("global_name") or discord_user.get("username") or "Discord User")
+    avatar = str(discord_user.get("avatar") or "")
+    now = utc_now_iso()
+
+    with get_db() as conn:
+        existing = conn.execute("SELECT user_id FROM users WHERE user_id = ?", (user_id,)).fetchone()
+        if existing:
+            conn.execute(
+                "UPDATE users SET username = ?, avatar = ?, guilds_cache_json = ?, updated_at = ? WHERE user_id = ?",
+                (username, avatar, json.dumps(guilds_cache, ensure_ascii=False), now, user_id),
+            )
+        else:
+            conn.execute(
+                "INSERT INTO users (user_id, username, avatar, guilds_cache_json, updated_at) VALUES (?, ?, ?, ?, ?)",
+                (user_id, username, avatar, json.dumps(guilds_cache, ensure_ascii=False), now),
+            )
+        log_action(conn, user_id, username, "login", "Discord OAuth")
+        conn.commit()
+
+    target = FRONTEND_URL or "/"
+    resp = RedirectResponse(target)
+    secure_cookie = request.url.scheme == "https"
+    resp.set_cookie(
+        key=SESSION_COOKIE,
+        value=sign_session(user_id),
+        httponly=True,
+        samesite="lax",
+        secure=secure_cookie,
+        max_age=60 * 60 * 24 * 7,
+        path="/",
+    )
+    if access_token:
+        resp.set_cookie(
+            key=TOKEN_COOKIE,
+            value=sign_oauth_token(access_token),
+            httponly=True,
+            samesite="lax",
+            secure=secure_cookie,
+            max_age=60 * 60 * 24 * 7,
+            path="/",
+        )
+    return resp
+
+
+@app.post("/auth/logout")
+def logout(response: Response, user: dict[str, Any] | None = Depends(get_current_user)) -> dict[str, bool]:
+    if user:
+        with get_db() as conn:
+            log_action(conn, user["user_id"], user["username"], "logout", "Session closed")
+            conn.commit()
+    response.delete_cookie(SESSION_COOKIE, path="/")
+    response.delete_cookie(TOKEN_COOKIE, path="/")
+    return {"ok": True}
+
+
+@app.get("/auth/me")
+def auth_me(user: dict[str, Any] | None = Depends(get_current_user)) -> dict[str, Any]:
+    if not user:
+        return {"authenticated": False, "is_admin": False, "client_id": DISCORD_CLIENT_ID}
+    return {"authenticated": True, "client_id": DISCORD_CLIENT_ID, **user}
+
+
+@app.get("/api/discord/guilds")
+async def discord_guilds(request: Request, user: dict[str, Any] = Depends(require_auth)) -> dict[str, Any]:
+    oauth_token = verify_oauth_token(request.cookies.get(TOKEN_COOKIE))
+    if oauth_token:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            r = await client.get(
+                "https://discord.com/api/users/@me/guilds",
+                headers={"Authorization": f"Bearer {oauth_token}"},
+            )
+            if r.status_code == 200:
+                raw_guilds = r.json()
+                bot_guild_ids: set[str] = set()
+                if DISCORD_BOT_TOKEN:
+                    br = await client.get(
+                        "https://discord.com/api/users/@me/guilds",
+                        headers={"Authorization": f"Bot {DISCORD_BOT_TOKEN}"},
+                    )
+                    if br.status_code == 200:
+                        bot_guild_ids = {str(g.get("id")) for g in br.json()}
+                guilds = []
+                for g in raw_guilds:
+                    try:
+                        perms = int(g.get("permissions", 0))
+                    except (TypeError, ValueError):
+                        perms = 0
+                    is_owner = bool(g.get("owner"))
+                    if not (is_owner or bool(perms & ADMINISTRATOR) or bool(perms & MANAGE_GUILD)):
+                        continue
+                    gid = str(g["id"])
+                    role_label = "مالك السيرفر 👑" if is_owner else ("إدارة عليا 🛡️" if (perms & ADMINISTRATOR) else "إدارة ⚙️")
+                    guilds.append(
+                        {
+                            "id": gid,
+                            "name": str(g.get("name") or gid),
+                            "icon": g.get("icon"),
+                            "owner": is_owner,
+                            "role_label": role_label,
+                            "bot_present": (gid in bot_guild_ids) if DISCORD_BOT_TOKEN else None,
+                        }
+                    )
+                guilds.sort(key=lambda x: (not x["owner"], x["name"]))
+                with get_db() as conn:
+                    conn.execute(
+                        "UPDATE users SET guilds_cache_json = ?, updated_at = ? WHERE user_id = ?",
+                        (json.dumps(guilds, ensure_ascii=False), utc_now_iso(), user["user_id"]),
+                    )
+                    conn.commit()
+                return {"guilds": guilds, "from_cache": False, "needs_relogin": False}
+
+    with get_db() as conn:
+        row = conn.execute("SELECT guilds_cache_json FROM users WHERE user_id = ?", (user["user_id"],)).fetchone()
+    cached = json.loads(row["guilds_cache_json"]) if row and row["guilds_cache_json"] else []
+    return {"guilds": cached, "from_cache": True, "needs_relogin": len(cached) == 0}
+
+
+@app.get("/api/discord/guilds/{guild_id}/resources")
+async def discord_guild_resources(
+    guild_id: str,
+    refresh: int = Query(default=0),
+    user: dict[str, Any] = Depends(require_auth),
+) -> dict[str, Any]:
+    gid = guild_id.strip()
+    if not gid:
+        raise HTTPException(status_code=400, detail="معرف السيرفر مطلوب")
+
+    if not DISCORD_BOT_TOKEN:
+        return {
+            "bot_configured": False,
+            "channels": [],
+            "roles": [],
+            "channels_error": "DISCORD_BOT_TOKEN غير مضبوط في Render",
+            "roles_error": "DISCORD_BOT_TOKEN غير مضبوط في Render",
+            "from_cache": False,
+        }
+
+    if not refresh:
+        with get_db() as conn:
+            cached = conn.execute(
+                "SELECT channels_json, roles_json, updated_at FROM guild_resources_cache WHERE guild_id = ?",
+                (gid,),
+            ).fetchone()
+        if cached:
+            ch_list = json.loads(cached["channels_json"] or "[]")
+            rl_list = json.loads(cached["roles_json"] or "[]")
+            if ch_list or rl_list:
+                return {
+                    "bot_configured": True,
+                    "channels": ch_list,
+                    "roles": rl_list,
+                    "channels_error": None,
+                    "roles_error": None,
+                    "from_cache": True,
+                }
+
+    headers = {"Authorization": f"Bot {DISCORD_BOT_TOKEN}"}
+    channels: list[dict[str, Any]] = []
+    roles: list[dict[str, Any]] = []
+    channels_error: str | None = None
+    roles_error: str | None = None
+
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        ch_resp = await client.get(f"https://discord.com/api/guilds/{gid}/channels", headers=headers)
+        if ch_resp.status_code == 200:
+            for ch in ch_resp.json():
+                ctype = ch.get("type")
+                if ctype in (0, 5, 15, 2):
+                    prefix = "#" if ctype != 2 else "🔊 "
+                    channels.append(
+                        {
+                            "id": str(ch["id"]),
+                            "name": f"{prefix}{ch.get('name') or ch['id']}".strip(),
+                            "type": ctype,
+                            "position": ch.get("position", 0),
+                        }
+                    )
+            channels.sort(key=lambda x: (x["type"] == 2, x["position"], x["name"]))
+        else:
+            channels_error = f"Discord channels HTTP {ch_resp.status_code}"
+
+        role_resp = await client.get(f"https://discord.com/api/guilds/{gid}/roles", headers=headers)
+        if role_resp.status_code == 200:
+            for rl in role_resp.json():
+                if str(rl.get("name")) == "@everyone":
+                    continue
+                roles.append(
+                    {
+                        "id": str(rl["id"]),
+                        "name": str(rl.get("name") or rl["id"]),
+                        "position": rl.get("position", 0),
+                    }
+                )
+            roles.sort(key=lambda x: (-x["position"], x["name"]))
+        else:
+            roles_error = f"Discord roles HTTP {role_resp.status_code}"
+
+    if channels or roles:
+        with get_db() as conn:
+            conn.execute(
+                """
+                INSERT INTO guild_resources_cache (guild_id, channels_json, roles_json, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(guild_id) DO UPDATE SET
+                    channels_json = excluded.channels_json,
+                    roles_json = excluded.roles_json,
+                    updated_at = excluded.updated_at
+                """,
+                (gid, json.dumps(channels, ensure_ascii=False), json.dumps(roles, ensure_ascii=False), utc_now_iso()),
+            )
+            conn.commit()
+
+    return {
+        "bot_configured": True,
+        "channels": channels,
+        "roles": roles,
+        "channels_error": channels_error,
+        "roles_error": roles_error,
+        "from_cache": False,
     }
-    init();
-  </script>
-</body>
-</html>
+
+
+@app.get("/api/commands")
+def list_commands() -> dict[str, Any]:
+    return {"commands": COMMANDS_CATALOG}
+
+
+@app.get("/api/commands/{command_id}/config")
+def get_command_config(
+    command_id: str,
+    guild_id: str = Query(default="default"),
+    user: dict[str, Any] = Depends(require_auth),
+) -> dict[str, Any]:
+    if command_id not in {c["id"] for c in COMMANDS_CATALOG}:
+        raise HTTPException(status_code=404, detail="أمر غير موجود")
+    gid = guild_id.strip() or "default"
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT config_json, updated_at FROM guild_command_configs WHERE guild_id = ? AND command_id = ?",
+            (gid, command_id),
+        ).fetchone()
+    return {
+        "command_id": command_id,
+        "guild_id": gid,
+        "config": json.loads(row["config_json"]) if row else {"enabled": True, "channel_id": "", "role_id": "", "message": ""},
+        "updated_at": row["updated_at"] if row else None,
+    }
+
+
+@app.post("/api/commands/{command_id}/config")
+def save_command_config(
+    command_id: str,
+    payload: dict[str, Any] = Body(...),
+    user: dict[str, Any] = Depends(require_auth),
+) -> dict[str, Any]:
+    cmd = next((c for c in COMMANDS_CATALOG if c["id"] == command_id), None)
+    if not cmd:
+        raise HTTPException(status_code=404, detail="أمر غير موجود")
+    guild_id = str(payload.get("guild_id") or "default").strip() or "default"
+    config_obj = {
+        "enabled": bool(payload.get("enabled", True)),
+        "channel_id": str(payload.get("channel_id") or "").strip(),
+        "role_id": str(payload.get("role_id") or "").strip(),
+        "message": str(payload.get("message") or "").strip(),
+    }
+    now = utc_now_iso()
+    with get_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO guild_command_configs (guild_id, command_id, config_json, updated_by, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(guild_id, command_id) DO UPDATE SET
+                config_json = excluded.config_json,
+                updated_by = excluded.updated_by,
+                updated_at = excluded.updated_at
+            """,
+            (guild_id, command_id, json.dumps(config_obj, ensure_ascii=False), user["user_id"], now),
+        )
+        log_action(conn, user["user_id"], user["username"], "save_command", f"{command_id} @ {guild_id}")
+        conn.commit()
+    return {"ok": True, "updated_at": now}
+
+
+@app.post("/api/feedback")
+def submit_feedback(payload: dict[str, Any] = Body(...), user: dict[str, Any] = Depends(require_auth)) -> dict[str, Any]:
+    kind = str(payload.get("kind") or "rating").strip()
+    if kind not in {"rating", "issue", "suggestion"}:
+        raise HTTPException(status_code=400, detail="نوع غير صالح")
+    message = str(payload.get("message") or "").strip()
+    if len(message) < 2:
+        raise HTTPException(status_code=400, detail="اكتب رسالة أطول قليلاً")
+    rating = payload.get("rating")
+    if kind == "rating":
+        try:
+            rating = int(rating)
+            if rating < 1 or rating > 5:
+                raise ValueError
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="التقييم يجب أن يكون بين 1 و 5")
+    else:
+        rating = None
+
+    with get_db() as conn:
+        conn.execute(
+            "INSERT INTO feedback (user_id, username, kind, rating, message, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (user["user_id"], user["username"], kind, rating, message, utc_now_iso()),
+        )
+        log_action(conn, user["user_id"], user["username"], "feedback", kind)
+        conn.commit()
+    return {"ok": True}
+
+
+@app.get("/api/admin/stats")
+def admin_stats(user: dict[str, Any] = Depends(require_admin)) -> dict[str, int]:
+    with get_db() as conn:
+        users_count = conn.execute("SELECT COUNT(*) AS c FROM users").fetchone()["c"]
+        feedback_count = conn.execute("SELECT COUNT(*) AS c FROM feedback").fetchone()["c"]
+        configured_count = conn.execute("SELECT COUNT(*) AS c FROM guild_command_configs").fetchone()["c"]
+    return {
+        "users": users_count,
+        "feedback": feedback_count,
+        "configured_commands": configured_count,
+    }
+
+
+@app.get("/api/admin/users")
+def admin_users(user: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT user_id, username, updated_at FROM users ORDER BY updated_at DESC LIMIT 200"
+        ).fetchall()
+    return {"users": [dict(r) for r in rows]}
+
+
+@app.get("/api/admin/logs")
+def admin_logs(user: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT actor_name, actor_id, action, detail, created_at FROM audit_logs ORDER BY id DESC LIMIT 100"
+        ).fetchall()
+    return {"logs": [dict(r) for r in rows]}
