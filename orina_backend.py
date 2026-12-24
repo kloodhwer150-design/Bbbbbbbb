@@ -672,12 +672,19 @@ async def dispatch_command(
 
     if target_channel_id and DISCORD_BOT_TOKEN:
         title = str(payload.get("title") or command_id)
-        desc = str(payload.get("message") or config_data.get("welcome_text") or f"تم إرسال بانل {title} من لوحة أورينا.")
+        custom_msg = str(payload.get("message") or config_data.get("welcome_text") or config_data.get("welcome_msg") or "").strip()
+        cmd_lines = [f"{title} — action: {action}"]
+        if custom_msg:
+            cmd_lines.append(f"text: {custom_msg}")
+        for k, v in config_data.items():
+            if v and k != "extra_roles_count":
+                cmd_lines.append(f"{k}: {v}")
+        content_text = "\n".join(cmd_lines)[:1950]
         async with httpx.AsyncClient(timeout=12.0) as client:
             r = await client.post(
                 f"https://discord.com/api/channels/{target_channel_id}/messages",
                 headers={"Authorization": f"Bot {DISCORD_BOT_TOKEN}", "Content-Type": "application/json"},
-                json={"embeds": [{"title": title, "description": desc[:4000], "color": 0x2563EB}]},
+                json={"content": content_text},
             )
             if r.status_code in (200, 201):
                 sent_discord = True
