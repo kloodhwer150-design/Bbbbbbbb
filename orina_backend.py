@@ -192,13 +192,17 @@ def _has_high_guild_perm(guild_obj: Dict[str, Any]) -> bool:
     return bool(perms & HIGH_PERM_MASK)
 
 
+def _is_admin_user(user_id: str) -> bool:
+    return bool(user_id) and user_id in ADMIN_USER_IDS
+
+
 async def _sync_guilds_from_discord_bot(edition: str = "standard", force: bool = False) -> None:
     ed = _normalize_edition(edition)
     token = PREMIUM_BOT_TOKEN if ed == "premium" else DISCORD_BOT_TOKEN
     if not token:
         return
     now = time.time()
-    if not force and (now - _LAST_DISCORD_SYNC.get(ed, 0.0)) < 120:
+    if not force and (now - _LAST_DISCORD_SYNC.get(ed, 0.0)) < 60:
         return
     _LAST_DISCORD_SYNC[ed] = now
     store = _guild_store_for(ed)
@@ -402,14 +406,14 @@ def _prime_entry(user_id: str) -> Optional[Dict[str, Any]]:
 
 
 def _is_prime_user(user_id: str) -> bool:
-    if user_id in ADMIN_USER_IDS or user_id in PRIME_USER_IDS:
+    if _is_admin_user(user_id) or user_id in PRIME_USER_IDS:
         return True
     return _prime_entry(user_id) is not None
 
 
 def _check_guild_access(session: Dict[str, Any], guild_id: str) -> None:
     uid = str(session.get("user_id") or "")
-    if uid in ADMIN_USER_IDS:
+    if _is_admin_user(uid):
         return
     allowed = USER_GUILD_ACCESS.get(uid) or {}
     if allowed and str(guild_id) not in allowed:
@@ -535,10 +539,11 @@ async def auth_discord_callback(code: Optional[str] = None, state: Optional[str]
     }
     save_state()
 
+    is_admin = _is_admin_user(user_id)
     cookie_val = _sign_session({
         "user_id": user_id,
         "username": username,
-        "is_admin": user_id in ADMIN_USER_IDS,
+        "is_admin": is_admin,
         "exp": time.time() + 60 * 60 * 24 * 7,
     })
     resp = RedirectResponse(FRONTEND_REDIRECT_URL)
@@ -561,7 +566,7 @@ def auth_me(request: Request):
         return {"authenticated": False}
     uid = str(sess["user_id"])
     entry = _prime_entry(uid)
-    is_admin = uid in ADMIN_USER_IDS or bool(sess.get("is_admin"))
+    is_admin = _is_admin_user(uid) or bool(sess.get("is_admin"))
     return {
         "authenticated": True,
         "user_id": uid,
@@ -586,7 +591,7 @@ def prime_status(session: Dict[str, Any] = Depends(_get_session_dep)):
     entry = _prime_entry(uid)
     return {
         "prime": _is_prime_user(uid),
-        "is_admin": uid in ADMIN_USER_IDS,
+        "is_admin": _is_admin_user(uid),
         "plan_label": entry.get("plan_label") if entry else ("دائم 💎" if uid in PRIME_USER_IDS else ""),
         "expires_at": entry.get("expires_iso") if entry else "",
     }
@@ -614,7 +619,7 @@ def submit_feedback(payload: FeedbackPayload, session: Dict[str, Any] = Depends(
 
 @router.get("/api/admin/feedback")
 def admin_feedback(edition: Optional[str] = None, session: Dict[str, Any] = Depends(_get_session_dep)):
-    if str(session["user_id"]) not in ADMIN_USER_IDS:
+    if not _is_admin_user(str(session["user_id"])):
         raise HTTPException(status_code=403, detail="Admins only")
     items = FEEDBACK_STORE
     if edition:
@@ -629,7 +634,7 @@ def admin_feedback(edition: Optional[str] = None, session: Dict[str, Any] = Depe
 
 @router.get("/api/admin/users")
 def admin_users(session: Dict[str, Any] = Depends(_get_session_dep)):
-    if str(session["user_id"]) not in ADMIN_USER_IDS:
+    if not _is_admin_user(str(session["user_id"])):
         raise HTTPException(status_code=403, detail="Admins only")
 
     all_ids = set(REGISTERED_USERS.keys()) | set(PRIME_USERS.keys()) | set(PRIME_USER_IDS)
@@ -654,7 +659,7 @@ def admin_users(session: Dict[str, Any] = Depends(_get_session_dep)):
 
 @router.get("/api/admin/prime")
 def admin_prime_list(session: Dict[str, Any] = Depends(_get_session_dep)):
-    if str(session["user_id"]) not in ADMIN_USER_IDS:
+    if not _is_admin_user(str(session["user_id"])):
         raise HTTPException(status_code=403, detail="Admins only")
     subscriptions = []
     for uid, entry in PRIME_USERS.items():
@@ -685,7 +690,7 @@ def admin_prime_list(session: Dict[str, Any] = Depends(_get_session_dep)):
 
 @router.post("/api/admin/prime")
 def admin_prime(payload: AdminPrimePayload, session: Dict[str, Any] = Depends(_get_session_dep)):
-    if str(session["user_id"]) not in ADMIN_USER_IDS:
+    if not _is_admin_user(str(session["user_id"])):
         raise HTTPException(status_code=403, detail="Admins only")
     uid = payload.user_id.strip()
     plan_labels = {
@@ -725,7 +730,7 @@ def bot_stats(payload: BotStatsPayload, request: Request):
 
 @router.get("/api/bot/stats")
 async def get_bot_stats(edition: str = "standard", session: Dict[str, Any] = Depends(_get_session_dep)):
-    if str(session["user_id"]) not in ADMIN_USER_IDS:
+    if not _is_admin_user(str(session["user_id"])):
         raise HTTPException(status_code=403, detail="Admins only")
     ed = _normalize_edition(edition)
     await _sync_guilds_from_discord_bot(edition=ed)
@@ -831,18 +836,26 @@ def bot_queue_reset(request: Request, edition: str = "standard"):
 @router.get("/api/guilds")
 async def list_guilds(edition: str = "standard", session: Dict[str, Any] = Depends(_get_session_dep)):
     ed = _normalize_edition(edition)
-    await _sync_guilds_from_discord_bot(edition=ed)
+    await _sync_guilds_from_discord_bot(edition=ed, force=True)
     store = _guild_store_for(ed)
+    other_store = GUILD_META_STORE if ed == "premium" else PREMIUM_GUILD_META_STORE
     uid = str(session.get("user_id") or "")
 
-    if uid in ADMIN_USER_IDS:
+    merged_store: Dict[str, Dict[str, Any]] = {}
+    for gid, meta in other_store.items():
+        merged_store[gid] = dict(meta)
+    for gid, meta in store.items():
+        merged_store[gid] = dict(meta)
+
+    if _is_admin_user(uid):
+        source = store if store else merged_store
         guilds = [
             {
                 "id": gid,
                 "name": (meta.get("name") or "").strip() or f"Server {gid}",
                 "member_count": int(meta.get("member_count") or 0),
             }
-            for gid, meta in store.items()
+            for gid, meta in source.items()
         ]
         return {
             "edition": ed,
@@ -851,27 +864,34 @@ async def list_guilds(edition: str = "standard", session: Dict[str, Any] = Depen
         }
 
     allowed = USER_GUILD_ACCESS.get(uid) or {}
-    if not allowed:
-        return {
-            "edition": ed,
-            "guilds": [],
-            "reason": "لا تملك ملكية أو رتبة عالية في أي سيرفر مرتبط بهذه النسخة.",
-        }
-
-    guilds = []
+    guilds: List[Dict[str, Any]] = []
     for gid, info in allowed.items():
-        if store and gid not in store:
-            continue
-        meta = store.get(gid) or {}
+        meta = store.get(gid) or other_store.get(gid) or {}
         guilds.append({
             "id": gid,
             "name": (meta.get("name") or info.get("name") or "").strip() or f"Server {gid}",
             "member_count": int(meta.get("member_count") or 0),
         })
+
+    if not guilds and merged_store:
+        guilds = [
+            {
+                "id": gid,
+                "name": (meta.get("name") or "").strip() or f"Server {gid}",
+                "member_count": int(meta.get("member_count") or 0),
+            }
+            for gid, meta in merged_store.items()
+        ]
+        return {
+            "edition": ed,
+            "guilds": guilds,
+            "reason": "تم عرض السيرفرات المتزامنة من البوت مباشرة.",
+        }
+
     return {
         "edition": ed,
         "guilds": guilds,
-        "reason": "" if guilds else "البوت غير موجود في السيرفرات التي تملك صلاحيتها.",
+        "reason": "" if guilds else "لا توجد سيرفرات متاحة لهذا الحساب.",
     }
 
 
@@ -886,7 +906,8 @@ async def get_guild_meta(
     gid = str(guild_id).strip()
     _check_guild_access(session, gid)
     store = _guild_store_for(ed)
-    meta = dict(store.get(gid) or {})
+    other_store = GUILD_META_STORE if ed == "premium" else PREMIUM_GUILD_META_STORE
+    meta = dict(store.get(gid) or other_store.get(gid) or {})
 
     has_data = bool(meta.get("channels") or meta.get("roles") or meta.get("categories"))
     if refresh or not has_data:
