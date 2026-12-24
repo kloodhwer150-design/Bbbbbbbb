@@ -54,7 +54,6 @@
       border-radius: 14px; padding: 12px 14px; display: flex; align-items: center; justify-content: space-between;
       color: var(--text); font: inherit; font-weight: 700; cursor: pointer; text-align: right;
     }
-    .cmd-order-item:hover { border-color: var(--accent-glow); }
     .cmd-order-item.gold-item { border-color: rgba(245, 158, 11, 0.55); color: #fde68a; }
     .topbar, .guild-bar, .card { background: var(--panel); border: 1px solid var(--border); border-radius: 20px; padding: 16px 18px; }
     .topbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
@@ -81,22 +80,14 @@
     .check-row { display: flex; align-items: center; gap: 10px; background: var(--input-bg); border: 1px solid var(--border); border-radius: 13px; padding: 11px 13px; cursor: pointer; }
     .check-row input[type="checkbox"] { width: 20px; height: 20px; margin: 0; }
     .msg { font-size: 13px; min-height: 20px; }
-    .ok { color: var(--ok); }
-    .err { color: var(--err); }
-    .warn { color: var(--warn); }
+    .ok { color: var(--ok); } .err { color: var(--err); } .warn { color: var(--warn); }
     .hidden { display: none !important; }
     .drawer-backdrop { position: fixed; inset: 0; z-index: 1050; background: rgba(2, 6, 16, 0.72); display: flex; justify-content: flex-start; }
     .drawer-panel { width: min(360px, 90vw); height: 100%; background: var(--panel); border-left: 1px solid var(--border); padding: 20px 16px; overflow-y: auto; display: grid; align-content: start; gap: 8px; }
     .drawer-item { width: 100%; text-align: right; padding: 11px 14px; border-radius: 13px; border: 1px solid var(--border); background: var(--card); color: var(--text); font: inherit; font-weight: 700; cursor: pointer; display: flex; justify-content: space-between; }
     .drawer-item.active { border-color: var(--accent-glow); }
     .owner-group { margin-top: 8px; padding-top: 10px; border-top: 1px solid rgba(245, 158, 11, 0.35); display: grid; gap: 6px; }
-    .owner-group-header {
-      padding: 8px 12px; border-radius: 12px;
-      background: linear-gradient(135deg, rgba(217, 119, 6, 0.22), rgba(245, 158, 11, 0.12));
-      border: 1px solid rgba(245, 158, 11, 0.55); color: #fde68a; font-weight: 800; font-size: 13px;
-      display: flex; align-items: center; justify-content: space-between;
-    }
-    .owner-group .drawer-item { border-color: rgba(245, 158, 11, 0.32); }
+    .owner-group-header { padding: 8px 12px; border-radius: 12px; background: linear-gradient(135deg, rgba(217, 119, 6, 0.22), rgba(245, 158, 11, 0.12)); border: 1px solid rgba(245, 158, 11, 0.55); color: #fde68a; font-weight: 800; font-size: 13px; display: flex; align-items: center; justify-content: space-between; }
     .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
     .stat-box, .list-item { background: var(--input-bg); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; display: grid; gap: 4px; font-size: 13px; }
     .stat-num { font-size: 24px; font-weight: 800; color: #7dd3fc; }
@@ -113,17 +104,11 @@
         <div style="font-size:52px;">🤖</div>
         <h1 style="margin:0;">𝐎𝐑𝐈𝐍𝐀 𝐁𝐎𝐓</h1>
         <p class="muted" style="margin:0;">سجّل دخولك بحساب Discord للمتابعة.</p>
-
-        <div class="owner-card">
-          <div class="owner-badge">👑 المالك</div>
-          <div class="owner-name">أبو سعد</div>
-        </div>
-
+        <div class="owner-card"><div class="owner-badge">👑 المالك</div><div class="owner-name">أبو سعد</div></div>
         <div id="preLoginActions" style="display:grid; gap:10px;">
           <button id="gateLoginBtn" class="btn" type="button">تسجيل الدخول 🔐</button>
           <a id="gateInviteBtn" class="btn secondary" style="width:100%; text-align:center;" target="_blank" rel="noopener">إضافة البوت ➕</a>
         </div>
-
         <div id="editionPicker" class="hidden" style="display:grid; gap:10px;">
           <div class="pill" style="justify-content:center;">مرحباً <strong id="gateUserName"></strong></div>
           <button id="chooseStandardBtn" class="btn" type="button">النسخة العادية 🤖</button>
@@ -131,28 +116,14 @@
           <div id="editionErr" class="msg err"></div>
         </div>
       </div>
-
       <div class="section-box">
         <h2 class="section-heading">وش يميز اوريـنـا 🤖</h2>
         <div class="features-grid">
-          <div class="feature-card">
-            <div class="feature-num">24/7</div>
-            <div class="feature-title">يعمل اورينا طوال الوقت 🤖</div>
-            <div class="feature-desc">استقرار مستمر بدون توقف</div>
-          </div>
-          <div class="feature-card">
-            <div class="feature-num">1s</div>
-            <div class="feature-title">سرعة البوت</div>
-            <div class="feature-desc">استجابة فورية للأوامر واللوحة</div>
-          </div>
-          <div class="feature-card">
-            <div class="feature-num">🔥</div>
-            <div class="feature-title">أوامر أسطورية 🔥</div>
-            <div class="feature-desc">أنظمة متكاملة للسيرفرات</div>
-          </div>
+          <div class="feature-card"><div class="feature-num">24/7</div><div class="feature-title">يعمل اورينا طوال الوقت 🤖</div><div class="feature-desc">استقرار مستمر بدون توقف</div></div>
+          <div class="feature-card"><div class="feature-num">1s</div><div class="feature-title">سرعة البوت</div><div class="feature-desc">استجابة فورية للأوامر واللوحة</div></div>
+          <div class="feature-card"><div class="feature-num">🔥</div><div class="feature-title">أوامر أسطورية 🔥</div><div class="feature-desc">أنظمة متكاملة للسيرفرات</div></div>
         </div>
       </div>
-
       <div class="section-box">
         <h2 class="section-heading">أوامر البوت 🤖</h2>
         <div class="cmds-ordered-list">
@@ -172,10 +143,7 @@
 
   <div id="menuDrawer" class="drawer-backdrop hidden" onclick="if(event.target===this)closeDrawer()">
     <aside class="drawer-panel">
-      <div class="row" style="justify-content:space-between;">
-        <strong>☰ قائمة الأوامر</strong>
-        <button class="btn secondary" type="button" onclick="closeDrawer()">إغلاق ✕</button>
-      </div>
+      <div class="row" style="justify-content:space-between;"><strong>☰ قائمة الأوامر</strong><button class="btn secondary" type="button" onclick="closeDrawer()">إغلاق ✕</button></div>
       <button class="drawer-item active" type="button" data-nav="home" onclick="switchSection('home')"><span>🏠 الرئيسية</span><span>←</span></button>
       <button class="drawer-item" type="button" data-nav="cmd_verify_panel" onclick="switchSection('cmd_verify_panel')"><span>1. ✅ التفعيل</span><span>←</span></button>
       <button class="drawer-item" type="button" data-nav="cmd_id_panel" onclick="switchSection('cmd_id_panel')"><span>2. 🪪 الهوية التلقائية</span><span>←</span></button>
@@ -189,12 +157,8 @@
       <button class="drawer-item" type="button" data-nav="rate" onclick="switchSection('rate')"><span>⭐ تقييم البوت</span><span>←</span></button>
       <button class="drawer-item" type="button" data-nav="issues" onclick="switchSection('issues')"><span>⚠️ مشاكل البوت</span><span>←</span></button>
       <button class="drawer-item" type="button" data-nav="suggestions" onclick="switchSection('suggestions')"><span>🗳️ اقتراحاتكم</span><span>←</span></button>
-
       <div id="ownerDrawerGroup" class="owner-group hidden">
-        <div class="owner-group-header">
-          <span id="ownerMenuTitle">قائمة أبو سعد 🤖</span>
-          <span>👑</span>
-        </div>
+        <div class="owner-group-header"><span id="ownerMenuTitle">قائمة أبو سعد 🤖</span><span>👑</span></div>
         <button class="drawer-item" type="button" data-nav="owner_stats" onclick="switchSection('owner_stats')"><span>📊 إحصائيات البوت</span><span>←</span></button>
         <button class="drawer-item" type="button" data-nav="owner_users" onclick="switchSection('owner_users')"><span>👥 الأعضاء المسجلين</span><span>←</span></button>
         <button class="drawer-item" type="button" data-nav="owner_prime" onclick="switchSection('owner_prime')"><span>💎 اشتراك البريميوم</span><span>←</span></button>
@@ -208,10 +172,7 @@
       <div class="brand">
         <button id="menuBtn" class="btn secondary" type="button">☰</button>
         <button class="btn secondary" type="button" onclick="switchSection('home')">🏠</button>
-        <div>
-          <h1>𝐎𝐑𝐈𝐍𝐀 𝐁𝐎𝐓 Dashboard</h1>
-          <div id="sessionLabel" class="muted">جاري تحميل الجلسة...</div>
-        </div>
+        <div><h1>𝐎𝐑𝐈𝐍𝐀 𝐁𝐎𝐓 Dashboard</h1><div id="sessionLabel" class="muted">جاري تحميل الجلسة...</div></div>
       </div>
       <div class="row">
         <span id="editionBadge" class="pill">النسخة العادية 🤖</span>
@@ -387,15 +348,7 @@
       <div class="card-title">💎 اشتراك البريميوم</div>
       <div class="grid-2">
         <div><label>ID العضو</label><input id="primeUserId" type="text" /></div>
-        <div>
-          <label>المدة</label>
-          <select id="primePlan" onchange="toggleCustomDays()">
-            <option value="permanent">دائم 💎</option>
-            <option value="month">شهر</option>
-            <option value="week">اسبوع</option>
-            <option value="custom">مخصص</option>
-          </select>
-        </div>
+        <div><label>المدة</label><select id="primePlan" onchange="toggleCustomDays()"><option value="permanent">دائم 💎</option><option value="month">شهر</option><option value="week">اسبوع</option><option value="custom">مخصص</option></select></div>
       </div>
       <div id="primeCustomWrap" class="hidden"><label>عدد الأيام</label><input id="primeCustomDays" type="number" min="1" /></div>
       <div class="row">
@@ -479,9 +432,7 @@
 
     function switchSection(key) {
       const ownerSections = ["owner_stats", "owner_users", "owner_prime", "owner_logs"];
-      if (ownerSections.includes(key) && (!currentSession || !currentSession.is_admin)) {
-        key = "home";
-      }
+      if (ownerSections.includes(key) && (!currentSession || !currentSession.is_admin)) key = "home";
       const sections = [
         "home", "cmd_verify_panel", "cmd_id_panel", "cmd_welcome_panel", "cmd_16_ticket_panel",
         "cmd_05_bank_panel", "cmd_interior_fines_panel", "cmd_08_phone_panel",
@@ -586,21 +537,15 @@
           const st = await api(`/api/dashboard/command/${encodeURIComponent(commandId)}/status?edition=${encodeURIComponent(activeEdition)}`);
           lastBotPolling = Boolean(st.bot_polling);
           if (st.response) {
-            msgEl.textContent = st.response.ok
-              ? `استجاب البوت: ${st.response.message || "تم"} ✅`
-              : `خطأ من البوت: ${st.response.message || "فشل"} ❌`;
+            msgEl.textContent = st.response.ok ? `استجاب البوت: ${st.response.message || "تم"} ✅` : `خطأ من البوت: ${st.response.message || "فشل"} ❌`;
             msgEl.className = st.response.ok ? "msg ok" : "msg err";
             return;
           }
-          msgEl.textContent = lastBotPolling
-            ? `البوت متصل ويسحب الأوامر... بانتظار تنفيذ (${commandId})`
-            : `الأمر في الطابور (${commandId}) — البوت غير متصل حالياً أو لم يطابق Secret`;
+          msgEl.textContent = lastBotPolling ? `البوت متصل ويسحب الأوامر... (${commandId})` : `الأمر في الطابور (${commandId}) — البوت غير متصل أو Secret غير مطابق`;
           msgEl.className = "msg warn";
         } catch {}
       }
-      msgEl.textContent = lastBotPolling
-        ? `البوت سحب الأمر لكن لم يرسل رد /respond بعد (${commandId})`
-        : `انتهت المهلة: بوت ${activeEdition === "premium" ? "البريميوم" : "العادي"} لا يسحب الأوامر من السيرفر.`;
+      msgEl.textContent = lastBotPolling ? `البوت سحب الأمر ولم يرسل /respond بعد (${commandId})` : `انتهت المهلة: بوت ${activeEdition === "premium" ? "البريميوم" : "العادي"} لا يسحب الأوامر.`;
       msgEl.className = "msg err";
     }
 
@@ -614,13 +559,10 @@
           method: "POST",
           body: JSON.stringify({ guild_id: guild_id || "global", command, edition: activeEdition, channel_id: data.channel_id || "", data }),
         });
-        msgEl.textContent = `${res.message || "تم الإرسال"} (${res.command_id || ""}) — بانتظار استجابة البوت...`;
+        msgEl.textContent = `${res.message || "تم الإرسال"} (${res.command_id || ""})...`;
         msgEl.className = "msg warn";
         if (res.command_id) pollCommandResponse(res.command_id, msgEl);
-      } catch (err) {
-        msgEl.textContent = err.message;
-        msgEl.className = "msg err";
-      }
+      } catch (err) { msgEl.textContent = err.message; msgEl.className = "msg err"; }
     }
 
     async function sendFeedback(kind) {
@@ -651,7 +593,7 @@
         }
         sel.innerHTML = `<option value="">اختر السيرفر...</option>` + guilds.map((g, i) => `<option value="${g.id}">${g.name || "سيرفر #" + (i + 1)}</option>`).join("");
         sel.value = guilds[0].id;
-        await loadGuildMeta(guilds[0].id, false);
+        await loadGuildMeta(guilds[0].id, true);
         if (res.reason) document.getElementById("metaStatus").textContent = res.reason;
       } catch (err) {
         sel.innerHTML = `<option value="">لا يوجد سيرفر متاح</option>`;
@@ -663,7 +605,7 @@
       if (!guildId) return;
       try {
         const q = forceRefresh ? "&refresh=1" : "";
-        const res = await api(`/api/guild/${guildId}/meta?edition=${encodeURIComponent(activeEdition)}${q}`);
+        const res = await api(`/api/guild/${encodeURIComponent(guildId)}/meta?edition=${encodeURIComponent(activeEdition)}${q}`);
         guildMeta = { channels: res.channels || [], roles: res.roles || [], categories: res.categories || [] };
         populateSelects();
       } catch (err) { document.getElementById("metaStatus").textContent = err.message; }
@@ -692,15 +634,10 @@
         const stats = await api(`/api/bot/stats?edition=${encodeURIComponent(activeEdition)}`);
         document.getElementById("statGuilds").textContent = stats.guilds_count ?? 0;
         document.getElementById("statMembers").textContent = stats.members_count ?? 0;
-
         const usersData = await api("/api/admin/users");
-        document.getElementById("ownerUsersList").innerHTML = (usersData.users || [])
-          .map(u => `<div class="list-item"><strong>${u.username || u.user_id}</strong><span class="muted">${u.guild_name || "-"} ${u.prime_active ? "| 💎 " + (u.plan_label || "") : ""}</span></div>`).join("");
-
+        document.getElementById("ownerUsersList").innerHTML = (usersData.users || []).map(u => `<div class="list-item"><strong>${u.username || u.user_id}</strong><span class="muted">${u.guild_name || "-"}</span></div>`).join("");
         const primeData = await api("/api/admin/prime");
-        document.getElementById("primeSubscriptionsList").innerHTML = (primeData.subscriptions || [])
-          .map(s => `<div class="list-item"><strong>💎 ${s.username || s.user_id}</strong><span class="muted">${s.plan_label} — ${s.expires_iso}</span></div>`).join("");
-
+        document.getElementById("primeSubscriptionsList").innerHTML = (primeData.subscriptions || []).map(s => `<div class="list-item"><strong>💎 ${s.username || s.user_id}</strong><span class="muted">${s.plan_label} — ${s.expires_iso}</span></div>`).join("");
         const filterVal = document.getElementById("logsEditionFilter").value;
         const fb = await api(`/api/admin/feedback${filterVal ? `?edition=${encodeURIComponent(filterVal)}` : ""}`);
         document.getElementById("logsRatings").innerHTML = (fb.ratings || []).map(x => `<div class="list-item"><strong>${x.username}</strong><span>${x.rating ?? 5} ⭐ - ${x.message}</span></div>`).join("");
@@ -768,7 +705,7 @@
     document.getElementById("menuBtn").addEventListener("click", openDrawer);
     document.getElementById("gateLoginBtn").addEventListener("click", () => { window.location.href = `${API_BASE}/auth/discord/login`; });
     document.getElementById("logoutBtn").addEventListener("click", async () => { await api("/auth/logout", { method: "POST" }).catch(() => {}); window.location.reload(); });
-    document.getElementById("guildSelect").addEventListener("change", (e) => loadGuildMeta(e.target.value, false));
+    document.getElementById("guildSelect").addEventListener("change", (e) => loadGuildMeta(e.target.value, true));
     document.getElementById("refreshMetaBtn").addEventListener("click", async () => {
       await loadGuildsAndMeta();
       const gid = document.getElementById("guildSelect").value;
