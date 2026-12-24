@@ -33,15 +33,39 @@ ADMINISTRATOR = 0x8
 MANAGE_GUILD = 0x20
 
 COMMANDS_CATALOG = [
-    {"id": "verify", "num": 1, "title": "التفعيل", "icon": "✅", "premium": False},
-    {"id": "auto_id", "num": 2, "title": "الهوية التلقائية", "icon": "🪪", "premium": False},
-    {"id": "welcome", "num": 3, "title": "الترحيب", "icon": "🎉", "premium": False},
-    {"id": "tickets", "num": 4, "title": "التذاكر", "icon": "🎟️", "premium": False},
-    {"id": "bank", "num": 5, "title": "البنك", "icon": "🏦", "premium": False},
-    {"id": "interior", "num": 6, "title": "شؤون الداخلية", "icon": "🚨", "premium": False},
-    {"id": "phone", "num": 7, "title": "الجوال", "icon": "📱", "premium": False},
-    {"id": "broadcast", "num": 8, "title": "أرسل إعلانك", "icon": "📢", "premium": True},
-    {"id": "avatar", "num": 9, "title": "صورة البوت", "icon": "💎", "premium": True},
+    {"id": "themes", "num": 1, "title": "الثيمات", "icon": "🌐", "premium": False},
+    {"id": "emojis", "num": 2, "title": "الإيموجيات", "icon": "🎨", "premium": False},
+    {"id": "language", "num": 3, "title": "اللغة", "icon": "🌍", "premium": False},
+    {"id": "stats", "num": 4, "title": "الإحصائيات", "icon": "📈", "premium": False},
+    {"id": "erlc_logs", "num": 5, "title": "لوق الأوامر ERLC", "icon": "👑", "premium": True},
+    {"id": "server_status", "num": 6, "title": "حالة السيرفر", "icon": "📡", "premium": False},
+    {"id": "vehicles", "num": 7, "title": "المركبات", "icon": "🚗", "premium": False},
+    {"id": "weapons", "num": 8, "title": "الأسلحة", "icon": "👑", "premium": True},
+    {"id": "craft_weapons", "num": 9, "title": "تصنيع الأسلحة", "icon": "⚙️", "premium": False},
+    {"id": "inventory", "num": 10, "title": "الحقيبة", "icon": "🎒", "premium": False},
+    {"id": "traffic", "num": 11, "title": "المرور", "icon": "🚓", "premium": False},
+    {"id": "staff_points", "num": 12, "title": "نقاط الإدارة", "icon": "👑", "premium": True},
+    {"id": "points_setup", "num": 13, "title": "تسطيب نظام النقاط", "icon": "📊", "premium": False},
+    {"id": "staff_status", "num": 14, "title": "حالة الإدارة", "icon": "👑", "premium": True},
+    {"id": "warnings", "num": 15, "title": "التحذيرات", "icon": "⚠️", "premium": True},
+    {"id": "bank", "num": 16, "title": "البنك", "icon": "🏦", "premium": False},
+    {"id": "justice", "num": 17, "title": "وزارة العدل", "icon": "⚖️", "premium": False},
+    {"id": "reports", "num": 18, "title": "المحاضر", "icon": "📝", "premium": False},
+    {"id": "tickets", "num": 19, "title": "التذاكر", "icon": "🎫", "premium": False},
+    {"id": "applications", "num": 20, "title": "التقديمات", "icon": "✍️", "premium": False},
+    {"id": "verify", "num": 21, "title": "التفعيل", "icon": "✅", "premium": False},
+    {"id": "welcome", "num": 22, "title": "الترحيب والمغادرة", "icon": "👋", "premium": False},
+    {"id": "auto_role", "num": 23, "title": "الرتبة التلقائية", "icon": "🏷️", "premium": False},
+    {"id": "auto_reply", "num": 24, "title": "الردود التلقائية", "icon": "AR", "premium": False},
+    {"id": "shortcuts", "num": 25, "title": "الاختصارات", "icon": "SC", "premium": False},
+    {"id": "log_system", "num": 26, "title": "LOG", "icon": "📋", "premium": False},
+    {"id": "logs", "num": 27, "title": "اللوقات", "icon": "🧾", "premium": False},
+    {"id": "adhkar", "num": 28, "title": "الأذكار", "icon": "🔎", "premium": False},
+    {"id": "levels", "num": 29, "title": "المستويات", "icon": "👑", "premium": True},
+    {"id": "security", "num": 30, "title": "أنظمة الحماية", "icon": "👑", "premium": True},
+    {"id": "bad_words", "num": 31, "title": "الكلمات المحظورة", "icon": "BW", "premium": False},
+    {"id": "site_rating", "num": 32, "title": "تقييم الموقع", "icon": "⭐", "premium": False},
+    {"id": "reviews", "num": 33, "title": "التقييمات", "icon": "💬", "premium": False},
 ]
 
 app = FastAPI(title=APP_NAME)
@@ -99,7 +123,7 @@ def init_db() -> None:
             CREATE TABLE IF NOT EXISTS guild_command_configs (
                 guild_id TEXT NOT NULL,
                 command_id TEXT NOT NULL,
-                edition TEXT NOT NULL DEFAULT 'standard',
+                edition TEXT NOT NULL DEFAULT 'free',
                 config_json TEXT NOT NULL DEFAULT '{}',
                 updated_by TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
@@ -374,7 +398,10 @@ async def discord_guilds(request: Request, user: dict[str, Any] = Depends(requir
 
     guilds = []
     for g in raw_guilds:
-        perms = int(g.get("permissions", 0))
+        try:
+            perms = int(g.get("permissions", 0))
+        except (TypeError, ValueError):
+            perms = 0
         is_owner = bool(g.get("owner"))
         is_high_rank = is_owner or bool(perms & ADMINISTRATOR) or bool(perms & MANAGE_GUILD)
         if not is_high_rank:
@@ -407,7 +434,7 @@ async def discord_guild_resources(guild_id: str, user: dict[str, Any] = Depends(
         ch_resp = await client.get(f"https://discord.com/api/guilds/{guild_id}/channels", headers=headers)
         if ch_resp.status_code == 200:
             for ch in ch_resp.json():
-                if ch.get("type") in (0, 5, 15):  # text, announcement, forum
+                if ch.get("type") in (0, 5, 15):
                     channels.append(
                         {
                             "id": str(ch["id"]),
@@ -449,12 +476,12 @@ def list_commands(user: dict[str, Any] | None = Depends(get_current_user)) -> di
 def get_command_config(
     command_id: str,
     guild_id: str = Query(default="default"),
-    edition: str = Query(default="standard"),
+    edition: str = Query(default="free"),
     user: dict[str, Any] = Depends(require_auth),
 ) -> dict[str, Any]:
     if command_id not in {c["id"] for c in COMMANDS_CATALOG}:
         raise HTTPException(status_code=404, detail="أمر غير موجود")
-    ed = "premium" if edition == "premium" else "standard"
+    ed = "premium" if edition == "premium" else "free"
     gid = guild_id.strip() or "default"
     with get_db() as conn:
         row = conn.execute(
@@ -479,9 +506,7 @@ def save_command_config(
     cmd = next((c for c in COMMANDS_CATALOG if c["id"] == command_id), None)
     if not cmd:
         raise HTTPException(status_code=404, detail="أمر غير موجود")
-    edition = "premium" if payload.get("edition") == "premium" else "standard"
-    if (cmd["premium"] or edition == "premium") and not user["prime_active"] and not user["is_admin"]:
-        raise HTTPException(status_code=403, detail="هذا الأمر أو النسخة يتطلب اشتراك البريميوم")
+    edition = "premium" if payload.get("edition") == "premium" else "free"
     guild_id = str(payload.get("guild_id") or "default").strip() or "default"
     config_obj = {
         "enabled": bool(payload.get("enabled", True)),
