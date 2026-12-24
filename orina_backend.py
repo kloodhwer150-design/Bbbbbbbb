@@ -28,6 +28,7 @@ DISCORD_BOT_TOKEN = (
     or os.getenv("DISCORD_TOKEN")
     or ""
 ).strip()
+BOT_QUEUE_SECRET = os.getenv("BOT_QUEUE_SECRET", "").strip()
 SESSION_SECRET = os.getenv("SESSION_SECRET", "change-me-in-render-env").strip()
 FRONTEND_URL = os.getenv("FRONTEND_URL", "").strip()
 
@@ -68,7 +69,7 @@ def utc_now_iso() -> str:
 
 def get_db() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=15.0)
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -147,11 +148,18 @@ def init_db() -> None:
                 target_channel_id TEXT NOT NULL DEFAULT '',
                 payload_json TEXT NOT NULL DEFAULT '{}',
                 status TEXT NOT NULL DEFAULT 'pending',
+                error_message TEXT NOT NULL DEFAULT '',
                 requested_by TEXT NOT NULL,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL DEFAULT ''
             )
             """
         )
+        q_cols = {r["name"] for r in conn.execute("PRAGMA table_info(dispatch_queue)").fetchall()}
+        if "error_message" not in q_cols:
+            conn.execute("ALTER TABLE dispatch_queue ADD COLUMN error_message TEXT NOT NULL DEFAULT ''")
+        if "updated_at" not in q_cols:
+            conn.execute("ALTER TABLE dispatch_queue ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS audit_logs (
@@ -218,6 +226,14 @@ def verify_oauth_token(token: str | None) -> str | None:
     return _verify_value("tok", token)
 
 
+def verify_bot_auth(request: Request) -> None:
+    if not BOT_QUEUE_SECRET:
+        return
+    auth_hdr = request.headers.get("Authorization", "")
+    if auth_hdr != f"Bearer {BOT_QUEUE_SECRET}":
+        raise HTTPException(status_code=401, detail="Unauthorized bot")
+
+
 def get_current_user(request: Request) -> dict[str, Any] | None:
     user_id = verify_session(request.cookies.get(SESSION_COOKIE))
     if not user_id:
@@ -253,7 +269,11 @@ def on_startup() -> None:
 
 @app.get("/health")
 def health() -> dict[str, Any]:
-    return {"ok": True, "bot_token_set": bool(DISCORD_BOT_TOKEN), "bot_token_len": len(DISCORD_BOT_TOKEN)}
+    return {
+        "ok": True,
+        "bot_token_set": bool(DISCORD_BOT_TOKEN),
+        "queue_secret_set": bool(BOT_QUEUE_SECRET),
+    }
 
 
 @app.get("/")
@@ -657,8 +677,7 @@ async def dispatch_command(
     config_data = payload.get("config") if isinstance(payload.get("config"), dict) else {}
 
     now = utc_now_iso()
-    # لا نرسل Embed من راس اللوحة للديسكورد؛ نترك البوت (bot.py) يسحب الطابور وينفّذ بانله الأصلي
-    status = "pending"
+    # لا نرسل أي Embed/أزرار وهمية من اللوحة؛ نضع الأمر في الطابور لينفذه bot.py الأصلي
     with get_db() as conn:
         conn.execute(
             """
@@ -673,15 +692,46 @@ async def dispatch_command(
         )
         cur = conn.execute(
             """
-            INSERT INTO dispatch_queue (guild_id, command_id, action, target_channel_id, payload_json, status, requested_by, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO dispatch_queue (
+                guild_id, command_id, action, target_channel_id, payload_json,
+                status, error_message, requested_by, created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, 'pending', '', ?, ?, ?)
             """,
-            (guild_id, command_id, action, target_channel_id, json.dumps(config_data, ensure_ascii=False), status, user["user_id"], now),
+            (
+                guild_id,
+                command_id,
+                action,
+                target_channel_id,
+                json.dumps(config_data, ensure_ascii=False),
+                user["user_id"],
+                now,
+                now,
+            ),
         )
-        log_action(conn, user["user_id"], user["username"], f"dispatch:{action}", f"{command_id} -> {target_channel_id} ({status})")
+        log_action(conn, user["user_id"], user["username"], f"dispatch:{action}", f"{command_id} -> {target_channel_id} (pending)")
         conn.commit()
 
-    return {"ok": True, "queue_id": cur.lastrowid, "status": status, "sent_discord": False}
+    return {"ok": True, "queue_id": cur.lastrowid, "status": "pending", "sent_discord": False}
+
+
+@app.get("/api/commands/{command_id}/status")
+def command_queue_status(
+    command_id: str,
+    guild_id: str = Query(...),
+    user: dict[str, Any] = Depends(require_auth),
+) -> dict[str, Any]:
+    with get_db() as conn:
+        row = conn.execute(
+            """
+            SELECT id, action, target_channel_id, status, error_message, created_at, updated_at
+            FROM dispatch_queue
+            WHERE guild_id = ? AND command_id = ?
+            ORDER BY id DESC LIMIT 1
+            """,
+            (guild_id.strip(), command_id),
+        ).fetchone()
+    return {"latest": dict(row) if row else None}
 
 
 @app.get("/api/auto-replies")
@@ -708,6 +758,22 @@ def add_auto_reply(payload: dict[str, Any] = Body(...), user: dict[str, Any] = D
             "INSERT INTO auto_replies (guild_id, trigger_text, reply_text, role_id, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)",
             (guild_id, trigger_text, reply_text, role_id, user["user_id"], now),
         )
+        conn.execute(
+            """
+            INSERT INTO dispatch_queue (
+                guild_id, command_id, action, target_channel_id, payload_json,
+                status, error_message, requested_by, created_at, updated_at
+            )
+            VALUES (?, 'auto_reply', 'sync_auto_reply', '', ?, 'pending', '', ?, ?, ?)
+            """,
+            (
+                guild_id,
+                json.dumps({"trigger_text": trigger_text, "reply_text": reply_text, "role_id": role_id}, ensure_ascii=False),
+                user["user_id"],
+                now,
+                now,
+            ),
+        )
         log_action(conn, user["user_id"], user["username"], "auto_reply_add", f"{trigger_text} @ {guild_id}")
         conn.commit()
     return {"ok": True, "id": cur.lastrowid}
@@ -715,11 +781,28 @@ def add_auto_reply(payload: dict[str, Any] = Body(...), user: dict[str, Any] = D
 
 @app.delete("/api/auto-replies/{reply_id}")
 def delete_auto_reply(reply_id: int, user: dict[str, Any] = Depends(require_auth)) -> dict[str, Any]:
+    now = utc_now_iso()
     with get_db() as conn:
         row = conn.execute("SELECT id, trigger_text, guild_id FROM auto_replies WHERE id = ?", (reply_id,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="الرد غير موجود")
         conn.execute("DELETE FROM auto_replies WHERE id = ?", (reply_id,))
+        conn.execute(
+            """
+            INSERT INTO dispatch_queue (
+                guild_id, command_id, action, target_channel_id, payload_json,
+                status, error_message, requested_by, created_at, updated_at
+            )
+            VALUES (?, 'auto_reply', 'delete_auto_reply', '', ?, 'pending', '', ?, ?, ?)
+            """,
+            (
+                row["guild_id"],
+                json.dumps({"trigger_text": row["trigger_text"]}, ensure_ascii=False),
+                user["user_id"],
+                now,
+                now,
+            ),
+        )
         log_action(conn, user["user_id"], user["username"], "auto_reply_del", f"{row['trigger_text']} @ {row['guild_id']}")
         conn.commit()
     return {"ok": True}
@@ -799,14 +882,11 @@ def admin_feedback(user: dict[str, Any] = Depends(require_admin)) -> dict[str, A
 
 @app.get("/api/bot/queue")
 def bot_get_queue(
+    request: Request,
     guild_id: str | None = Query(default=None),
     limit: int = Query(default=25, ge=1, le=100),
-    request: Request = None,
 ) -> dict[str, Any]:
-    secret = os.getenv("BOT_QUEUE_SECRET", "").strip()
-    if secret and request is not None:
-        if request.headers.get("Authorization", "") != f"Bearer {secret}":
-            raise HTTPException(status_code=401, detail="Unauthorized bot")
+    verify_bot_auth(request)
     with get_db() as conn:
         if guild_id:
             rows = conn.execute(
@@ -829,24 +909,41 @@ def bot_get_queue(
     return {"items": items}
 
 
+@app.post("/api/bot/queue/{queue_id}/claim")
+def bot_claim_queue(queue_id: int, request: Request) -> dict[str, Any]:
+    verify_bot_auth(request)
+    now = utc_now_iso()
+    with get_db() as conn:
+        cur = conn.execute(
+            "UPDATE dispatch_queue SET status = 'processing', updated_at = ? WHERE id = ? AND status = 'pending'",
+            (now, queue_id),
+        )
+        conn.commit()
+        if cur.rowcount == 0:
+            return {"ok": False, "claimed": False}
+    return {"ok": True, "claimed": True, "id": queue_id}
+
+
 @app.post("/api/bot/queue/{queue_id}/ack")
 def bot_ack_queue(
     queue_id: int,
+    request: Request,
     payload: dict[str, Any] = Body(default={}),
-    request: Request = None,
 ) -> dict[str, Any]:
-    secret = os.getenv("BOT_QUEUE_SECRET", "").strip()
-    if secret and request is not None:
-        if request.headers.get("Authorization", "") != f"Bearer {secret}":
-            raise HTTPException(status_code=401, detail="Unauthorized bot")
+    verify_bot_auth(request)
     status = str(payload.get("status") or "done").strip()
     if status not in {"done", "failed", "processing"}:
         status = "done"
+    err = str(payload.get("error") or "")[:300]
+    now = utc_now_iso()
     with get_db() as conn:
         row = conn.execute("SELECT id FROM dispatch_queue WHERE id = ?", (queue_id,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="غير موجود")
-        conn.execute("UPDATE dispatch_queue SET status = ? WHERE id = ?", (status, queue_id))
+        conn.execute(
+            "UPDATE dispatch_queue SET status = ?, error_message = ?, updated_at = ? WHERE id = ?",
+            (status, err, now, queue_id),
+        )
         conn.commit()
     return {"ok": True, "id": queue_id, "status": status}
 
