@@ -14,6 +14,7 @@
       --muted: #9fb2d0;
       --blue: #2563eb;
       --blue-2: #3b82f6;
+      --gold: #f59e0b;
       --ok: #10b981;
       --err: #ef4444;
     }
@@ -25,7 +26,7 @@
       color: var(--text);
       min-height: 100dvh;
     }
-    .app { width: 100%; max-width: 540px; margin: 0 auto; padding: 12px 12px 44px; }
+    .app { width: 100%; max-width: 540px; margin: 0 auto; padding: 12px 12px 48px; }
     .topbar {
       display: flex; align-items: center; justify-content: space-between; gap: 10px;
       background: var(--card); border: 1px solid var(--line); border-radius: 16px;
@@ -91,18 +92,32 @@
       background: #080f1d; border: 1px solid var(--line); border-radius: 12px;
       padding: 11px 12px; color: var(--text); font: inherit; font-weight: 700; cursor: pointer;
     }
+    .sub-card {
+      background: #080f1d; border: 1px solid var(--line); border-radius: 14px;
+      padding: 12px; margin-bottom: 12px;
+    }
+    .sub-title { font-weight: 800; font-size: 15px; color: #fbbf24; margin-bottom: 10px; }
     .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
     label { font-size: 13px; color: var(--muted); }
+    .req { color: #f87171; font-weight: 700; }
+    .opt { color: var(--muted); font-size: 12px; }
     input, select, textarea {
-      width: 100%; max-width: 100%; background: #080f1d; color: var(--text); border: 1px solid var(--line);
+      width: 100%; max-width: 100%; background: #0d1729; color: var(--text); border: 1px solid var(--line);
       border-radius: 11px; padding: 10px 12px; font: inherit;
     }
-    textarea { min-height: 96px; resize: vertical; }
+    textarea { min-height: 82px; resize: vertical; }
+    .role-row { display: flex; gap: 8px; align-items: center; }
+    .role-row select { flex: 1; }
     .note { font-size: 12px; color: #fbbf24; margin-bottom: 10px; }
     .msg { font-size: 13px; margin-top: 8px; min-height: 18px; }
     .ok { color: var(--ok); }
     .err { color: var(--err); }
     .hidden { display: none; }
+    .reply-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      background: #0d1729; border: 1px solid var(--line); border-radius: 10px;
+      padding: 9px 10px; margin-bottom: 8px; font-size: 13px;
+    }
     table { width: 100%; border-collapse: collapse; font-size: 12px; }
     th, td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: right; }
   </style>
@@ -114,6 +129,7 @@
       <strong>القائمة الجانبية</strong>
       <button id="closeDrawer" class="icon-btn" type="button">إغلاق ✕</button>
     </div>
+    <button class="cmd-item" id="drawerHome" type="button" style="margin-bottom:10px;"><span>🏠 البداية / الأوامر</span><span>←</span></button>
     <div class="stack" id="drawerCmds"></div>
     <div class="group-lbl">الدعم والتقييم</div>
     <div class="stack">
@@ -135,7 +151,7 @@
   <div class="app">
     <div class="topbar">
       <div style="min-width:0;">
-        <div class="brand-mini">ORINA BOT Dashboard</div>
+        <div class="brand-mini">ORINA BOT</div>
         <div id="sessionText" class="sub-mini">غير مسجل دخول</div>
       </div>
       <div style="display:flex;gap:8px;">
@@ -148,63 +164,42 @@
       <div class="card hero">
         <div style="font-size:44px;">🤖</div>
         <h1>ORINA BOT</h1>
-        <p>سجّل دخولك بحساب Discord للمتابعة.</p>
+        <p>البداية — وش تنتظر دخل البوت أولاه 🔥</p>
         <div class="owner-box">
-          <div class="lbl">👑 المالك</div>
-          <div class="val">أبو سعد</div>
+          <div class="lbl">مالك البوت 👑</div>
+          <div class="val">ابو سعد</div>
         </div>
         <div class="stack">
-          <a class="btn btn-blue" href="/auth/discord/login">تسجيل الدخول 🔓</a>
-          <a id="inviteBotLink" class="btn btn-dark" href="https://discord.com/oauth2/authorize" target="_blank" rel="noreferrer">إضافة البوت ➕</a>
+          <a class="btn btn-blue" href="/auth/discord/login">تسجيل دخول 📱</a>
+          <a id="inviteBotLink" class="btn btn-dark" href="https://discord.com/oauth2/authorize" target="_blank" rel="noreferrer">اضافه البوت 🤖</a>
         </div>
       </div>
 
       <div class="card">
-        <h2 class="section-title">وش يميز أورينا 🤖</h2>
-        <div class="feat"><div class="k">24/7</div><div class="t">يعمل أورينا طوال الوقت 🤖</div><div class="d">استقرار مستمر بدون توقف</div></div>
-        <div class="feat"><div class="k">1s</div><div class="t">سرعة البوت</div><div class="d">استجابة فورية للأوامر واللوحة</div></div>
-        <div class="feat"><div class="k">🔥</div><div class="t">أوامر أسطورية 🔥</div><div class="d">أنظمة متكاملة للسيرفرات</div></div>
+        <h2 class="section-title">وش يميز اوريـنـا 🤖</h2>
+        <p style="text-align:center;color:var(--muted);margin:0 0 12px;font-size:13px;">اوامر فخمه في البوت 🔥</p>
+        <div class="feat"><div class="k">24/7</div><div class="t">خدمه البوت 24 ساعه ⏰</div><div class="d">استقرار مستمر بدون توقف</div></div>
+        <div class="feat"><div class="k">1 ث</div><div class="t">استجابه الاوامر 🤖</div><div class="d">تنفيذ فوري للأوامر والبانلات</div></div>
       </div>
     </div>
 
     <div id="dashboardView" class="card hidden">
-      <h2 class="section-title">أوامر البوت</h2>
+      <h2 class="section-title">أوامر البوت كلها تحت بالترتيب 🔥</h2>
       <div id="cmdGrid" class="grid-2"></div>
     </div>
 
     <div id="cmdView" class="card hidden">
-      <h2 id="cmdTitle" class="section-title">إعداد الأمر</h2>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+        <h2 id="cmdTitle" class="section-title" style="margin:0;">إعداد الأمر</h2>
+        <button id="refreshResBtn" class="icon-btn" type="button">تحديث 🔄</button>
+      </div>
       <div id="guildNote" class="note hidden"></div>
       <div class="field">
-        <label>السيرفر</label>
+        <label>السيرفر <span class="req">الزامي</span></label>
         <select id="cfgGuildSelect"></select>
         <a id="reloginGuildBtn" class="btn btn-dark hidden" href="/auth/discord/login" style="margin-top:6px;">تحديث قائمة السيرفرات عبر Discord</a>
       </div>
-      <div class="field">
-        <label>الحالة</label>
-        <select id="cfgEnabled">
-          <option value="1">مفعل ✅</option>
-          <option value="0">معطل ⛔</option>
-        </select>
-      </div>
-      <div class="field">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <label style="margin:0;">الروم (#)</label>
-          <button id="refreshResBtn" class="icon-btn" type="button" style="padding:4px 10px;font-size:12px;">تحديث 🔄</button>
-        </div>
-        <select id="cfgChannelSelect"></select>
-        <input id="cfgChannelManual" placeholder="أو اكتب Channel ID يدوياً إذا لم يظهر" style="margin-top:6px;" />
-      </div>
-      <div class="field">
-        <label>الرتبة (@)</label>
-        <select id="cfgRoleSelect"></select>
-        <input id="cfgRoleManual" placeholder="أو اكتب Role ID يدوياً إذا لم تظهر" style="margin-top:6px;" />
-      </div>
-      <div class="field">
-        <label>رسالة / إعداد إضافي</label>
-        <textarea id="cfgMessage" placeholder="اكتب الإعداد أو الرسالة..."></textarea>
-      </div>
-      <button id="saveCmdBtn" class="btn btn-blue" type="button">حفظ الإعدادات</button>
+      <div id="dynamicFields"></div>
       <div id="cmdMsg" class="msg"></div>
     </div>
 
@@ -233,29 +228,32 @@
     </div>
 
     <div id="adminView" class="card hidden">
-      <h2 id="adminTitle" class="section-title">لوحة أبو سعد</h2>
+      <h2 id="adminTitle" class="section-title">لوحة ابو سعد</h2>
       <div id="statsBox" class="hidden"></div>
       <div id="tableBox" style="overflow-x:auto;margin-top:10px;"></div>
     </div>
   </div>
 
   <script>
-    const FALLBACK_COMMANDS = [
+    const COMMANDS = [
       { id: "verify", num: 1, title: "التفعيل", icon: "✅" },
       { id: "auto_id", num: 2, title: "الهوية التلقائية", icon: "🪪" },
-      { id: "welcome", num: 3, title: "الترحيب", icon: "🎉" },
-      { id: "tickets", num: 4, title: "التذاكر", icon: "🎟️" },
-      { id: "bank", num: 5, title: "البنك", icon: "🏦" },
-      { id: "interior", num: 6, title: "شؤون الداخلية", icon: "🚨" },
-      { id: "phone", num: 7, title: "الجوال", icon: "📱" },
-      { id: "broadcast", num: 8, title: "أرسل إعلانك", icon: "📢" },
-      { id: "avatar", num: 9, title: "صورة البوت", icon: "🖼️" },
+      { id: "welcome", num: 3, title: "الترحيب", icon: "🛬" },
+      { id: "optional_roles", num: 4, title: "الرتب الاختيارية", icon: "🗂️" },
+      { id: "tickets", num: 5, title: "التكت", icon: "🎫" },
+      { id: "bank", num: 6, title: "البنك", icon: "🏦" },
+      { id: "interior", num: 7, title: "شؤون الداخلية", icon: "👮" },
+      { id: "phone", num: 8, title: "الجوال", icon: "📱" },
+      { id: "auto_reply", num: 9, title: "الرد التلقائي", icon: "💬" },
+      { id: "broadcast", num: 10, title: "انشر إعلانك", icon: "📣" },
     ];
+
     const $ = (id) => document.getElementById(id);
     let auth = { authenticated: false, is_admin: false };
     let activeCmd = null;
     let guildsCache = [];
-    let commandsCache = FALLBACK_COMMANDS;
+    let resCache = { categories: [], channels: [], roles: [] };
+    let currentConfig = {};
 
     function openDrawer(open) {
       $("drawer").classList.toggle("open", open);
@@ -274,40 +272,319 @@
     }
 
     $("homeBtn").onclick = () => showView(auth.authenticated ? "dashboardView" : "loginView");
+    $("drawerHome").onclick = () => showView(auth.authenticated ? "dashboardView" : "loginView");
     $("logoutBtn").onclick = async () => {
       await fetch("/auth/logout", { method: "POST", credentials: "include" });
       await init();
     };
 
-    function renderCommands(list) {
-      commandsCache = list;
-      $("cmdGrid").innerHTML = list.map((c) => `
+    function renderCommands() {
+      $("cmdGrid").innerHTML = COMMANDS.map((c) => `
         <button class="tile" data-cmd="${c.id}" type="button">
           <span class="ico">${c.icon}</span>
           <span class="lbl">${c.num}. ${c.title}</span>
         </button>
       `).join("");
-      $("drawerCmds").innerHTML = list.map((c) => `
+      $("drawerCmds").innerHTML = COMMANDS.map((c) => `
         <button class="cmd-item" data-cmd="${c.id}" type="button">
           <span>${c.num}. ${c.icon} ${c.title}</span><span>←</span>
         </button>
       `).join("");
       document.querySelectorAll("[data-cmd]").forEach((btn) => {
         btn.onclick = () => {
-          const cmd = commandsCache.find((x) => x.id === btn.dataset.cmd);
+          const cmd = COMMANDS.find((x) => x.id === btn.dataset.cmd);
           if (cmd) openCommand(cmd);
         };
       });
     }
 
+    function optionsHtml(items, placeholder, selected = "") {
+      const opts = [`<option value="">${placeholder}</option>`];
+      for (const it of items || []) {
+        const sel = String(it.id) === String(selected) ? " selected" : "";
+        opts.push(`<option value="${it.id}"${sel}>${it.name}</option>`);
+      }
+      return opts.join("");
+    }
+
+    function chField(key, label, tag, val) {
+      return `<div class="field"><label>${label} ${tag}</label><select data-k="${key}">${optionsHtml(resCache.channels, "تحديد الروم", val)}</select></div>`;
+    }
+    function catField(key, label, tag, val) {
+      return `<div class="field"><label>${label} ${tag}</label><select data-k="${key}">${optionsHtml(resCache.categories, "تحديد الكتاقوري", val)}</select></div>`;
+    }
+    function roleField(key, label, tag, val) {
+      return `<div class="field"><label>${label} ${tag}</label><select data-k="${key}">${optionsHtml(resCache.roles, "تحديد الرتبه", val)}</select></div>`;
+    }
+    function txtField(key, label, placeholder, tag, val) {
+      return `<div class="field"><label>${label} ${tag}</label><input data-k="${key}" value="${esc(val || "")}" placeholder="${esc(placeholder)}" /></div>`;
+    }
+    function esc(s) {
+      return String(s).replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
+    }
+
+    function buildCommandForm(cmdId, cfg) {
+      const box = $("dynamicFields");
+      if (cmdId === "verify") {
+        box.innerHTML = `
+          <div class="sub-card">
+            <div class="sub-title">التفعيل ✅</div>
+            ${chField("panel_channel", "حدد الروم الذي سينرسل إليه البانل", '<span class="req">الزامي</span>', cfg.panel_channel)}
+            ${roleField("auto_role", "حدد الرتبه التلقائيه", '<span class="req">الزامي</span>', cfg.auto_role)}
+            <button class="btn btn-blue" data-action="send_panel" data-ch="panel_channel" type="button">ارسال البانل</button>
+          </div>`;
+      } else if (cmdId === "auto_id") {
+        box.innerHTML = `
+          <div class="sub-card">
+            <div class="sub-title">الهوية التلقائية 🪪</div>
+            ${chField("verify_channel", "تحديد الروم الذي سيتم التحقق من الهويات", '<span class="req">الزامي</span>', cfg.verify_channel)}
+            ${txtField("id_start", "كتابه بدايه الهويات 🪪", "مثل : 1000", '<span class="req">الزامي</span>', cfg.id_start)}
+            ${roleField("role_1", "تحديد الرتبه التلقائيه 🪪 — رتبه 1", '<span class="req">الزامي</span>', cfg.role_1)}
+            ${roleField("role_2", "تحديد رتبه 2", '<span class="opt">اختياري</span>', cfg.role_2)}
+            ${roleField("role_3", "تحديد رتبه 3", '<span class="opt">اختياري</span>', cfg.role_3)}
+            ${roleField("role_4", "تحديد رتبه 4", '<span class="opt">اختياري</span>', cfg.role_4)}
+            ${roleField("role_5", "تحديد رتبه 5", '<span class="opt">اختياري</span>', cfg.role_5)}
+            <button class="btn btn-blue" data-action="send_command" data-ch="verify_channel" type="button">ارسال الأمر 🤖</button>
+          </div>`;
+      } else if (cmdId === "welcome") {
+        box.innerHTML = `
+          <div class="sub-card">
+            <div class="sub-title">الترحيب 🛬</div>
+            ${chField("welcome_channel", "تحديد روم ارسال الترحيب 🛬", '<span class="req">الزامي</span>', cfg.welcome_channel)}
+            ${txtField("welcome_text", "كتابه نص الترحيب 🛬", "كتابه النص", '<span class="req">الزامي</span>', cfg.welcome_text)}
+            ${roleField("welcome_role", "تحديد رتبه تلقائيه للترحيب 🛬", '<span class="opt">اختياري</span>', cfg.welcome_role)}
+            <div class="field">
+              <label>تحديد صوره مع الترحيب 🛬 <span class="opt">اختياري</span></label>
+              <input type="file" accept="image/*" id="welcomeImgFile" />
+              <input data-k="welcome_image" value="${esc(cfg.welcome_image || "")}" placeholder="أو رابط صورة من الألبوم" style="margin-top:6px;" />
+            </div>
+            <button class="btn btn-blue" data-action="send_command" data-ch="welcome_channel" type="button">ارسال الأمر 🤖</button>
+          </div>`;
+        $("welcomeImgFile").onchange = (e) => {
+          const f = e.target.files?.[0];
+          if (!f) return;
+          const r = new FileReader();
+          r.onload = () => { const inp = box.querySelector('[data-k="welcome_image"]'); if (inp) inp.value = String(r.result || "").slice(0, 500); };
+          r.readAsDataURL(f);
+        };
+      } else if (cmdId === "optional_roles") {
+        let rolesHtml = "";
+        for (let i = 1; i <= 8; i++) {
+          rolesHtml += roleField(`opt_role_${i}`, `تحديد الرتبه ${i}`, i === 1 ? '<span class="req">الزامي</span>' : '<span class="opt">اختياري</span>', cfg[`opt_role_${i}`]);
+        }
+        box.innerHTML = `
+          <div class="sub-card">
+            <div class="sub-title">الرتب الاختيارية 🗂️</div>
+            ${chField("panel_channel", "تحديد روم ارسال البانل 🗂️", '<span class="req">الزامي</span>', cfg.panel_channel)}
+            ${rolesHtml}
+            <button class="btn btn-blue" data-action="send_panel" data-ch="panel_channel" type="button">ارسال البانل 🤖</button>
+          </div>`;
+      } else if (cmdId === "tickets") {
+        let secs = "";
+        for (let i = 1; i <= 6; i++) {
+          const tag = i === 1 ? '<span class="req">الزامي</span>' : '<span class="opt">اختياري</span>';
+          secs += `
+            <div class="grid-2">
+              ${txtField(`sec_${i}`, `القسم ${i === 1 ? "الاول" : i === 2 ? "الثاني" : i === 3 ? "الثالث" : i === 4 ? "الرابع" : i === 5 ? "الخامس" : "السادس"}`, "اسم القسم", tag, cfg[`sec_${i}`])}
+              ${txtField(`emoji_${i}`, "تحديد الايموجي", "🎫", tag, cfg[`emoji_${i}`])}
+            </div>`;
+        }
+        box.innerHTML = `
+          <div class="sub-card">
+            <div class="sub-title">التكت 🎫</div>
+            ${catField("ticket_category", "تحديد كتقوري التكت 🎫", '<span class="req">الزامي</span>', cfg.ticket_category)}
+            ${roleField("staff_role", "تحديد رتبه اداره التكت 🎫", '<span class="req">الزامي</span>', cfg.staff_role)}
+            ${chField("log_channel", "تحديد روم لوق التكت 🎫", '<span class="opt">اختياري</span>', cfg.log_channel)}
+            ${txtField("welcome_msg", "كتابه رساله ترحيب التكت 🎫", "يرجى الكتابه", '<span class="opt">اختياري</span>', cfg.welcome_msg)}
+            ${secs}
+            <button class="btn btn-blue" data-action="send_panel" data-ch="log_channel" type="button">ارسال البانل 🤖</button>
+          </div>`;
+      } else if (cmdId === "bank") {
+        box.innerHTML = `
+          <div class="sub-card">
+            <div class="sub-title">خدمات المواطنين الراجحي 🏦</div>
+            ${chField("panel_channel", "تحديد روم ارسال البانل 🏦", '<span class="req">الزامي</span>', cfg.panel_channel)}
+            ${chField("loan_channel", "تحديد روم استلام القروض 🏦", '<span class="req">الزامي</span>', cfg.loan_channel)}
+            ${chField("log_channel", "تحديد روم لوق البنك 🏦", '<span class="opt">اختياري</span>', cfg.log_channel)}
+            <button class="btn btn-blue" data-action="send_panel" data-ch="panel_channel" type="button">ارسال البانل 🤖</button>
+          </div>
+          <div class="sub-card">
+            <div class="sub-title">خدمات اداره البنك 🏦</div>
+            ${chField("admin_panel_channel", "تحديد روم ارسال البانل 🏦", '<span class="req">الزامي</span>', cfg.admin_panel_channel)}
+            <button class="btn btn-blue" data-action="send_panel" data-ch="admin_panel_channel" type="button">ارسال البانل 🤖</button>
+          </div>`;
+      } else if (cmdId === "interior") {
+        const count = Number(cfg.extra_roles_count || 1);
+        let extraRows = "";
+        for (let i = 2; i <= 6; i++) {
+          const shown = i <= count;
+          const ord = i === 2 ? "الثانيه" : i === 3 ? "الثالثه" : i === 4 ? "الرابعه" : i === 5 ? "الخامسه" : "السادسه";
+          extraRows += `
+            <div id="extraRoleWrap_${i}" class="${shown ? "" : "hidden"}">
+              ${roleField(`fine_role_${i}`, `الرتبه ${ord}`, '<span class="opt">اختياري</span>', cfg[`fine_role_${i}`])}
+              ${i < 6 ? `<button class="btn btn-dark" data-add-role="${i + 1}" type="button" style="margin-bottom:10px;">اضافه رتبه +</button>` : ""}
+            </div>`;
+        }
+        box.innerHTML = `
+          <div class="sub-card">
+            <div class="sub-title">رصد المخالفات 👮</div>
+            ${chField("fine_channel", "تحديد روم ارسال البانل 👮", '<span class="req">الزامي</span>', cfg.fine_channel)}
+            ${roleField("fine_role_1", "تحديد رتبه رصد المخالفات 👮 — الرتبه الاولى", '<span class="req">الزامي</span>', cfg.fine_role_1)}
+            ${count < 2 ? `<button class="btn btn-dark" data-add-role="2" type="button" style="margin-bottom:10px;">اضافه رتبه +</button>` : ""}
+            ${extraRows}
+            <button class="btn btn-blue" data-action="send_command" data-ch="fine_channel" type="button">ارسال الأمر 🤖</button>
+          </div>
+          <div class="sub-card">
+            <div class="sub-title">سداد المخالفات للمواطنين 👮</div>
+            ${chField("pay_channel", "تحديد روم ارسال البانل 👮", '<span class="req">الزامي</span>', cfg.pay_channel)}
+            <button class="btn btn-blue" data-action="send_command" data-ch="pay_channel" type="button">ارسال الأمر 🤖</button>
+          </div>`;
+        box.querySelectorAll("[data-add-role]").forEach((btn) => {
+          btn.onclick = () => {
+            const nextIdx = Number(btn.dataset.addRole);
+            const wrap = document.getElementById(`extraRoleWrap_${nextIdx}`);
+            if (wrap) wrap.classList.remove("hidden");
+            btn.classList.add("hidden");
+            currentConfig.extra_roles_count = Math.max(Number(currentConfig.extra_roles_count || 1), nextIdx);
+          };
+        });
+      } else if (cmdId === "phone") {
+        box.innerHTML = `
+          <div class="sub-card">
+            <div class="sub-title">خدمات الجوال 📱</div>
+            ${chField("phone_channel", "تحديد روم ارسال البانل 📱", '<span class="req">الزامي</span>', cfg.phone_channel)}
+            <button class="btn btn-blue" data-action="send_command" data-ch="phone_channel" type="button">ارسال الأمر 🤖</button>
+          </div>`;
+      } else if (cmdId === "auto_reply") {
+        box.innerHTML = `
+          <div class="sub-card">
+            <div class="sub-title">اضافه رد تلقائي 💬</div>
+            ${txtField("ar_trigger", "كتابه الاختصار التلقائي 💬", "يرجى كتابه الاختصار", '<span class="req">الزامي</span>', cfg.ar_trigger)}
+            ${txtField("ar_reply", "كتابه رد البوت 💬", "رد البوت التلقائي", '<span class="req">الزامي</span>', cfg.ar_reply)}
+            ${roleField("ar_role", "تحديد الرتبه التي يستجيب لها البوت 💬", '<span class="req">الزامي</span>', cfg.ar_role)}
+            <button class="btn btn-blue" id="addReplyBtn" type="button">تأكيد اضافه رد تلقائي 💬</button>
+          </div>
+          <div class="sub-card">
+            <div class="sub-title">حذف رد تلقائي 💬</div>
+            <div class="field"><label>قائمه الردود التلقائيه</label><div id="repliesList">جارٍ التحميل...</div></div>
+          </div>`;
+        $("addReplyBtn").onclick = addAutoReply;
+        loadAutoReplies();
+      } else if (cmdId === "broadcast") {
+        box.innerHTML = `
+          <div class="sub-card">
+            <div class="sub-title">انشر إعلانك 📣</div>
+            ${chField("panel_channel", "تحديد روم ارسال البانل 📣", '<span class="req">الزامي</span>', cfg.panel_channel)}
+            ${chField("ads_channel", "تحديد روم ارسال الاعلانات 📣", '<span class="req">الزامي</span>', cfg.ads_channel)}
+            <button class="btn btn-blue" data-action="confirm_broadcast" data-ch="ads_channel" type="button">تأكيد الأمر 🤖</button>
+          </div>`;
+      }
+
+      box.querySelectorAll("[data-action]").forEach((btn) => {
+        btn.onclick = () => dispatchAction(btn.dataset.action, btn.dataset.ch);
+      });
+    }
+
+    function collectFormConfig() {
+      const cfg = { ...currentConfig };
+      document.querySelectorAll("#dynamicFields [data-k]").forEach((el) => {
+        cfg[el.dataset.k] = el.value.trim();
+      });
+      currentConfig = cfg;
+      return cfg;
+    }
+
+    async function dispatchAction(action, chKey) {
+      const guildId = $("cfgGuildSelect").value;
+      if (!guildId) return setCmdMsg("اختر السيرفر أولاً", false);
+      const cfg = collectFormConfig();
+      const targetCh = (chKey && cfg[chKey]) ? cfg[chKey] : (cfg.panel_channel || "");
+      const res = await fetch(`/api/commands/${activeCmd.id}/dispatch`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          guild_id: guildId,
+          action,
+          target_channel_id: targetCh,
+          title: `${activeCmd.icon} ${activeCmd.title}`,
+          message: cfg.welcome_text || cfg.welcome_msg || "",
+          config: cfg,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        const extra = data.sent_discord ? "وتم إرساله للروم في الديسكورد" : "وتم حفظه وإرساله لطابور البوت";
+        setCmdMsg(`تم التنفيذ بنجاح ✅ (${extra})`, true);
+      } else {
+        setCmdMsg(data.detail || "فشل التنفيذ", false);
+      }
+    }
+
+    function setCmdMsg(text, ok) {
+      $("cmdMsg").textContent = text;
+      $("cmdMsg").className = "msg " + (ok ? "ok" : "err");
+    }
+
+    async function loadAutoReplies() {
+      const guildId = $("cfgGuildSelect").value;
+      const wrap = $("repliesList");
+      if (!wrap || !guildId) return;
+      const res = await fetch(`/api/auto-replies?guild_id=${encodeURIComponent(guildId)}`, { credentials: "include" });
+      if (!res.ok) return;
+      const data = await res.json();
+      const items = data.items || [];
+      if (!items.length) {
+        wrap.innerHTML = `<div style="color:var(--muted);font-size:12px;">لا توجد ردود تلقائية مضافة</div>`;
+        return;
+      }
+      wrap.innerHTML = items.map((it) => `
+        <div class="reply-row">
+          <div><strong>الرد:</strong> ${esc(it.trigger_text)} ← ${esc(it.reply_text)}</div>
+          <button class="icon-btn" data-del-reply="${it.id}" type="button">حذف 🗑️</button>
+        </div>
+      `).join("");
+      wrap.querySelectorAll("[data-del-reply]").forEach((btn) => {
+        btn.onclick = async () => {
+          const r = await fetch(`/api/auto-replies/${btn.dataset.delReply}`, { method: "DELETE", credentials: "include" });
+          if (r.ok) {
+            setCmdMsg("تم تأكيد الحذف ✅", true);
+            await loadAutoReplies();
+          }
+        };
+      });
+    }
+
+    async function addAutoReply() {
+      const guildId = $("cfgGuildSelect").value;
+      const cfg = collectFormConfig();
+      const res = await fetch("/api/auto-replies", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          guild_id: guildId,
+          trigger_text: cfg.ar_trigger || "",
+          reply_text: cfg.ar_reply || "",
+          role_id: cfg.ar_role || "",
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setCmdMsg("تم تأكيد إضافة الرد التلقائي ✅", true);
+        await loadAutoReplies();
+      } else {
+        setCmdMsg(data.detail || "أكمل الحقول الإلزامية", false);
+      }
+    }
+
     async function loadGuilds() {
       const sel = $("cfgGuildSelect");
-      const reloginBtn = $("reloginGuildBtn");
       const res = await fetch("/api/discord/guilds", { credentials: "include" });
       if (!res.ok) return;
       const data = await res.json();
       guildsCache = data.guilds || [];
-      reloginBtn.classList.toggle("hidden", !data.needs_relogin);
+      $("reloginGuildBtn").classList.toggle("hidden", !data.needs_relogin);
       if (!guildsCache.length) {
         sel.innerHTML = `<option value="">لا توجد سيرفرات مملوكة أو رتبة عالية</option>`;
         return;
@@ -318,96 +595,53 @@
       }).join("");
     }
 
-    async function loadGuildResources(guildId, selectedChannel = "", selectedRole = "", forceRefresh = false) {
-      const chSel = $("cfgChannelSelect");
-      const rlSel = $("cfgRoleSelect");
-      chSel.innerHTML = `<option value="">بدون روم محدد</option>`;
-      rlSel.innerHTML = `<option value="">بدون رتبة محددة</option>`;
-      $("cfgChannelManual").value = selectedChannel || "";
-      $("cfgRoleManual").value = selectedRole || "";
+    async function loadResources(guildId, forceRefresh = false) {
+      resCache = { categories: [], channels: [], roles: [] };
       if (!guildId) return;
-
       const q = forceRefresh ? "?refresh=1" : "";
       const res = await fetch(`/api/discord/guilds/${encodeURIComponent(guildId)}/resources${q}`, { credentials: "include" });
       if (!res.ok) return;
       const data = await res.json();
-
-      if (!data.bot_configured || data.channels_error || data.roles_error) {
-        $("guildNote").textContent = data.channels_error || data.roles_error || "تأكد من ضبط DISCORD_BOT_TOKEN في Render وأن البوت داخل السيرفر.";
+      resCache = {
+        categories: data.categories || [],
+        channels: data.channels || [],
+        roles: data.roles || [],
+      };
+      if (data.error) {
+        $("guildNote").textContent = data.error;
         $("guildNote").classList.remove("hidden");
+      } else {
+        $("guildNote").classList.add("hidden");
       }
-
-      for (const ch of (data.channels || [])) {
-        chSel.insertAdjacentHTML("beforeend", `<option value="${ch.id}">${ch.name}</option>`);
-      }
-      for (const rl of (data.roles || [])) {
-        rlSel.insertAdjacentHTML("beforeend", `<option value="${rl.id}">@ ${rl.name}</option>`);
-      }
-      if (selectedChannel && [...chSel.options].some((o) => o.value === selectedChannel)) chSel.value = selectedChannel;
-      if (selectedRole && [...rlSel.options].some((o) => o.value === selectedRole)) rlSel.value = selectedRole;
     }
 
-    $("cfgChannelSelect").onchange = () => { if ($("cfgChannelSelect").value) $("cfgChannelManual").value = $("cfgChannelSelect").value; };
-    $("cfgRoleSelect").onchange = () => { if ($("cfgRoleSelect").value) $("cfgRoleManual").value = $("cfgRoleSelect").value; };
-    $("refreshResBtn").onclick = () => loadGuildResources($("cfgGuildSelect").value, $("cfgChannelManual").value, $("cfgRoleManual").value, true);
-
-    async function loadCommandConfig() {
+    async function loadActiveCommandData(forceRefresh = false) {
       if (!activeCmd) return;
       const guildId = $("cfgGuildSelect").value;
-      const g = guildsCache.find((x) => x.id === guildId);
-      const note = $("guildNote");
-      if (g && g.bot_present === false) {
-        note.textContent = "البوت غير مضاف لهذا السيرفر بعد — أضفه من زر (إضافة البوت) لتظهر الرومات والرتب.";
-        note.classList.remove("hidden");
-      } else {
-        note.classList.add("hidden");
+      if (!guildId) {
+        buildCommandForm(activeCmd.id, {});
+        return;
       }
-      if (!guildId) return;
-      const res = await fetch(`/api/commands/${activeCmd.id}/config?guild_id=${encodeURIComponent(guildId)}`, { credentials: "include" });
-      let cfg = { enabled: true, channel_id: "", role_id: "", message: "" };
-      if (res.ok) cfg = (await res.json()).config || cfg;
-      $("cfgEnabled").value = cfg.enabled === false ? "0" : "1";
-      $("cfgMessage").value = cfg.message || "";
-      await loadGuildResources(guildId, cfg.channel_id || "", cfg.role_id || "");
+      const [cfgRes] = await Promise.all([
+        fetch(`/api/commands/${activeCmd.id}/config?guild_id=${encodeURIComponent(guildId)}`, { credentials: "include" }),
+        loadResources(guildId, forceRefresh),
+      ]);
+      currentConfig = cfgRes.ok ? ((await cfgRes.json()).config || {}) : {};
+      buildCommandForm(activeCmd.id, currentConfig);
     }
-    $("cfgGuildSelect").onchange = loadCommandConfig;
+
+    $("cfgGuildSelect").onchange = () => loadActiveCommandData(false);
+    $("refreshResBtn").onclick = () => loadActiveCommandData(true);
 
     async function openCommand(cmd) {
       if (!auth.authenticated) return showView("loginView");
       activeCmd = cmd;
       $("cmdTitle").textContent = `${cmd.num}. ${cmd.icon} ${cmd.title}`;
-      $("cmdMsg").textContent = "";
+      setCmdMsg("", true);
       showView("cmdView");
       if (!guildsCache.length) await loadGuilds();
-      await loadCommandConfig();
+      await loadActiveCommandData(false);
     }
-
-    $("saveCmdBtn").onclick = async () => {
-      if (!activeCmd) return;
-      const guildId = $("cfgGuildSelect").value;
-      if (!guildId) {
-        $("cmdMsg").textContent = "اختر سيرفراً أولاً.";
-        $("cmdMsg").className = "msg err";
-        return;
-      }
-      const channelId = ($("cfgChannelManual").value || "").trim() || $("cfgChannelSelect").value;
-      const roleId = ($("cfgRoleManual").value || "").trim() || $("cfgRoleSelect").value;
-      const res = await fetch(`/api/commands/${activeCmd.id}/config`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({
-          guild_id: guildId,
-          enabled: $("cfgEnabled").value === "1",
-          channel_id: channelId,
-          role_id: roleId,
-          message: $("cfgMessage").value,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      $("cmdMsg").textContent = res.ok ? "تم حفظ الإعدادات ✅" : (data.detail || "فشل الحفظ");
-      $("cmdMsg").className = "msg " + (res.ok ? "ok" : "err");
-    };
 
     document.querySelectorAll("[data-fb]").forEach((btn) => {
       btn.onclick = () => {
@@ -427,11 +661,7 @@
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({
-          kind,
-          rating: kind === "rating" ? Number($("fbRating").value) : null,
-          message: $("fbMessage").value.trim(),
-        }),
+        body: JSON.stringify({ kind, rating: kind === "rating" ? Number($("fbRating").value) : null, message: $("fbMessage").value.trim() }),
       });
       const data = await res.json().catch(() => ({}));
       $("fbMsg").textContent = res.ok ? "تم الإرسال ✅" : (data.detail || "سجّل دخولك أولاً");
@@ -451,7 +681,8 @@
           if (r.ok) {
             const s = await r.json();
             $("statsBox").innerHTML = `<div class="tile"><div class="ico">${s.users}</div><div class="lbl">الأعضاء المسجلين</div></div>
-              <div class="tile" style="margin-top:8px;"><div class="ico">${s.configured_commands}</div><div class="lbl">الأوامر المضبوطة</div></div>`;
+              <div class="tile" style="margin-top:8px;"><div class="ico">${s.configured_commands}</div><div class="lbl">الأوامر المضبوطة</div></div>
+              <div class="tile" style="margin-top:8px;"><div class="ico">${s.dispatched}</div><div class="lbl">العمليات المنفذة</div></div>`;
           }
         } else if (mode === "users") {
           const r = await fetch("/api/admin/users", { credentials: "include" });
@@ -474,20 +705,14 @@
     });
 
     async function init() {
+      renderCommands();
       try {
-        const [meRes, cmdRes] = await Promise.all([
-          fetch("/auth/me", { credentials: "include" }),
-          fetch("/api/commands", { credentials: "include" }),
-        ]);
+        const meRes = await fetch("/auth/me", { credentials: "include" });
         auth = await meRes.json();
         if (auth.client_id) {
           $("inviteBotLink").href = `https://discord.com/oauth2/authorize?client_id=${encodeURIComponent(auth.client_id)}&scope=bot%20applications.commands&permissions=8`;
         }
-        const cmdData = cmdRes.ok ? await cmdRes.json() : { commands: FALLBACK_COMMANDS };
-        renderCommands(cmdData.commands || FALLBACK_COMMANDS);
-      } catch {
-        renderCommands(FALLBACK_COMMANDS);
-      }
+      } catch {}
       if (auth.authenticated) {
         $("sessionText").textContent = `${auth.username} (${auth.user_id})`;
         $("adminMenu").classList.toggle("hidden", !auth.is_admin);
