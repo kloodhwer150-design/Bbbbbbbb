@@ -240,6 +240,57 @@ async def _sync_guilds_from_discord_bot(edition: str = "standard", force: bool =
         return
 
 
+async def _fetch_guild_channels_roles_from_discord(guild_id: str, edition: str = "standard") -> Dict[str, Any]:
+    ed = _normalize_edition(edition)
+    tokens = [
+        t
+        for t in (
+            (PREMIUM_BOT_TOKEN, DISCORD_BOT_TOKEN)
+            if ed == "premium"
+            else (DISCORD_BOT_TOKEN, PREMIUM_BOT_TOKEN)
+        )
+        if t
+    ]
+    if not tokens:
+        return {"channels": [], "roles": [], "categories": []}
+
+    channels: List[Dict[str, Any]] = []
+    categories: List[Dict[str, Any]] = []
+    roles: List[Dict[str, Any]] = []
+
+    try:
+        async with httpx.AsyncClient(timeout=12) as client:
+            for token in tokens:
+                headers = {"Authorization": f"Bot {token}"}
+                ch_res = await client.get(
+                    f"https://discord.com/api/v10/guilds/{guild_id}/channels",
+                    headers=headers,
+                )
+                if ch_res.status_code == 200:
+                    for c in (ch_res.json() or []):
+                        ctype = int(c.get("type") or 0)
+                        cid = str(c.get("id") or "")
+                        cname = str(c.get("name") or cid)
+                        if ctype == 4:
+                            categories.append({"id": cid, "name": cname})
+                        elif ctype in (0, 5, 15):
+                            channels.append({"id": cid, "name": cname, "type": ctype})
+                    r_res = await client.get(
+                        f"https://discord.com/api/v10/guilds/{guild_id}/roles",
+                        headers=headers,
+                    )
+                    if r_res.status_code == 200:
+                        for r in (r_res.json() or []):
+                            if r.get("name") == "@everyone":
+                                continue
+                            roles.append({"id": str(r.get("id") or ""), "name": str(r.get("name") or "")})
+                    break
+    except Exception:
+        pass
+
+    return {"channels": channels, "roles": roles, "categories": categories}
+
+
 def _sign_session(payload: Dict[str, Any]) -> str:
     raw = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     b64 = base64.urlsafe_b64encode(raw).decode("ascii")
@@ -266,7 +317,11 @@ def verify_session(token: Optional[str]) -> Optional[Dict[str, Any]]:
 
 def _verify_bot_secret(request: Request, edition: str = "standard") -> None:
     ed = _normalize_edition(edition)
-    candidates = [s for s in (PREMIUM_BOT_SYNC_SECRET, BOT_SYNC_SECRET) if s] if ed == "premium" else [s for s in (BOT_SYNC_SECRET,) if s]
+    candidates = (
+        [s for s in (PREMIUM_BOT_SYNC_SECRET, BOT_SYNC_SECRET) if s]
+        if ed == "premium"
+        else [s for s in (BOT_SYNC_SECRET,) if s]
+    )
     if not candidates:
         return
     hdr = (request.headers.get("X-Bot-Secret") or "").strip()
@@ -744,7 +799,11 @@ def bot_respond(payload: BotRespondPayload, request: Request, edition: str = "st
 @router.get("/api/dashboard/command/{command_id}/status")
 def get_command_status(command_id: str, edition: str = "standard", session: Dict[str, Any] = Depends(_get_session_dep)):
     ed = _normalize_edition(edition)
-    resp = COMMAND_RESPONSES[ed].get(command_id) or COMMAND_RESPONSES["premium"].get(command_id) or COMMAND_RESPONSES["standard"].get(command_id)
+    resp = (
+        COMMAND_RESPONSES[ed].get(command_id)
+        or COMMAND_RESPONSES["premium"].get(command_id)
+        or COMMAND_RESPONSES["standard"].get(command_id)
+    )
     queued = next((c for c in COMMAND_QUEUES[ed] if c["id"] == command_id), None)
     return {
         "command_id": command_id,
@@ -802,12 +861,35 @@ async def list_guilds(edition: str = "standard", session: Dict[str, Any] = Depen
 
 
 @router.get("/api/guild/{guild_id}/meta")
-def get_guild_meta(guild_id: str, edition: str = "standard", session: Dict[str, Any] = Depends(_get_session_dep)):
+async def get_guild_meta(
+    guild_id: str,
+    edition: str = "standard",
+    refresh: bool = False,
+    session: Dict[str, Any] = Depends(_get_session_dep),
+):
     ed = _normalize_edition(edition)
     gid = str(guild_id).strip()
     _check_guild_access(session, gid)
     store = _guild_store_for(ed)
-    meta = store.get(gid)
+    meta = dict(store.get(gid) or {})
+
+    has_data = bool(meta.get("channels") or meta.get("roles") or meta.get("categories"))
+    if refresh or not has_data:
+        fetched = await _fetch_guild_channels_roles_from_discord(gid, edition=ed)
+        if fetched["channels"] or fetched["roles"] or fetched["categories"]:
+            meta = {
+                "guild_id": gid,
+                "edition": ed,
+                "name": meta.get("name") or f"Server {gid}",
+                "member_count": int(meta.get("member_count") or 0),
+                "channels": fetched["channels"],
+                "roles": fetched["roles"],
+                "categories": fetched["categories"],
+                "updated_at": time.time(),
+            }
+            store[gid] = meta
+            save_state()
+
     if not meta:
         return {"guild_id": gid, "edition": ed, "name": "", "member_count": 0, "channels": [], "roles": [], "categories": []}
     return meta
