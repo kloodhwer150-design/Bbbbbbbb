@@ -169,6 +169,112 @@
     }
     .sub-title { font-weight: 800; font-size: 15px; color: #7dd3fc; }
 
+    /* Home / Quick Access Styles */
+    .welcome-hero {
+      background: linear-gradient(145deg, rgba(15, 34, 70, 0.95), rgba(7, 19, 41, 0.95));
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 28px 20px;
+      text-align: center;
+      display: grid;
+      gap: 10px;
+      justify-items: center;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.25);
+    }
+    .hero-icon-wrap {
+      width: 68px;
+      height: 68px;
+      border-radius: 18px;
+      background: rgba(37, 99, 235, 0.2);
+      border: 1px solid rgba(56, 189, 248, 0.4);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 36px;
+      position: relative;
+    }
+    .hero-icon-wrap .star-badge {
+      position: absolute;
+      bottom: -6px;
+      left: -6px;
+      font-size: 18px;
+    }
+    .welcome-hero h2 {
+      margin: 4px 0 0;
+      font-size: 24px;
+      font-weight: 800;
+      color: var(--text);
+    }
+    .welcome-hero p {
+      margin: 0;
+      max-width: 440px;
+      line-height: 1.6;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .quick-section-title {
+      font-size: 18px;
+      font-weight: 800;
+      margin: 10px 4px 2px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--text);
+    }
+    .quick-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+    @media (min-width: 720px) {
+      .quick-grid {
+        grid-template-columns: repeat(3, 1fr);
+      }
+    }
+    .quick-tile {
+      background: rgba(11, 25, 52, 0.92);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 18px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      color: var(--text);
+      font: inherit;
+      font-weight: 700;
+      font-size: 15px;
+      cursor: pointer;
+      text-align: right;
+      transition: transform 0.2s ease, border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+    }
+    .quick-tile:hover {
+      transform: translateY(-3px);
+      border-color: var(--accent-glow);
+      background: linear-gradient(135deg, rgba(29, 78, 216, 0.45), rgba(15, 34, 70, 0.95));
+      box-shadow: 0 8px 20px rgba(37, 99, 235, 0.25);
+    }
+    .quick-tile .tile-icon {
+      font-size: 24px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background: rgba(7, 19, 41, 0.75);
+      border: 1px solid rgba(56, 139, 253, 0.22);
+    }
+    .quick-tile.gold-tile {
+      border-color: rgba(245, 158, 11, 0.45);
+    }
+    .quick-tile.gold-tile:hover {
+      border-color: #fde047;
+      background: linear-gradient(135deg, rgba(217, 119, 6, 0.35), rgba(15, 34, 70, 0.95));
+    }
+
     label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 5px; font-weight: 600; }
     select, input, textarea {
       width: 100%;
@@ -292,8 +398,9 @@
         <strong>☰ قائمة الأوامر</strong>
         <button class="btn secondary" type="button" onclick="closeDrawer()">إغلاق ✕</button>
       </div>
+      <button class="drawer-item active" type="button" data-nav="home" onclick="switchSection('home')"><span>🏠 الرئيسية (الوصول السريع)</span><span>←</span></button>
       <div class="drawer-title">أوامر البوت (كل أمر لحاله)</div>
-      <button class="drawer-item active" type="button" data-nav="cmd_verify_panel" onclick="switchSection('cmd_verify_panel')"><span>1. ✅ التفعيل</span><span>←</span></button>
+      <button class="drawer-item" type="button" data-nav="cmd_verify_panel" onclick="switchSection('cmd_verify_panel')"><span>1. ✅ التفعيل</span><span>←</span></button>
       <button class="drawer-item" type="button" data-nav="cmd_id_panel" onclick="switchSection('cmd_id_panel')"><span>2. 🪪 الهوية التلقائية</span><span>←</span></button>
       <button class="drawer-item" type="button" data-nav="cmd_welcome_panel" onclick="switchSection('cmd_welcome_panel')"><span>3. 🎉 الترحيب</span><span>←</span></button>
       <button class="drawer-item" type="button" data-nav="cmd_16_ticket_panel" onclick="switchSection('cmd_16_ticket_panel')"><span>4. 🎫 التذاكر</span><span>←</span></button>
@@ -322,6 +429,7 @@
     <div class="topbar">
       <div class="brand">
         <button id="menuBtn" class="btn secondary" type="button" style="font-size:18px; padding:8px 13px;">☰</button>
+        <button class="btn secondary" type="button" onclick="switchSection('home')" title="الرئيسية" style="font-size:18px; padding:8px 13px;">🏠</button>
         <div class="brand-icon anim-emoji">🤖</div>
         <div>
           <h1>𝐎𝐑𝐈𝐍𝐀 𝐁𝐎𝐓 Dashboard</h1>
@@ -335,7 +443,7 @@
       </div>
     </div>
 
-    <div id="guildBar" class="guild-bar">
+    <div id="guildBar" class="guild-bar hidden">
       <div class="row">
         <select id="guildSelect" style="flex:1; min-width:220px;"><option value="">اختر السيرفر...</option></select>
         <button id="refreshMetaBtn" class="btn secondary" type="button">تحديث الرومات والرتب 🔄</button>
@@ -343,8 +451,98 @@
       <div id="metaStatus" class="muted">يُسمح فقط لمالك السيرفر أو أصحاب الرتب العالية.</div>
     </div>
 
+    <!-- 0. الصفحة الرئيسية (وصول سريع) -->
+    <section id="sec_home" style="display:grid; gap:14px;">
+      <div class="welcome-hero">
+        <div class="hero-icon-wrap anim-emoji">
+          <span>🤖</span>
+          <span class="star-badge">⭐</span>
+        </div>
+        <h2>أهلاً بك في لوحة التحكم</h2>
+        <p>اختر قسماً من الوصول السريع أو من القائمة الجانبية لتبدأ بإعداد سيرفرك.</p>
+      </div>
+
+      <div class="quick-section-title">وصول سريع — أوامر البوت</div>
+      <div class="quick-grid">
+        <button type="button" class="quick-tile" onclick="switchSection('cmd_verify_panel')">
+          <span class="tile-icon">✅</span>
+          <span>التفعيل</span>
+        </button>
+        <button type="button" class="quick-tile" onclick="switchSection('cmd_id_panel')">
+          <span class="tile-icon">🪪</span>
+          <span>الهوية التلقائية</span>
+        </button>
+        <button type="button" class="quick-tile" onclick="switchSection('cmd_welcome_panel')">
+          <span class="tile-icon">🎉</span>
+          <span>الترحيب</span>
+        </button>
+        <button type="button" class="quick-tile" onclick="switchSection('cmd_16_ticket_panel')">
+          <span class="tile-icon">🎫</span>
+          <span>التذاكر</span>
+        </button>
+        <button type="button" class="quick-tile" onclick="switchSection('cmd_05_bank_panel')">
+          <span class="tile-icon">🏦</span>
+          <span>البنك</span>
+        </button>
+        <button type="button" class="quick-tile" onclick="switchSection('cmd_interior_fines_panel')">
+          <span class="tile-icon">🚨</span>
+          <span>شؤون الداخلية</span>
+        </button>
+        <button type="button" class="quick-tile" onclick="switchSection('cmd_08_phone_panel')">
+          <span class="tile-icon">📱</span>
+          <span>الجوال</span>
+        </button>
+        <button type="button" class="quick-tile" onclick="switchSection('cmd_17_announce_panel')">
+          <span class="tile-icon">📢</span>
+          <span>أرسل إعلانك</span>
+        </button>
+        <button id="homeAvatarTile" type="button" class="quick-tile gold-tile hidden" onclick="switchSection('cmd_bot_avatar')">
+          <span class="tile-icon">🖼️</span>
+          <span>صورة البوت 💎</span>
+        </button>
+      </div>
+
+      <div class="quick-section-title">الدعم والتفاعل</div>
+      <div class="quick-grid">
+        <button type="button" class="quick-tile" onclick="switchSection('rate')">
+          <span class="tile-icon">⭐</span>
+          <span>تقييم البوت</span>
+        </button>
+        <button type="button" class="quick-tile" onclick="switchSection('issues')">
+          <span class="tile-icon">⚠️</span>
+          <span>مشاكل البوت</span>
+        </button>
+        <button type="button" class="quick-tile" onclick="switchSection('suggestions')">
+          <span class="tile-icon">🗳️</span>
+          <span>اقتراحاتكم</span>
+        </button>
+      </div>
+
+      <div id="ownerQuickGroup" class="hidden" style="display:grid; gap:12px;">
+        <div class="quick-section-title">قائمة مالك الداشبورد</div>
+        <div class="quick-grid">
+          <button type="button" class="quick-tile gold-tile" onclick="switchSection('owner_stats')">
+            <span class="tile-icon">📊</span>
+            <span>إحصائيات البوت</span>
+          </button>
+          <button type="button" class="quick-tile gold-tile" onclick="switchSection('owner_users')">
+            <span class="tile-icon">👥</span>
+            <span>الأعضاء المسجلين</span>
+          </button>
+          <button type="button" class="quick-tile gold-tile" onclick="switchSection('owner_prime')">
+            <span class="tile-icon">💎</span>
+            <span>اشتراك البريميوم</span>
+          </button>
+          <button type="button" class="quick-tile gold-tile" onclick="switchSection('owner_logs')">
+            <span class="tile-icon">🗂️</span>
+            <span>سجل التقييمات والمشاكل</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
     <!-- 1. التفعيل -->
-    <section id="sec_cmd_verify_panel" class="card">
+    <section id="sec_cmd_verify_panel" class="card hidden">
       <div class="card-title"><span class="em anim-emoji">✅</span> التفعيل ✅</div>
       <label class="check-row"><input id="verifyEnabled" type="checkbox" checked /><span>تفعيل ✅</span></label>
       <div><label>الروم الذي سينرسل إليه البانل</label><select class="ch-select" id="verifyChannel"></select></div>
@@ -577,12 +775,13 @@
       const isPrem = activeEdition === "premium";
       document.getElementById("editionBadge").textContent = isPrem ? "النسخة البريميوم 💎" : "النسخة العادية 🤖";
       document.getElementById("drawerAvatarBtn").classList.toggle("hidden", !isPrem);
-      if (!isPrem && !document.getElementById("sec_cmd_bot_avatar").classList.contains("hidden")) switchSection("cmd_verify_panel");
+      document.getElementById("homeAvatarTile").classList.toggle("hidden", !isPrem);
+      if (!isPrem && !document.getElementById("sec_cmd_bot_avatar").classList.contains("hidden")) switchSection("home");
     }
 
     function switchSection(key) {
       const sections = [
-        "cmd_verify_panel", "cmd_id_panel", "cmd_welcome_panel", "cmd_16_ticket_panel",
+        "home", "cmd_verify_panel", "cmd_id_panel", "cmd_welcome_panel", "cmd_16_ticket_panel",
         "cmd_05_bank_panel", "cmd_interior_fines_panel", "cmd_08_phone_panel",
         "cmd_17_announce_panel", "cmd_bot_avatar", "rate", "issues", "suggestions",
         "owner_stats", "owner_users", "owner_prime", "owner_logs"
@@ -779,7 +978,10 @@
           document.getElementById("gateUserName").textContent = me.username;
           document.getElementById("preLoginActions").classList.add("hidden");
           document.getElementById("editionPicker").classList.remove("hidden");
-          if (me.is_admin) document.getElementById("ownerDrawerGroup").classList.remove("hidden");
+          if (me.is_admin) {
+            document.getElementById("ownerDrawerGroup").classList.remove("hidden");
+            document.getElementById("ownerQuickGroup").classList.remove("hidden");
+          }
           await loadGuildsAndMeta();
         }
       } catch {}
