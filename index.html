@@ -15,7 +15,6 @@
       --muted: #93b0d9;
       --ok: #22c55e;
       --err: #ef4444;
-      --owner-gold: #f59e0b;
     }
     * { box-sizing: border-box; }
     body {
@@ -123,7 +122,7 @@
 
       <div id="ownerDrawerGroup" class="owner-group hidden">
         <div class="owner-group-header">
-          <span id="ownerMenuTitle">قائمة مالك الداشبورد 🤖</span>
+          <span id="ownerMenuTitle">قائمة أبو سعد 🤖</span>
           <span>👑</span>
         </div>
         <button class="drawer-item" type="button" data-nav="owner_stats" onclick="switchSection('owner_stats')"><span>📊 إحصائيات البوت</span><span>←</span></button>
@@ -547,19 +546,25 @@
     }
 
     async function loadGuildsAndMeta() {
-      const res = await api(`/api/guilds?edition=${encodeURIComponent(activeEdition)}`);
       const sel = document.getElementById("guildSelect");
-      const guilds = res.guilds || [];
-      if (!guilds.length) {
+      try {
+        const res = await api(`/api/guilds?edition=${encodeURIComponent(activeEdition)}`);
+        const guilds = res.guilds || [];
+        if (!guilds.length) {
+          sel.innerHTML = `<option value="">لا يوجد سيرفر متاح</option>`;
+          document.getElementById("metaStatus").textContent = res.reason || "لا توجد سيرفرات متزامنة لهذه النسخة.";
+          guildMeta = { channels: [], roles: [], categories: [] };
+          populateSelects();
+          return;
+        }
+        sel.innerHTML = `<option value="">اختر السيرفر...</option>` + guilds.map((g, i) => `<option value="${g.id}">${g.name || "سيرفر #" + (i + 1)}</option>`).join("");
+        sel.value = guilds[0].id;
+        await loadGuildMeta(guilds[0].id, false);
+        if (res.reason) document.getElementById("metaStatus").textContent = res.reason;
+      } catch (err) {
         sel.innerHTML = `<option value="">لا يوجد سيرفر متاح</option>`;
-        document.getElementById("metaStatus").textContent = res.reason || "لا توجد سيرفرات متزامنة لهذه النسخة.";
-        guildMeta = { channels: [], roles: [], categories: [] };
-        populateSelects();
-        return;
+        document.getElementById("metaStatus").textContent = err.message || "تعذر جلب السيرفرات.";
       }
-      sel.innerHTML = `<option value="">اختر السيرفر...</option>` + guilds.map((g, i) => `<option value="${g.id}">${g.name || "سيرفر #" + (i + 1)}</option>`).join("");
-      sel.value = guilds[0].id;
-      await loadGuildMeta(guilds[0].id, false);
     }
 
     async function loadGuildMeta(guildId, forceRefresh = false) {
@@ -624,7 +629,7 @@
           document.getElementById("editionPicker").classList.remove("hidden");
           const ownerGroup = document.getElementById("ownerDrawerGroup");
           if (me.is_admin) {
-            document.getElementById("ownerMenuTitle").textContent = me.owner_menu_title || `قائمة ${me.username} 🤖`;
+            document.getElementById("ownerMenuTitle").textContent = me.owner_menu_title || "قائمة أبو سعد 🤖";
             ownerGroup.classList.remove("hidden");
           } else {
             ownerGroup.classList.add("hidden");
@@ -672,7 +677,11 @@
     document.getElementById("gateLoginBtn").addEventListener("click", () => { window.location.href = `${API_BASE}/auth/discord/login`; });
     document.getElementById("logoutBtn").addEventListener("click", async () => { await api("/auth/logout", { method: "POST" }).catch(() => {}); window.location.reload(); });
     document.getElementById("guildSelect").addEventListener("change", (e) => loadGuildMeta(e.target.value, false));
-    document.getElementById("refreshMetaBtn").addEventListener("click", () => { const gid = document.getElementById("guildSelect").value; if (gid) loadGuildMeta(gid, true); });
+    document.getElementById("refreshMetaBtn").addEventListener("click", async () => {
+      await loadGuildsAndMeta();
+      const gid = document.getElementById("guildSelect").value;
+      if (gid) await loadGuildMeta(gid, true);
+    });
 
     initAuth();
   </script>
