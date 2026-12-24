@@ -572,7 +572,7 @@
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        setCmdMsg("تم التنفيذ بنجاح ✅ (وتم إرسال الأمر لطابور البوت لتنفيذ البانل (Embed/أزرار))", true);
+        setCmdMsg(`تم إرسال الأمر لطابور البوت (#${data.queue_id}) — بانتظار تنفيذ البوت لبنله الأصلي`, true);
       } else {
         setCmdMsg(data.detail || "فشل التنفيذ", false);
       }
@@ -682,12 +682,19 @@
         buildCommandForm(activeCmd.id, {});
         return;
       }
-      const [cfgRes] = await Promise.all([
+      const [cfgRes, stRes] = await Promise.all([
         fetch(`/api/commands/${activeCmd.id}/config?guild_id=${encodeURIComponent(guildId)}`, { credentials: "include" }),
+        fetch(`/api/commands/${activeCmd.id}/status?guild_id=${encodeURIComponent(guildId)}`, { credentials: "include" }),
         loadResources(guildId, forceRefresh),
       ]);
       currentConfig = cfgRes.ok ? ((await cfgRes.json()).config || {}) : {};
       buildCommandForm(activeCmd.id, currentConfig);
+      if (stRes.ok) {
+        const st = (await stRes.json()).latest;
+        if (st && st.status === "failed" && st.error_message) {
+          setCmdMsg(`فشل آخر تنفيذ من البوت: ${st.error_message}`, false);
+        }
+      }
     }
 
     $("cfgGuildSelect").onchange = () => loadActiveCommandData(true);
