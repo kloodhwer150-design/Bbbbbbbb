@@ -4,7 +4,7 @@ import json
 import os
 import sqlite3
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
@@ -33,15 +33,16 @@ ADMINISTRATOR = 0x8
 MANAGE_GUILD = 0x20
 
 COMMANDS_CATALOG = [
-    {"id": "verify", "num": 1, "title": "التفعيل", "icon": "✅", "premium": False},
-    {"id": "auto_id", "num": 2, "title": "الهوية التلقائية", "icon": "🪪", "premium": False},
-    {"id": "welcome", "num": 3, "title": "الترحيب", "icon": "🎉", "premium": False},
-    {"id": "tickets", "num": 4, "title": "التذاكر", "icon": "🎟️", "premium": False},
-    {"id": "bank", "num": 5, "title": "البنك", "icon": "🏦", "premium": False},
-    {"id": "interior", "num": 6, "title": "شؤون الداخلية", "icon": "🚨", "premium": False},
-    {"id": "phone", "num": 7, "title": "الجوال", "icon": "📱", "premium": False},
-    {"id": "broadcast", "num": 8, "title": "أرسل إعلانك", "icon": "📢", "premium": True},
-    {"id": "avatar", "num": 9, "title": "صورة البوت", "icon": "💎", "premium": True},
+    {"id": "verify", "num": 1, "title": "التفعيل", "icon": "✅"},
+    {"id": "auto_id", "num": 2, "title": "الهوية التلقائية", "icon": "🪪"},
+    {"id": "welcome", "num": 3, "title": "الترحيب", "icon": "🛬"},
+    {"id": "optional_roles", "num": 4, "title": "الرتب الاختيارية", "icon": "🗂️"},
+    {"id": "tickets", "num": 5, "title": "التكت", "icon": "🎫"},
+    {"id": "bank", "num": 6, "title": "البنك", "icon": "🏦"},
+    {"id": "interior", "num": 7, "title": "شؤون الداخلية", "icon": "👮"},
+    {"id": "phone", "num": 8, "title": "الجوال", "icon": "📱"},
+    {"id": "auto_reply", "num": 9, "title": "الرد التلقائي", "icon": "💬"},
+    {"id": "broadcast", "num": 10, "title": "انشر إعلانك", "icon": "📣"},
 ]
 
 app = FastAPI(title=APP_NAME)
@@ -75,8 +76,6 @@ def init_db() -> None:
                 user_id TEXT PRIMARY KEY,
                 username TEXT NOT NULL DEFAULT '',
                 avatar TEXT NOT NULL DEFAULT '',
-                prime_active INTEGER NOT NULL DEFAULT 0,
-                prime_expires_at TEXT,
                 guilds_cache_json TEXT NOT NULL DEFAULT '[]',
                 updated_at TEXT NOT NULL
             )
@@ -113,11 +112,38 @@ def init_db() -> None:
             CREATE TABLE IF NOT EXISTS guild_command_configs (
                 guild_id TEXT NOT NULL,
                 command_id TEXT NOT NULL,
-                edition TEXT NOT NULL DEFAULT 'free',
                 config_json TEXT NOT NULL DEFAULT '{}',
                 updated_by TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
-                PRIMARY KEY (guild_id, command_id, edition)
+                PRIMARY KEY (guild_id, command_id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS auto_replies (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                guild_id TEXT NOT NULL,
+                trigger_text TEXT NOT NULL,
+                reply_text TEXT NOT NULL,
+                role_id TEXT NOT NULL DEFAULT '',
+                created_by TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS dispatch_queue (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                guild_id TEXT NOT NULL,
+                command_id TEXT NOT NULL,
+                action TEXT NOT NULL,
+                target_channel_id TEXT NOT NULL DEFAULT '',
+                payload_json TEXT NOT NULL DEFAULT '{}',
+                status TEXT NOT NULL DEFAULT 'pending',
+                requested_by TEXT NOT NULL,
+                created_at TEXT NOT NULL
             )
             """
         )
@@ -187,18 +213,6 @@ def verify_oauth_token(token: str | None) -> str | None:
     return _verify_value("tok", token)
 
 
-def is_prime_valid(row: sqlite3.Row) -> bool:
-    if not row["prime_active"]:
-        return False
-    exp = row["prime_expires_at"]
-    if not exp:
-        return True
-    try:
-        return datetime.fromisoformat(exp) > datetime.now(timezone.utc)
-    except ValueError:
-        return False
-
-
 def get_current_user(request: Request) -> dict[str, Any] | None:
     user_id = verify_session(request.cookies.get(SESSION_COOKIE))
     if not user_id:
@@ -207,19 +221,10 @@ def get_current_user(request: Request) -> dict[str, Any] | None:
         row = conn.execute("SELECT * FROM users WHERE user_id = ?", (user_id,)).fetchone()
         if not row:
             return None
-        prime_active = is_prime_valid(row)
-        if row["prime_active"] and not prime_active:
-            conn.execute(
-                "UPDATE users SET prime_active = 0, prime_expires_at = NULL, updated_at = ? WHERE user_id = ?",
-                (utc_now_iso(), user_id),
-            )
-            conn.commit()
         return {
             "user_id": row["user_id"],
             "username": row["username"],
             "avatar": row["avatar"],
-            "prime_active": prime_active,
-            "prime_expires_at": row["prime_expires_at"] if prime_active else None,
             "is_admin": row["user_id"] in ADMIN_IDS,
         }
 
@@ -349,10 +354,7 @@ async def discord_callback(request: Request, code: str = "") -> RedirectResponse
             )
         else:
             conn.execute(
-                """
-                INSERT INTO users (user_id, username, avatar, prime_active, prime_expires_at, guilds_cache_json, updated_at)
-                VALUES (?, ?, ?, 0, NULL, ?, ?)
-                """,
+                "INSERT INTO users (user_id, username, avatar, guilds_cache_json, updated_at) VALUES (?, ?, ?, ?, ?)",
                 (user_id, username, avatar, json.dumps(guilds_cache, ensure_ascii=False), now),
             )
         log_action(conn, user_id, username, "login", "Discord OAuth")
@@ -397,7 +399,7 @@ def logout(response: Response, user: dict[str, Any] | None = Depends(get_current
 @app.get("/auth/me")
 def auth_me(user: dict[str, Any] | None = Depends(get_current_user)) -> dict[str, Any]:
     if not user:
-        return {"authenticated": False, "is_admin": False, "prime_active": False, "client_id": DISCORD_CLIENT_ID}
+        return {"authenticated": False, "is_admin": False, "client_id": DISCORD_CLIENT_ID}
     return {"authenticated": True, "client_id": DISCORD_CLIENT_ID, **user}
 
 
@@ -469,44 +471,55 @@ async def discord_guild_resources(
     if not DISCORD_BOT_TOKEN:
         return {
             "bot_configured": False,
+            "categories": [],
             "channels": [],
             "roles": [],
-            "channels_error": "DISCORD_BOT_TOKEN غير مضبوط في Render",
-            "roles_error": "DISCORD_BOT_TOKEN غير مضبوط في Render",
+            "error": "DISCORD_BOT_TOKEN غير مضبوط في Render",
             "from_cache": False,
         }
 
     if not refresh:
         with get_db() as conn:
             cached = conn.execute(
-                "SELECT channels_json, roles_json, updated_at FROM guild_resources_cache WHERE guild_id = ?",
+                "SELECT channels_json, roles_json FROM guild_resources_cache WHERE guild_id = ?",
                 (gid,),
             ).fetchone()
         if cached:
             ch_list = json.loads(cached["channels_json"] or "[]")
             rl_list = json.loads(cached["roles_json"] or "[]")
-            if ch_list or rl_list:
+            categories = [c for c in ch_list if c.get("type") == 4]
+            channels = [c for c in ch_list if c.get("type") != 4]
+            if categories or channels or rl_list:
                 return {
                     "bot_configured": True,
-                    "channels": ch_list,
+                    "categories": categories,
+                    "channels": channels,
                     "roles": rl_list,
-                    "channels_error": None,
-                    "roles_error": None,
+                    "error": None,
                     "from_cache": True,
                 }
 
     headers = {"Authorization": f"Bot {DISCORD_BOT_TOKEN}"}
+    categories: list[dict[str, Any]] = []
     channels: list[dict[str, Any]] = []
     roles: list[dict[str, Any]] = []
-    channels_error: str | None = None
-    roles_error: str | None = None
+    error: str | None = None
 
     async with httpx.AsyncClient(timeout=15.0) as client:
         ch_resp = await client.get(f"https://discord.com/api/guilds/{gid}/channels", headers=headers)
         if ch_resp.status_code == 200:
             for ch in ch_resp.json():
                 ctype = ch.get("type")
-                if ctype in (0, 5, 15, 2):
+                if ctype == 4:
+                    categories.append(
+                        {
+                            "id": str(ch["id"]),
+                            "name": f"📁 {ch.get('name') or ch['id']}".strip(),
+                            "type": ctype,
+                            "position": ch.get("position", 0),
+                        }
+                    )
+                elif ctype in (0, 5, 15, 2):
                     prefix = "#" if ctype != 2 else "🔊 "
                     channels.append(
                         {
@@ -516,9 +529,10 @@ async def discord_guild_resources(
                             "position": ch.get("position", 0),
                         }
                     )
+            categories.sort(key=lambda x: (x["position"], x["name"]))
             channels.sort(key=lambda x: (x["type"] == 2, x["position"], x["name"]))
         else:
-            channels_error = f"Discord channels HTTP {ch_resp.status_code}"
+            error = f"Discord channels HTTP {ch_resp.status_code}"
 
         role_resp = await client.get(f"https://discord.com/api/guilds/{gid}/roles", headers=headers)
         if role_resp.status_code == 200:
@@ -534,9 +548,11 @@ async def discord_guild_resources(
                 )
             roles.sort(key=lambda x: (-x["position"], x["name"]))
         else:
-            roles_error = f"Discord roles HTTP {role_resp.status_code}"
+            err_r = f"Discord roles HTTP {role_resp.status_code}"
+            error = f"{error} | {err_r}" if error else err_r
 
-    if channels or roles:
+    all_ch = categories + channels
+    if all_ch or roles:
         with get_db() as conn:
             conn.execute(
                 """
@@ -547,51 +563,43 @@ async def discord_guild_resources(
                     roles_json = excluded.roles_json,
                     updated_at = excluded.updated_at
                 """,
-                (gid, json.dumps(channels, ensure_ascii=False), json.dumps(roles, ensure_ascii=False), utc_now_iso()),
+                (gid, json.dumps(all_ch, ensure_ascii=False), json.dumps(roles, ensure_ascii=False), utc_now_iso()),
             )
             conn.commit()
 
     return {
         "bot_configured": True,
+        "categories": categories,
         "channels": channels,
         "roles": roles,
-        "channels_error": channels_error,
-        "roles_error": roles_error,
+        "error": error,
         "from_cache": False,
     }
 
 
-@app.get("/api/prime/status")
-def prime_status(user: dict[str, Any] = Depends(require_auth)) -> dict[str, Any]:
-    return {"prime": user["prime_active"], "prime_expires_at": user["prime_expires_at"]}
-
-
 @app.get("/api/commands")
-def list_commands(user: dict[str, Any] | None = Depends(get_current_user)) -> dict[str, Any]:
-    return {"commands": COMMANDS_CATALOG, "prime_active": bool(user and user["prime_active"])}
+def list_commands() -> dict[str, Any]:
+    return {"commands": COMMANDS_CATALOG}
 
 
 @app.get("/api/commands/{command_id}/config")
 def get_command_config(
     command_id: str,
     guild_id: str = Query(default="default"),
-    edition: str = Query(default="free"),
     user: dict[str, Any] = Depends(require_auth),
 ) -> dict[str, Any]:
     if command_id not in {c["id"] for c in COMMANDS_CATALOG}:
         raise HTTPException(status_code=404, detail="أمر غير موجود")
-    ed = "premium" if edition == "premium" else "free"
     gid = guild_id.strip() or "default"
     with get_db() as conn:
         row = conn.execute(
-            "SELECT config_json, updated_at FROM guild_command_configs WHERE guild_id = ? AND command_id = ? AND edition = ?",
-            (gid, command_id, ed),
+            "SELECT config_json, updated_at FROM guild_command_configs WHERE guild_id = ? AND command_id = ?",
+            (gid, command_id),
         ).fetchone()
     return {
         "command_id": command_id,
         "guild_id": gid,
-        "edition": ed,
-        "config": json.loads(row["config_json"]) if row else {"enabled": True, "channel_id": "", "role_id": "", "message": ""},
+        "config": json.loads(row["config_json"]) if row else {},
         "updated_at": row["updated_at"] if row else None,
     }
 
@@ -602,33 +610,130 @@ def save_command_config(
     payload: dict[str, Any] = Body(...),
     user: dict[str, Any] = Depends(require_auth),
 ) -> dict[str, Any]:
-    cmd = next((c for c in COMMANDS_CATALOG if c["id"] == command_id), None)
-    if not cmd:
+    if command_id not in {c["id"] for c in COMMANDS_CATALOG}:
         raise HTTPException(status_code=404, detail="أمر غير موجود")
-    edition = "premium" if payload.get("edition") == "premium" else "free"
-    guild_id = str(payload.get("guild_id") or "default").strip() or "default"
-    config_obj = {
-        "enabled": bool(payload.get("enabled", True)),
-        "channel_id": str(payload.get("channel_id") or "").strip(),
-        "role_id": str(payload.get("role_id") or "").strip(),
-        "message": str(payload.get("message") or "").strip(),
-    }
+    guild_id = str(payload.get("guild_id") or "").strip()
+    if not guild_id:
+        raise HTTPException(status_code=400, detail="اختر السيرفر أولاً")
+    config_data = payload.get("config")
+    if not isinstance(config_data, dict):
+        config_data = {}
     now = utc_now_iso()
     with get_db() as conn:
         conn.execute(
             """
-            INSERT INTO guild_command_configs (guild_id, command_id, edition, config_json, updated_by, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-            ON CONFLICT(guild_id, command_id, edition) DO UPDATE SET
+            INSERT INTO guild_command_configs (guild_id, command_id, config_json, updated_by, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(guild_id, command_id) DO UPDATE SET
                 config_json = excluded.config_json,
                 updated_by = excluded.updated_by,
                 updated_at = excluded.updated_at
             """,
-            (guild_id, command_id, edition, json.dumps(config_obj, ensure_ascii=False), user["user_id"], now),
+            (guild_id, command_id, json.dumps(config_data, ensure_ascii=False), user["user_id"], now),
         )
-        log_action(conn, user["user_id"], user["username"], "save_command", f"{command_id} ({edition}) @ {guild_id}")
+        log_action(conn, user["user_id"], user["username"], "save_config", f"{command_id} @ {guild_id}")
         conn.commit()
     return {"ok": True, "updated_at": now}
+
+
+@app.post("/api/commands/{command_id}/dispatch")
+async def dispatch_command(
+    command_id: str,
+    payload: dict[str, Any] = Body(...),
+    user: dict[str, Any] = Depends(require_auth),
+) -> dict[str, Any]:
+    if command_id not in {c["id"] for c in COMMANDS_CATALOG}:
+        raise HTTPException(status_code=404, detail="أمر غير موجود")
+    guild_id = str(payload.get("guild_id") or "").strip()
+    if not guild_id:
+        raise HTTPException(status_code=400, detail="اختر السيرفر أولاً")
+    action = str(payload.get("action") or "send_panel").strip()
+    target_channel_id = str(payload.get("target_channel_id") or "").strip()
+    config_data = payload.get("config") if isinstance(payload.get("config"), dict) else {}
+
+    now = utc_now_iso()
+    sent_discord = False
+    discord_error = None
+
+    if target_channel_id and DISCORD_BOT_TOKEN:
+        title = str(payload.get("title") or command_id)
+        desc = str(payload.get("message") or config_data.get("welcome_text") or f"تم إرسال بانل {title} من لوحة أورينا.")
+        async with httpx.AsyncClient(timeout=12.0) as client:
+            r = await client.post(
+                f"https://discord.com/api/channels/{target_channel_id}/messages",
+                headers={"Authorization": f"Bot {DISCORD_BOT_TOKEN}", "Content-Type": "application/json"},
+                json={"embeds": [{"title": title, "description": desc[:4000], "color": 0x2563EB}]},
+            )
+            if r.status_code in (200, 201):
+                sent_discord = True
+            else:
+                discord_error = f"HTTP {r.status_code}"
+
+    status = "sent" if sent_discord else "queued"
+    with get_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO guild_command_configs (guild_id, command_id, config_json, updated_by, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(guild_id, command_id) DO UPDATE SET
+                config_json = excluded.config_json,
+                updated_by = excluded.updated_by,
+                updated_at = excluded.updated_at
+            """,
+            (guild_id, command_id, json.dumps(config_data, ensure_ascii=False), user["user_id"], now),
+        )
+        conn.execute(
+            """
+            INSERT INTO dispatch_queue (guild_id, command_id, action, target_channel_id, payload_json, status, requested_by, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (guild_id, command_id, action, target_channel_id, json.dumps(config_data, ensure_ascii=False), status, user["user_id"], now),
+        )
+        log_action(conn, user["user_id"], user["username"], f"dispatch:{action}", f"{command_id} -> {target_channel_id} ({status})")
+        conn.commit()
+
+    return {"ok": True, "status": status, "sent_discord": sent_discord, "discord_error": discord_error}
+
+
+@app.get("/api/auto-replies")
+def list_auto_replies(guild_id: str = Query(...), user: dict[str, Any] = Depends(require_auth)) -> dict[str, Any]:
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT id, guild_id, trigger_text, reply_text, role_id, created_at FROM auto_replies WHERE guild_id = ? ORDER BY id DESC",
+            (guild_id.strip(),),
+        ).fetchall()
+    return {"items": [dict(r) for r in rows]}
+
+
+@app.post("/api/auto-replies")
+def add_auto_reply(payload: dict[str, Any] = Body(...), user: dict[str, Any] = Depends(require_auth)) -> dict[str, Any]:
+    guild_id = str(payload.get("guild_id") or "").strip()
+    trigger_text = str(payload.get("trigger_text") or "").strip()
+    reply_text = str(payload.get("reply_text") or "").strip()
+    role_id = str(payload.get("role_id") or "").strip()
+    if not guild_id or not trigger_text or not reply_text or not role_id:
+        raise HTTPException(status_code=400, detail="السيرفر والاختصار والرد والرتبة إلزامية")
+    now = utc_now_iso()
+    with get_db() as conn:
+        cur = conn.execute(
+            "INSERT INTO auto_replies (guild_id, trigger_text, reply_text, role_id, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (guild_id, trigger_text, reply_text, role_id, user["user_id"], now),
+        )
+        log_action(conn, user["user_id"], user["username"], "auto_reply_add", f"{trigger_text} @ {guild_id}")
+        conn.commit()
+    return {"ok": True, "id": cur.lastrowid}
+
+
+@app.delete("/api/auto-replies/{reply_id}")
+def delete_auto_reply(reply_id: int, user: dict[str, Any] = Depends(require_auth)) -> dict[str, Any]:
+    with get_db() as conn:
+        row = conn.execute("SELECT id, trigger_text, guild_id FROM auto_replies WHERE id = ?", (reply_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="الرد غير موجود")
+        conn.execute("DELETE FROM auto_replies WHERE id = ?", (reply_id,))
+        log_action(conn, user["user_id"], user["username"], "auto_reply_del", f"{row['trigger_text']} @ {row['guild_id']}")
+        conn.commit()
+    return {"ok": True}
 
 
 @app.post("/api/feedback")
@@ -664,14 +769,14 @@ def submit_feedback(payload: dict[str, Any] = Body(...), user: dict[str, Any] = 
 def admin_stats(user: dict[str, Any] = Depends(require_admin)) -> dict[str, int]:
     with get_db() as conn:
         users_count = conn.execute("SELECT COUNT(*) AS c FROM users").fetchone()["c"]
-        prime_count = conn.execute("SELECT COUNT(*) AS c FROM users WHERE prime_active = 1").fetchone()["c"]
         feedback_count = conn.execute("SELECT COUNT(*) AS c FROM feedback").fetchone()["c"]
         configured_count = conn.execute("SELECT COUNT(*) AS c FROM guild_command_configs").fetchone()["c"]
+        dispatched_count = conn.execute("SELECT COUNT(*) AS c FROM dispatch_queue").fetchone()["c"]
     return {
         "users": users_count,
-        "prime_users": prime_count,
         "feedback": feedback_count,
         "configured_commands": configured_count,
+        "dispatched": dispatched_count,
     }
 
 
@@ -679,41 +784,9 @@ def admin_stats(user: dict[str, Any] = Depends(require_admin)) -> dict[str, int]
 def admin_users(user: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
     with get_db() as conn:
         rows = conn.execute(
-            "SELECT user_id, username, prime_active, prime_expires_at, updated_at FROM users ORDER BY updated_at DESC LIMIT 200"
+            "SELECT user_id, username, updated_at FROM users ORDER BY updated_at DESC LIMIT 200"
         ).fetchall()
     return {"users": [dict(r) for r in rows]}
-
-
-@app.post("/api/admin/prime")
-def admin_prime(payload: dict[str, Any] = Body(...), admin: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
-    user_id = str(payload.get("user_id") or "").strip()
-    if not user_id:
-        raise HTTPException(status_code=400, detail="أدخل User ID")
-    prime = bool(payload.get("prime", True))
-    days = int(payload.get("days") or 0)
-    expires_at = None
-    if prime and days > 0:
-        expires_at = (datetime.now(timezone.utc) + timedelta(days=days)).isoformat()
-    now = utc_now_iso()
-
-    with get_db() as conn:
-        existing = conn.execute("SELECT user_id FROM users WHERE user_id = ?", (user_id,)).fetchone()
-        if existing:
-            conn.execute(
-                "UPDATE users SET prime_active = ?, prime_expires_at = ?, updated_at = ? WHERE user_id = ?",
-                (1 if prime else 0, expires_at, now, user_id),
-            )
-        else:
-            conn.execute(
-                """
-                INSERT INTO users (user_id, username, avatar, prime_active, prime_expires_at, guilds_cache_json, updated_at)
-                VALUES (?, ?, '', ?, ?, '[]', ?)
-                """,
-                (user_id, f"User {user_id}", 1 if prime else 0, expires_at, now),
-            )
-        log_action(conn, admin["user_id"], admin["username"], "prime_toggle", f"{user_id} -> {prime} ({days}d)")
-        conn.commit()
-    return {"ok": True, "user_id": user_id, "prime_active": prime, "prime_expires_at": expires_at}
 
 
 @app.get("/api/admin/logs")
