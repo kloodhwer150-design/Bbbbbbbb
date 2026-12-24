@@ -211,12 +211,17 @@
         </select>
       </div>
       <div class="field">
-        <label>الروم (#)</label>
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <label style="margin:0;">الروم (#)</label>
+          <button id="refreshResBtn" class="icon-btn" type="button" style="padding:4px 10px;font-size:12px;">تحديث 🔄</button>
+        </div>
         <select id="cfgChannelSelect"></select>
+        <input id="cfgChannelManual" placeholder="أو اكتب Channel ID يدوياً إذا لم يظهر" style="margin-top:6px;" />
       </div>
       <div class="field">
         <label>الرتبة (@)</label>
         <select id="cfgRoleSelect"></select>
+        <input id="cfgRoleManual" placeholder="أو اكتب Role ID يدوياً إذا لم تظهر" style="margin-top:6px;" />
       </div>
       <div class="field">
         <label>رسالة / إعداد إضافي</label>
@@ -361,24 +366,38 @@
       }).join("");
     }
 
-    async function loadGuildResources(guildId, selectedChannel = "", selectedRole = "") {
+    async function loadGuildResources(guildId, selectedChannel = "", selectedRole = "", forceRefresh = false) {
       const chSel = $("cfgChannelSelect");
       const rlSel = $("cfgRoleSelect");
       chSel.innerHTML = `<option value="">بدون روم محدد</option>`;
       rlSel.innerHTML = `<option value="">بدون رتبة محددة</option>`;
+      $("cfgChannelManual").value = selectedChannel || "";
+      $("cfgRoleManual").value = selectedRole || "";
       if (!guildId) return;
-      const res = await fetch(`/api/discord/guilds/${encodeURIComponent(guildId)}/resources`, { credentials: "include" });
+
+      const q = forceRefresh ? "?refresh=1" : "";
+      const res = await fetch(`/api/discord/guilds/${encodeURIComponent(guildId)}/resources${q}`, { credentials: "include" });
       if (!res.ok) return;
       const data = await res.json();
+
+      if (!data.bot_configured || data.channels_error || data.roles_error) {
+        $("guildNote").textContent = data.channels_error || data.roles_error || "تأكد من ضبط DISCORD_BOT_TOKEN في Render وأن البوت داخل السيرفر.";
+        $("guildNote").classList.remove("hidden");
+      }
+
       for (const ch of (data.channels || [])) {
-        chSel.insertAdjacentHTML("beforeend", `<option value="${ch.id}"># ${ch.name}</option>`);
+        chSel.insertAdjacentHTML("beforeend", `<option value="${ch.id}">${ch.name}</option>`);
       }
       for (const rl of (data.roles || [])) {
         rlSel.insertAdjacentHTML("beforeend", `<option value="${rl.id}">@ ${rl.name}</option>`);
       }
-      if (selectedChannel) chSel.value = selectedChannel;
-      if (selectedRole) rlSel.value = selectedRole;
+      if (selectedChannel && [...chSel.options].some((o) => o.value === selectedChannel)) chSel.value = selectedChannel;
+      if (selectedRole && [...rlSel.options].some((o) => o.value === selectedRole)) rlSel.value = selectedRole;
     }
+
+    $("cfgChannelSelect").onchange = () => { if ($("cfgChannelSelect").value) $("cfgChannelManual").value = $("cfgChannelSelect").value; };
+    $("cfgRoleSelect").onchange = () => { if ($("cfgRoleSelect").value) $("cfgRoleManual").value = $("cfgRoleSelect").value; };
+    $("refreshResBtn").onclick = () => loadGuildResources($("cfgGuildSelect").value, $("cfgChannelManual").value, $("cfgRoleManual").value, true);
 
     async function loadCommandConfig() {
       if (!activeCmd) return;
@@ -419,6 +438,8 @@
         $("cmdMsg").className = "msg err";
         return;
       }
+      const channelId = ($("cfgChannelManual").value || "").trim() || $("cfgChannelSelect").value;
+      const roleId = ($("cfgRoleManual").value || "").trim() || $("cfgRoleSelect").value;
       const res = await fetch(`/api/commands/${activeCmd.id}/config`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -427,8 +448,8 @@
           guild_id: guildId,
           edition,
           enabled: $("cfgEnabled").value === "1",
-          channel_id: $("cfgChannelSelect").value,
-          role_id: $("cfgRoleSelect").value,
+          channel_id: channelId,
+          role_id: roleId,
           message: $("cfgMessage").value,
         }),
       });
