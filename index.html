@@ -98,6 +98,7 @@
       border-radius: 11px; padding: 10px 12px; font: inherit;
     }
     textarea { min-height: 96px; resize: vertical; }
+    .note { font-size: 12px; color: #fbbf24; margin-bottom: 10px; }
     .msg { font-size: 13px; margin-top: 8px; min-height: 18px; }
     .ok { color: var(--ok); }
     .err { color: var(--err); }
@@ -182,10 +183,13 @@
 
     <div id="cmdView" class="section hidden">
       <h2 id="cmdTitle" class="section-title">إعداد الأمر</h2>
+      <div id="guildNote" class="note hidden"></div>
+
       <div class="field">
-        <label>Guild ID / اسم السيرفر</label>
-        <input id="cfgGuild" value="default" />
+        <label>السيرفر (المملوك أو رتبة عالية)</label>
+        <select id="cfgGuildSelect"></select>
       </div>
+
       <div class="field">
         <label>الحالة</label>
         <select id="cfgEnabled">
@@ -193,18 +197,22 @@
           <option value="0">معطل ⛔</option>
         </select>
       </div>
+
       <div class="field">
-        <label>Channel ID</label>
-        <input id="cfgChannel" placeholder="123456789012345678" />
+        <label>الروم (#)</label>
+        <select id="cfgChannelSelect"></select>
       </div>
+
       <div class="field">
-        <label>Role ID</label>
-        <input id="cfgRole" placeholder="123456789012345678" />
+        <label>الرتبة (@)</label>
+        <select id="cfgRoleSelect"></select>
       </div>
+
       <div class="field">
         <label>رسالة / إعداد إضافي</label>
         <textarea id="cfgMessage" placeholder="اكتب نص الترحيب أو التذكرة أو الإعلان..."></textarea>
       </div>
+
       <button id="saveCmdBtn" class="btn btn-blue" type="button">حفظ الإعدادات</button>
       <div id="cmdMsg" class="msg"></div>
     </div>
@@ -265,6 +273,7 @@
     let auth = { authenticated: false, is_admin: false, prime_active: false };
     let edition = "standard";
     let activeCmd = null;
+    let guildsCache = [];
 
     function openDrawer(open) {
       $("drawer").classList.toggle("open", open);
@@ -295,37 +304,113 @@
       });
     }
 
+    async function loadGuilds() {
+      const res = await fetch("/api/discord/guilds", { credentials: "include" });
+      if (!res.ok) return;
+      const data = await res.json();
+      guildsCache = data.guilds || [];
+      const sel = $("cfgGuildSelect");
+      if (!guildsCache.length) {
+        sel.innerHTML = `<option value="">لا توجد سيرفرات تملك فيها ملكية أو رتبة عالية</option>`;
+        return;
+      }
+      sel.innerHTML = guildsCache.map((g) => {
+        const botTag = g.bot_present === false ? " (البوت غير مضاف)" : "";
+        return `<option value="${g.id}">${g.name} — ${g.role_label}${botTag}</option>`;
+      }).join("");
+    }
+
+    async function loadGuildResources(guildId, selectedChannel = "", selectedRole = "") {
+      const chSel = $("cfgChannelSelect");
+      const rlSel = $("cfgRoleSelect");
+      chSel.innerHTML = `<option value="">بدون روم محدد</option>`;
+      rlSel.innerHTML = `<option value="">بدون رتبة محددة</option>`;
+      if (!guildId) return;
+
+      const res = await fetch(`/api/discord/guilds/${encodeURIComponent(guildId)}/resources`, { credentials: "include" });
+      if (!res.ok) return;
+      const data = await res.json();
+
+      for (const ch of (data.channels || [])) {
+        const opt = document.createElement("option");
+        opt.value = ch.id;
+        opt.textContent = `# ${ch.name}`;
+        chSel.appendChild(opt);
+      }
+      for (const rl of (data.roles || [])) {
+        const opt = document.createElement("option");
+        opt.value = rl.id;
+        opt.textContent = `@ ${rl.name}`;
+        rlSel.appendChild(opt);
+      }
+      if (selectedChannel) {
+        if (![...chSel.options].some((o) => o.value === selectedChannel)) {
+          chSel.insertAdjacentHTML("beforeend", `<option value="${selectedChannel}"># ${selectedChannel}</option>`);
+        }
+        chSel.value = selectedChannel;
+      }
+      if (selectedRole) {
+        if (![...rlSel.options].some((o) => o.value === selectedRole)) {
+          rlSel.insertAdjacentHTML("beforeend", `<option value="${selectedRole}">@ ${selectedRole}</option>`);
+        }
+        rlSel.value = selectedRole;
+      }
+    }
+
+    async function loadCommandConfig() {
+      if (!activeCmd) return;
+      const guildId = $("cfgGuildSelect").value;
+      const g = guildsCache.find((x) => x.id === guildId);
+      const note = $("guildNote");
+      if (g && g.bot_present === false) {
+        note.textContent = "البوت غير مضاف لهذا السيرفر بعد — أضفه من زر (إضافة البوت) لتظهر الرومات والرتب تلقائياً.";
+        note.classList.remove("hidden");
+      } else {
+        note.classList.add("hidden");
+      }
+
+      if (!guildId) return;
+      const res = await fetch(`/api/commands/${activeCmd.id}/config?guild_id=${encodeURIComponent(guildId)}&edition=${edition}`, { credentials: "include" });
+      let cfg = { enabled: true, channel_id: "", role_id: "", message: "" };
+      if (res.ok) {
+        const data = await res.json();
+        cfg = data.config || cfg;
+      }
+      $("cfgEnabled").value = cfg.enabled === false ? "0" : "1";
+      $("cfgMessage").value = cfg.message || "";
+      await loadGuildResources(guildId, cfg.channel_id || "", cfg.role_id || "");
+    }
+
+    $("cfgGuildSelect").onchange = loadCommandConfig;
+
     async function openCommand(cmd) {
       if (!auth.authenticated) return alert("سجّل دخولك عبر Discord أولاً.");
       activeCmd = cmd;
       $("cmdTitle").textContent = `${cmd.num}. ${cmd.icon} ${cmd.title} (${edition === "premium" ? "بريميوم" : "عادية"})`;
       $("cmdMsg").textContent = "";
       showView("cmdView");
-      try {
-        const res = await fetch(`/api/commands/${cmd.id}/config?guild_id=${encodeURIComponent($("cfgGuild").value || "default")}&edition=${edition}`, { credentials: "include" });
-        if (res.ok) {
-          const data = await res.json();
-          const cfg = data.config || {};
-          $("cfgEnabled").value = cfg.enabled === false ? "0" : "1";
-          $("cfgChannel").value = cfg.channel_id || "";
-          $("cfgRole").value = cfg.role_id || "";
-          $("cfgMessage").value = cfg.message || "";
-        }
-      } catch {}
+      if (!guildsCache.length) await loadGuilds();
+      await loadCommandConfig();
     }
 
     $("saveCmdBtn").onclick = async () => {
       if (!activeCmd) return;
+      const guildId = $("cfgGuildSelect").value;
+      if (!guildId) {
+        $("cmdMsg").textContent = "اختر سيرفراً أولاً.";
+        $("cmdMsg").className = "msg err";
+        return;
+      }
       const res = await fetch(`/api/commands/${activeCmd.id}/config`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
         body: JSON.stringify({
-          guild_id: $("cfgGuild").value || "default",
+          guild_id: guildId,
           edition,
           enabled: $("cfgEnabled").value === "1",
-          channel_id: $("cfgChannel").value,
-          role_id: $("cfgRole").value,
+          channel_id: $("cfgChannelSelect").value,
+          role_id: $("cfgRoleSelect").value,
           message: $("cfgMessage").value,
         }),
       });
@@ -440,7 +525,9 @@
         $("guestActions").classList.add("hidden");
         $("authActions").classList.remove("hidden");
         $("adminMenu").classList.toggle("hidden", !auth.is_admin);
+        await loadGuilds();
       } else {
+        guildsCache = [];
         $("sessionText").textContent = "غير مسجل دخول";
         $("guestActions").classList.remove("hidden");
         $("authActions").classList.add("hidden");
