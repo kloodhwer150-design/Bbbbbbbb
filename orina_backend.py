@@ -17,24 +17,20 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 APP_NAME = "ORINA BOT"
 DB_PATH = Path(os.getenv("ORINA_DB_PATH", "orina_dashboard.db"))
 SESSION_COOKIE = "orina_session"
+TOKEN_COOKIE = "orina_discord_token"
 
 DISCORD_CLIENT_ID = os.getenv("DISCORD_CLIENT_ID", "").strip()
 DISCORD_CLIENT_SECRET = os.getenv("DISCORD_CLIENT_SECRET", "").strip()
 DISCORD_REDIRECT_URI = os.getenv("DISCORD_REDIRECT_URI", "").strip()
+DISCORD_BOT_TOKEN = os.getenv("DISCORD_BOT_TOKEN", "").strip()
 SESSION_SECRET = os.getenv("SESSION_SECRET", "change-me-in-render-env").strip()
 FRONTEND_URL = os.getenv("FRONTEND_URL", "").strip()
 
-ADMIN_IDS = {
-    x.strip()
-    for x in os.getenv("ADMIN_IDS", "").split(",")
-    if x.strip()
-}
+ADMIN_IDS = {x.strip() for x in os.getenv("ADMIN_IDS", "").split(",") if x.strip()}
+ALLOWED_ORIGINS = [x.strip() for x in os.getenv("ALLOWED_ORIGINS", "").split(",") if x.strip()]
 
-ALLOWED_ORIGINS = [
-    x.strip()
-    for x in os.getenv("ALLOWED_ORIGINS", "").split(",")
-    if x.strip()
-]
+ADMINISTRATOR = 0x8
+MANAGE_GUILD = 0x20
 
 COMMANDS_CATALOG = [
     {"id": "verify", "num": 1, "title": "التفعيل", "icon": "✅", "premium": False},
@@ -133,21 +129,23 @@ def log_action(conn: sqlite3.Connection, actor_id: str, actor_name: str, action:
     )
 
 
-def sign_session(user_id: str) -> str:
-    exp = int(time.time()) + 60 * 60 * 24 * 7
-    payload = f"{user_id}.{exp}"
+def _sign_value(kind: str, raw: str, ttl_seconds: int) -> str:
+    exp = int(time.time()) + ttl_seconds
+    payload = f"{kind}.{raw}.{exp}"
     sig = hmac.new(SESSION_SECRET.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
     return f"{payload}.{sig}"
 
 
-def verify_session(token: str | None) -> str | None:
+def _verify_value(kind: str, token: str | None) -> str | None:
     if not token:
         return None
     parts = token.split(".")
-    if len(parts) != 3:
+    if len(parts) != 4:
         return None
-    user_id, exp_str, sig = parts
-    payload = f"{user_id}.{exp_str}"
+    t_kind, raw, exp_str, sig = parts
+    if t_kind != kind:
+        return None
+    payload = f"{t_kind}.{raw}.{exp_str}"
     expected = hmac.new(SESSION_SECRET.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(sig, expected):
         return None
@@ -156,7 +154,23 @@ def verify_session(token: str | None) -> str | None:
             return None
     except ValueError:
         return None
-    return user_id
+    return raw
+
+
+def sign_session(user_id: str) -> str:
+    return _sign_value("uid", user_id, 60 * 60 * 24 * 7)
+
+
+def verify_session(token: str | None) -> str | None:
+    return _verify_value("uid", token)
+
+
+def sign_oauth_token(access_token: str) -> str:
+    return _sign_value("tok", access_token, 60 * 60 * 24 * 7)
+
+
+def verify_oauth_token(token: str | None) -> str | None:
+    return _verify_value("tok", token)
 
 
 def is_prime_valid(row: sqlite3.Row) -> bool:
@@ -235,7 +249,7 @@ def discord_login(request: Request) -> RedirectResponse:
         {
             "client_id": DISCORD_CLIENT_ID,
             "response_type": "code",
-            "scope": "identify",
+            "scope": "identify guilds",
             "redirect_uri": redirect_uri,
             "prompt": "consent",
         }
@@ -262,7 +276,7 @@ async def discord_callback(request: Request, code: str = "") -> RedirectResponse
         )
         if token_resp.status_code != 200:
             raise HTTPException(status_code=400, detail="فشل تبادل رمز Discord")
-        access_token = token_resp.json().get("access_token")
+        access_token = token_resp.json().get("access_token", "")
         me_resp = await client.get(
             "https://discord.com/api/users/@me",
             headers={"Authorization": f"Bearer {access_token}"},
@@ -293,15 +307,26 @@ async def discord_callback(request: Request, code: str = "") -> RedirectResponse
 
     target = FRONTEND_URL or "/"
     resp = RedirectResponse(target)
+    secure_cookie = request.url.scheme == "https"
     resp.set_cookie(
         key=SESSION_COOKIE,
         value=sign_session(user_id),
         httponly=True,
         samesite="lax",
-        secure=request.url.scheme == "https",
+        secure=secure_cookie,
         max_age=60 * 60 * 24 * 7,
         path="/",
     )
+    if access_token:
+        resp.set_cookie(
+            key=TOKEN_COOKIE,
+            value=sign_oauth_token(access_token),
+            httponly=True,
+            samesite="lax",
+            secure=secure_cookie,
+            max_age=60 * 60 * 24 * 7,
+            path="/",
+        )
     return resp
 
 
@@ -312,6 +337,7 @@ def logout(response: Response, user: dict[str, Any] | None = Depends(get_current
             log_action(conn, user["user_id"], user["username"], "logout", "Session closed")
             conn.commit()
     response.delete_cookie(SESSION_COOKIE, path="/")
+    response.delete_cookie(TOKEN_COOKIE, path="/")
     return {"ok": True}
 
 
@@ -322,20 +348,101 @@ def auth_me(user: dict[str, Any] | None = Depends(get_current_user)) -> dict[str
     return {"authenticated": True, **user}
 
 
+@app.get("/api/discord/guilds")
+async def discord_guilds(request: Request, user: dict[str, Any] = Depends(require_auth)) -> dict[str, Any]:
+    oauth_token = verify_oauth_token(request.cookies.get(TOKEN_COOKIE))
+    if not oauth_token:
+        return {"guilds": [], "needs_relogin": True}
+
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        r = await client.get(
+            "https://discord.com/api/users/@me/guilds",
+            headers={"Authorization": f"Bearer {oauth_token}"},
+        )
+        if r.status_code != 200:
+            return {"guilds": [], "needs_relogin": True}
+        raw_guilds = r.json()
+
+        bot_guild_ids: set[str] = set()
+        if DISCORD_BOT_TOKEN:
+            br = await client.get(
+                "https://discord.com/api/users/@me/guilds",
+                headers={"Authorization": f"Bot {DISCORD_BOT_TOKEN}"},
+            )
+            if br.status_code == 200:
+                bot_guild_ids = {str(g.get("id")) for g in br.json()}
+
+    guilds = []
+    for g in raw_guilds:
+        perms = int(g.get("permissions", 0))
+        is_owner = bool(g.get("owner"))
+        is_high_rank = is_owner or bool(perms & ADMINISTRATOR) or bool(perms & MANAGE_GUILD)
+        if not is_high_rank:
+            continue
+        gid = str(g["id"])
+        role_label = "مالك السيرفر 👑" if is_owner else ("إدارة عليا 🛡️" if (perms & ADMINISTRATOR) else "إدارة ⚙️")
+        guilds.append(
+            {
+                "id": gid,
+                "name": str(g.get("name") or gid),
+                "icon": g.get("icon"),
+                "owner": is_owner,
+                "role_label": role_label,
+                "bot_present": (gid in bot_guild_ids) if DISCORD_BOT_TOKEN else None,
+            }
+        )
+    guilds.sort(key=lambda x: (not x["owner"], x["name"]))
+    return {"guilds": guilds, "needs_relogin": False}
+
+
+@app.get("/api/discord/guilds/{guild_id}/resources")
+async def discord_guild_resources(guild_id: str, user: dict[str, Any] = Depends(require_auth)) -> dict[str, Any]:
+    if not DISCORD_BOT_TOKEN:
+        return {"bot_configured": False, "channels": [], "roles": []}
+
+    headers = {"Authorization": f"Bot {DISCORD_BOT_TOKEN}"}
+    channels = []
+    roles = []
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        ch_resp = await client.get(f"https://discord.com/api/guilds/{guild_id}/channels", headers=headers)
+        if ch_resp.status_code == 200:
+            for ch in ch_resp.json():
+                if ch.get("type") in (0, 5, 15):  # text, announcement, forum
+                    channels.append(
+                        {
+                            "id": str(ch["id"]),
+                            "name": str(ch.get("name") or ch["id"]),
+                            "type": ch.get("type"),
+                            "position": ch.get("position", 0),
+                        }
+                    )
+            channels.sort(key=lambda x: (x["position"], x["name"]))
+
+        role_resp = await client.get(f"https://discord.com/api/guilds/{guild_id}/roles", headers=headers)
+        if role_resp.status_code == 200:
+            for rl in role_resp.json():
+                if str(rl.get("name")) == "@everyone":
+                    continue
+                roles.append(
+                    {
+                        "id": str(rl["id"]),
+                        "name": str(rl.get("name") or rl["id"]),
+                        "position": rl.get("position", 0),
+                    }
+                )
+            roles.sort(key=lambda x: (-x["position"], x["name"]))
+
+    return {"bot_configured": True, "channels": channels, "roles": roles}
+
+
 @app.get("/api/prime/status")
 def prime_status(user: dict[str, Any] = Depends(require_auth)) -> dict[str, Any]:
-    return {
-        "prime": user["prime_active"],
-        "prime_expires_at": user["prime_expires_at"],
-    }
+    return {"prime": user["prime_active"], "prime_expires_at": user["prime_expires_at"]}
 
 
 @app.get("/api/commands")
 def list_commands(user: dict[str, Any] | None = Depends(get_current_user)) -> dict[str, Any]:
-    return {
-        "commands": COMMANDS_CATALOG,
-        "prime_active": bool(user and user["prime_active"]),
-    }
+    return {"commands": COMMANDS_CATALOG, "prime_active": bool(user and user["prime_active"])}
 
 
 @app.get("/api/commands/{command_id}/config")
