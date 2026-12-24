@@ -41,6 +41,7 @@ BOT_STATS_STORES: Dict[str, Dict[str, Any]] = {
         "guilds_count": 0,
         "members_count": 0,
         "updated_at": 0.0,
+        "last_poll_at": 0.0,
     },
     "premium": {
         "edition": "premium",
@@ -48,6 +49,7 @@ BOT_STATS_STORES: Dict[str, Dict[str, Any]] = {
         "guilds_count": 0,
         "members_count": 0,
         "updated_at": 0.0,
+        "last_poll_at": 0.0,
     },
 }
 
@@ -55,6 +57,31 @@ _CMD_SEQ = 0
 _LAST_DISCORD_SYNC: Dict[str, float] = {"standard": 0.0, "premium": 0.0}
 
 HIGH_PERM_MASK = (1 << 3) | (1 << 5) | (1 << 4) | (1 << 28) | (1 << 2) | (1 << 1)
+
+COMMAND_ALIASES: Dict[str, str] = {
+    "verify": "verify_panel",
+    "verify_panel": "verify_panel",
+    "verify_setup": "verify_panel",
+    "id_panel": "id_panel",
+    "identity": "id_panel",
+    "welcome_panel": "welcome_panel",
+    "welcome": "welcome_panel",
+    "16_ticket_panel": "16_ticket_panel",
+    "ticket_panel": "16_ticket_panel",
+    "ticket_panel_16": "16_ticket_panel",
+    "05_bank_panel": "05_bank_panel",
+    "bank_panel": "05_bank_panel",
+    "07_payment_panel": "07_payment_panel",
+    "payment_panel": "07_payment_panel",
+    "payment_panel_07": "07_payment_panel",
+    "interior_fines_panel": "interior_fines_panel",
+    "interior_panel": "interior_fines_panel",
+    "08_phone_panel": "08_phone_panel",
+    "phone_panel": "08_phone_panel",
+    "17_announce_panel": "17_announce_panel",
+    "announce_panel": "17_announce_panel",
+    "bot_avatar": "bot_avatar",
+}
 
 
 def _clean_env(name: str, default: str = "") -> str:
@@ -89,7 +116,8 @@ DISCORD_REDIRECT_URI = _normalize_redirect_uri(
     or "https://aurina-dashboardd.onrender.com/auth/discord/callback"
 )
 FRONTEND_REDIRECT_URL = _clean_env("FRONTEND_REDIRECT_URL") or "https://aurina-dashboardd.onrender.com/"
-OWNER_MENU_TITLE = (os.getenv("OWNER_MENU_TITLE") or "").strip()
+OWNER_NAME = (os.getenv("OWNER_NAME") or "أبو سعد").strip()
+OWNER_MENU_TITLE = (os.getenv("OWNER_MENU_TITLE") or f"قائمة {OWNER_NAME} 🤖").strip()
 ADMIN_USER_IDS = {
     x.strip()
     for x in (os.getenv("ADMIN_USER_IDS") or os.getenv("ADMIN_IDS") or "").split(",")
@@ -236,6 +264,7 @@ async def _sync_guilds_from_discord_bot(edition: str = "standard", force: bool =
                 }
             BOT_STATS_STORES[ed].update({
                 "edition": ed,
+                "bot_name": "ORINA PRIME" if ed == "premium" else "ORINA BOT",
                 "guilds_count": len(guilds),
                 "members_count": total_members or int(BOT_STATS_STORES[ed].get("members_count") or 0),
                 "updated_at": now,
@@ -325,7 +354,7 @@ def _verify_bot_secret(request: Request, edition: str = "standard") -> None:
     candidates = (
         [s for s in (PREMIUM_BOT_SYNC_SECRET, BOT_SYNC_SECRET) if s]
         if ed == "premium"
-        else [s for s in (BOT_SYNC_SECRET,) if s]
+        else [s for s in (BOT_SYNC_SECRET, PREMIUM_BOT_SYNC_SECRET) if s]
     )
     if not candidates:
         return
@@ -493,7 +522,7 @@ async def auth_discord_callback(code: Optional[str] = None, state: Optional[str]
             raise HTTPException(status_code=400, detail="فشل تبادل رمز Discord")
         access_token = token_res.json().get("access_token")
         user_res = await client.get(
-            "https://discord.com/api/users/@me",
+            "https://discord.com/api/v10/users/@me",
             headers={"Authorization": f"Bearer {access_token}"},
         )
         if user_res.status_code != 200:
@@ -501,7 +530,7 @@ async def auth_discord_callback(code: Optional[str] = None, state: Optional[str]
         user = user_res.json()
 
         guilds_res = await client.get(
-            "https://discord.com/api/users/@me/guilds",
+            "https://discord.com/api/v10/users/@me/guilds",
             headers={"Authorization": f"Bearer {access_token}"},
         )
         user_guilds = guilds_res.json() if guilds_res.status_code == 200 else []
@@ -572,7 +601,8 @@ def auth_me(request: Request):
         "user_id": uid,
         "username": sess["username"],
         "is_admin": is_admin,
-        "owner_menu_title": OWNER_MENU_TITLE or f"قائمة {sess['username']} 🤖",
+        "owner_name": OWNER_NAME,
+        "owner_menu_title": OWNER_MENU_TITLE,
         "prime": _is_prime_user(uid),
         "prime_plan": entry.get("plan_label") if entry else ("دائم 💎" if uid in PRIME_USER_IDS else ""),
         "prime_expires_at": entry.get("expires_iso") if entry else "",
@@ -768,6 +798,7 @@ def bot_guild_data(payload: GuildMetaPayload, request: Request):
 def bot_poll(request: Request, edition: str = "standard"):
     ed = _normalize_edition(edition)
     _verify_bot_secret(request, edition=ed)
+    BOT_STATS_STORES[ed]["last_poll_at"] = time.time()
     pending = [c for c in COMMAND_QUEUES[ed] if not c.get("acked")]
     return {"edition": ed, "commands": pending[:25]}
 
@@ -791,17 +822,21 @@ def bot_ack(payload: BotAckPayload, request: Request, edition: str = "standard")
 def bot_respond(payload: BotRespondPayload, request: Request, edition: str = "standard"):
     ed = _normalize_edition(payload.edition or edition)
     _verify_bot_secret(request, edition=ed)
+    cmd_id = str(payload.command_id).strip()
     resp_obj = {
         "ok": payload.ok,
         "message": payload.message,
         "edition": ed,
         "ts": time.time(),
     }
-    COMMAND_RESPONSES[ed][str(payload.command_id)] = resp_obj
-    for c in COMMAND_QUEUES[ed]:
-        if c["id"] == str(payload.command_id):
-            c["acked"] = True
-            c["last_response"] = resp_obj
+    COMMAND_RESPONSES[ed][cmd_id] = resp_obj
+    other = "standard" if ed == "premium" else "premium"
+    COMMAND_RESPONSES[other][cmd_id] = resp_obj
+    for queue_ed in (ed, other):
+        for c in COMMAND_QUEUES[queue_ed]:
+            if c["id"] == cmd_id:
+                c["acked"] = True
+                c["last_response"] = resp_obj
     save_state()
     return {"ok": True, "edition": ed}
 
@@ -809,16 +844,19 @@ def bot_respond(payload: BotRespondPayload, request: Request, edition: str = "st
 @router.get("/api/dashboard/command/{command_id}/status")
 def get_command_status(command_id: str, edition: str = "standard", session: Dict[str, Any] = Depends(_get_session_dep)):
     ed = _normalize_edition(edition)
-    resp = (
-        COMMAND_RESPONSES[ed].get(command_id)
-        or COMMAND_RESPONSES["premium"].get(command_id)
-        or COMMAND_RESPONSES["standard"].get(command_id)
+    other = "standard" if ed == "premium" else "premium"
+    resp = COMMAND_RESPONSES[ed].get(command_id) or COMMAND_RESPONSES[other].get(command_id)
+    queued = next((c for c in COMMAND_QUEUES[ed] if c["id"] == command_id), None) or next(
+        (c for c in COMMAND_QUEUES[other] if c["id"] == command_id), None
     )
-    queued = next((c for c in COMMAND_QUEUES[ed] if c["id"] == command_id), None)
+    last_poll = float(BOT_STATS_STORES[ed].get("last_poll_at") or 0.0)
+    bot_polling = (time.time() - last_poll) < 15 if last_poll else False
     return {
         "command_id": command_id,
         "edition": ed,
         "acked": bool(queued.get("acked")) if queued else bool(resp),
+        "bot_polling": bot_polling,
+        "last_poll_age_sec": int(time.time() - last_poll) if last_poll else -1,
         "response": resp,
     }
 
@@ -937,13 +975,7 @@ def _normalize_command_name(cmd: str, data: Dict[str, Any]) -> str:
         mode = (data.get("panel_mode") or "").strip()
         if mode in ("citizen_pay_objection", "payment_panel", "07_payment_panel"):
             return "07_payment_panel"
-    if c in ("payment_panel", "payment_panel_07"):
-        return "07_payment_panel"
-    if c in ("ticket_panel", "ticket_panel_16"):
-        return "16_ticket_panel"
-    if c in ("verify", "verify_setup"):
-        return "verify_panel"
-    return c
+    return COMMAND_ALIASES.get(c, c)
 
 
 def _validate_command_requirements(cmd: str, data: Dict[str, Any]) -> None:
@@ -956,13 +988,13 @@ def _validate_command_requirements(cmd: str, data: Dict[str, Any]) -> None:
             raise HTTPException(status_code=400, detail="تحديد الروم مطلوب")
         if not data.get("role_id"):
             raise HTTPException(status_code=400, detail="تحديد الرتبه مطلوب")
-    elif cmd in ("id_panel", "identity"):
+    elif cmd == "id_panel":
         roles = [r for r in (data.get("roles") or []) if r]
         if not data.get("channel_id"):
             raise HTTPException(status_code=400, detail="اختيار روم الهويه مطلوب")
         if not roles:
             raise HTTPException(status_code=400, detail="اختيار الرتبه التلقائيه 1 الزامي مطلوب")
-    elif cmd in ("welcome_panel", "welcome"):
+    elif cmd == "welcome_panel":
         if not data.get("channel_id"):
             raise HTTPException(status_code=400, detail="اختر الروم داخل السيرفر مطلوب")
         if not data.get("role_id"):
@@ -976,19 +1008,19 @@ def _validate_command_requirements(cmd: str, data: Dict[str, Any]) -> None:
             raise HTTPException(status_code=400, detail="اسم القائمه الاولى الزامي مطلوب")
         if not roles:
             raise HTTPException(status_code=400, detail="رتبه المسؤول الزامي مطلوب")
-    elif cmd in ("05_bank_panel", "bank_panel"):
+    elif cmd == "05_bank_panel":
         if not data.get("service_channel_id") and not data.get("admin_channel_id"):
             raise HTTPException(status_code=400, detail="اختر روم البنك مطلوب")
     elif cmd == "07_payment_panel":
         if not (data.get("citizen_channel_id") or data.get("channel_id")):
             raise HTTPException(status_code=400, detail="اختر روم بانل تسديد واعتراض المخالفات")
-    elif cmd in ("interior_fines_panel", "interior_panel"):
+    elif cmd == "interior_fines_panel":
         if not (data.get("fines_channel_id") or data.get("channel_id")):
             raise HTTPException(status_code=400, detail="اختر روم بانل رصد المخالفات")
-    elif cmd in ("08_phone_panel", "phone_panel"):
+    elif cmd == "08_phone_panel":
         if not data.get("channel_id"):
             raise HTTPException(status_code=400, detail="اختر روم ارسال البانل مطلوب")
-    elif cmd in ("17_announce_panel", "announce_panel"):
+    elif cmd == "17_announce_panel":
         if not data.get("panel_channel_id") and not data.get("announce_channel_id"):
             raise HTTPException(status_code=400, detail="اختر روم الإعلان مطلوب")
 
@@ -1022,6 +1054,10 @@ def enqueue_dashboard_command(payload: DashboardCommandPayload, session: Dict[st
         data["role_id"] = role_id
         data["roles"] = [role_id] if role_id else []
         data["enabled"] = bool(data.get("enabled", True))
+    elif cmd == "id_panel":
+        roles = [str(r).strip() for r in (data.get("roles") or []) if str(r).strip()]
+        data["roles"] = roles
+        data["start_number"] = int(data.get("start_number") or 1000)
     elif cmd == "16_ticket_panel":
         menus = [str(m).strip() for m in (data.get("menus") or data.get("options") or []) if str(m).strip()][:6]
         data["menus"] = menus
@@ -1080,11 +1116,15 @@ app.add_middleware(
 
 @app.get("/health")
 def health():
+    now = time.time()
     return {
         "ok": True,
+        "owner_name": OWNER_NAME,
         "persistence_file": str(STATE_FILE),
         "has_premium_bot_token": bool(PREMIUM_BOT_TOKEN),
         "has_premium_sync_secret": bool(PREMIUM_BOT_SYNC_SECRET),
+        "standard_bot_polling": (now - float(BOT_STATS_STORES["standard"].get("last_poll_at") or 0.0)) < 15,
+        "premium_bot_polling": (now - float(BOT_STATS_STORES["premium"].get("last_poll_at") or 0.0)) < 15,
         "queued_standard": sum(1 for c in COMMAND_QUEUES["standard"] if not c.get("acked")),
         "queued_premium": sum(1 for c in COMMAND_QUEUES["premium"] if not c.get("acked")),
     }
