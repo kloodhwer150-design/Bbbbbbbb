@@ -62,25 +62,36 @@ COMMAND_ALIASES: Dict[str, str] = {
     "verify": "verify_panel",
     "verify_panel": "verify_panel",
     "verify_setup": "verify_panel",
+    "01_set_verify": "verify_panel",
     "id_panel": "id_panel",
     "identity": "id_panel",
+    "02_identity": "id_panel",
     "welcome_panel": "welcome_panel",
     "welcome": "welcome_panel",
+    "03_set_welcome": "welcome_panel",
     "16_ticket_panel": "16_ticket_panel",
     "ticket_panel": "16_ticket_panel",
     "ticket_panel_16": "16_ticket_panel",
+    "05_ticket_panel": "16_ticket_panel",
     "05_bank_panel": "05_bank_panel",
     "bank_panel": "05_bank_panel",
+    "06_bank_panel": "05_bank_panel",
     "07_payment_panel": "07_payment_panel",
     "payment_panel": "07_payment_panel",
     "payment_panel_07": "07_payment_panel",
+    "09_payment_panel": "07_payment_panel",
     "interior_fines_panel": "interior_fines_panel",
     "interior_panel": "interior_fines_panel",
+    "08_violation": "interior_fines_panel",
     "08_phone_panel": "08_phone_panel",
     "phone_panel": "08_phone_panel",
+    "10_phone_panel": "08_phone_panel",
     "17_announce_panel": "17_announce_panel",
     "announce_panel": "17_announce_panel",
+    "15_announce_panel": "17_announce_panel",
     "bot_avatar": "bot_avatar",
+    "prime_bot_avatar": "bot_avatar",
+    "00_set_avatar": "bot_avatar",
 }
 
 
@@ -106,7 +117,7 @@ BOT_SYNC_SECRET = _clean_env("BOT_SYNC_SECRET")
 PREMIUM_BOT_SYNC_SECRET = _clean_env("PREMIUM_BOT_SYNC_SECRET") or BOT_SYNC_SECRET
 DISCORD_BOT_TOKEN = _clean_env("DISCORD_BOT_TOKEN") or _clean_env("BOT_TOKEN")
 PREMIUM_BOT_TOKEN = _clean_env("PREMIUM_BOT_TOKEN") or _clean_env("DISCORD_PREMIUM_BOT_TOKEN")
-SESSION_SECRET = _clean_env("SESSION_SECRET") or BOT_SYNC_SECRET or "change-me-in-prod"
+SESSION_SECRET = _clean_env("SESSION_SECRET") or BOT_SYNC_SECRET or secrets.token_hex(32)
 DISCORD_CLIENT_ID = _clean_env("DISCORD_CLIENT_ID") or _clean_env("CLIENT_ID")
 DISCORD_CLIENT_SECRET = _clean_env("DISCORD_CLIENT_SECRET") or _clean_env("CLIENT_SECRET")
 BOT_CLIENT_ID = _clean_env("BOT_CLIENT_ID") or DISCORD_CLIENT_ID or "1583202191920074794"
@@ -970,7 +981,7 @@ async def get_guild_meta(
 
 
 def _normalize_command_name(cmd: str, data: Dict[str, Any]) -> str:
-    c = (cmd or "").strip().lstrip("/")
+    c = (cmd or "").strip().lower().lstrip("/")
     if c in ("interior_fines_panel", "interior_panel"):
         mode = (data.get("panel_mode") or "").strip()
         if mode in ("citizen_pay_objection", "payment_panel", "07_payment_panel"):
