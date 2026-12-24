@@ -89,6 +89,7 @@ DISCORD_REDIRECT_URI = _normalize_redirect_uri(
     or "https://aurina-dashboardd.onrender.com/auth/discord/callback"
 )
 FRONTEND_REDIRECT_URL = _clean_env("FRONTEND_REDIRECT_URL") or "https://aurina-dashboardd.onrender.com/"
+OWNER_MENU_TITLE = (os.getenv("OWNER_MENU_TITLE") or "").strip()
 ADMIN_USER_IDS = {
     x.strip()
     for x in (os.getenv("ADMIN_USER_IDS") or os.getenv("ADMIN_IDS") or "").split(",")
@@ -560,11 +561,13 @@ def auth_me(request: Request):
         return {"authenticated": False}
     uid = str(sess["user_id"])
     entry = _prime_entry(uid)
+    is_admin = uid in ADMIN_USER_IDS or bool(sess.get("is_admin"))
     return {
         "authenticated": True,
         "user_id": uid,
         "username": sess["username"],
-        "is_admin": bool(sess.get("is_admin")),
+        "is_admin": is_admin,
+        "owner_menu_title": OWNER_MENU_TITLE or f"قائمة {sess['username']} 🤖",
         "prime": _is_prime_user(uid),
         "prime_plan": entry.get("plan_label") if entry else ("دائم 💎" if uid in PRIME_USER_IDS else ""),
         "prime_expires_at": entry.get("expires_iso") if entry else "",
@@ -721,7 +724,9 @@ def bot_stats(payload: BotStatsPayload, request: Request):
 
 
 @router.get("/api/bot/stats")
-async def get_bot_stats(edition: str = "standard"):
+async def get_bot_stats(edition: str = "standard", session: Dict[str, Any] = Depends(_get_session_dep)):
+    if str(session["user_id"]) not in ADMIN_USER_IDS:
+        raise HTTPException(status_code=403, detail="Admins only")
     ed = _normalize_edition(edition)
     await _sync_guilds_from_discord_bot(edition=ed)
     store = _guild_store_for(ed)
@@ -839,10 +844,14 @@ async def list_guilds(edition: str = "standard", session: Dict[str, Any] = Depen
             }
             for gid, meta in store.items()
         ]
-        return {"edition": ed, "guilds": guilds, "reason": ""}
+        return {
+            "edition": ed,
+            "guilds": guilds,
+            "reason": "" if guilds else "لا توجد سيرفرات متزامنة من البوت بعد.",
+        }
 
     allowed = USER_GUILD_ACCESS.get(uid) or {}
-    if not allowed and store:
+    if not allowed:
         return {
             "edition": ed,
             "guilds": [],
@@ -851,13 +860,19 @@ async def list_guilds(edition: str = "standard", session: Dict[str, Any] = Depen
 
     guilds = []
     for gid, info in allowed.items():
+        if store and gid not in store:
+            continue
         meta = store.get(gid) or {}
         guilds.append({
             "id": gid,
             "name": (meta.get("name") or info.get("name") or "").strip() or f"Server {gid}",
             "member_count": int(meta.get("member_count") or 0),
         })
-    return {"edition": ed, "guilds": guilds, "reason": ""}
+    return {
+        "edition": ed,
+        "guilds": guilds,
+        "reason": "" if guilds else "البوت غير موجود في السيرفرات التي تملك صلاحيتها.",
+    }
 
 
 @router.get("/api/guild/{guild_id}/meta")
