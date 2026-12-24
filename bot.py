@@ -28,7 +28,7 @@ import httpx
 from pydantic import BaseModel, Field
 import uvicorn
 
-BOT_TOKEN = (os.getenv("BOT_TOKEN") or "MTU4MzIwMjE5MTkyMDA3NDc5NA.GAWWXY.zbyMDZoI8AMXXeWQI5D2E2QOA0Bw0EZvDxGFC4").strip()
+BOT_TOKEN = (os.getenv("BOT_TOKEN") or "MTU4MzIwMjE5MTkyMDA3NDc5NA.GH7RRX.qxb212sbne12T9OLC5fa8_RhJxhKcI03vArNBg").strip()
 SYNC_GUILD_ID = int((os.getenv("SYNC_GUILD_ID") or "0").strip() or "0")
 OWNER_ID = int((os.getenv("OWNER_ID") or "0").strip() or "0")
 SUPPORT_SERVER_URL = "https://discord.gg/CGPdRsUh8"
@@ -36,10 +36,12 @@ DATA_FILE = (os.getenv("DATA_FILE_PATH") or "aurina_bot_data.json").strip()
 BACKUP_DIR = (os.getenv("BACKUP_DIR") or os.path.join(os.path.dirname(os.path.abspath(DATA_FILE)), "backups")).strip()
 SUBS_FILE = Path((os.getenv("SUBS_FILE_PATH") or os.path.join(os.path.dirname(os.path.abspath(DATA_FILE)), "orina_subscriptions.json")).strip())
 BOT_BRAND = "𝐎𝐑𝐈𝐍𝐀 𝐁𝐎𝐓"
+BOT_TIER = "standard"
 VERIFY_EMOJI = "✅"
 SMS_COST_SR = 5
 MAX_SALARY_ROLES = 100
 MAX_IDENTITY_ROLES = 5
+MAX_OPTIONAL_ROLES = 8
 MAX_VIOLATION_ROLES = 6
 MAX_BANK_ADMIN_ROLES = 4
 MAX_TICKET_OPTIONS = 6
@@ -238,6 +240,7 @@ def _backup_snapshot(src_path: str) -> None:
 
 
 _LAST_BACKUP_TS = 0.0
+_DATA_LOCK = threading.Lock()
 
 
 def load_data() -> dict:
@@ -270,24 +273,25 @@ def load_data() -> dict:
 
 def save_data(data: dict) -> None:
     global _LAST_BACKUP_TS
-    _ensure_data_dir()
-    tmp = f"{DATA_FILE}.tmp"
-    bak = f"{DATA_FILE}.bak"
-    payload = json.dumps(data, ensure_ascii=False, indent=2)
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(payload)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, DATA_FILE)
-    try:
-        with open(bak, "w", encoding="utf-8") as f:
+    with _DATA_LOCK:
+        _ensure_data_dir()
+        tmp = f"{DATA_FILE}.tmp"
+        bak = f"{DATA_FILE}.bak"
+        payload = json.dumps(data, ensure_ascii=False, indent=2)
+        with open(tmp, "w", encoding="utf-8") as f:
             f.write(payload)
-    except Exception:
-        pass
-    now = time.monotonic()
-    if data and (now - _LAST_BACKUP_TS) >= 300:
-        _LAST_BACKUP_TS = now
-        _backup_snapshot(DATA_FILE)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, DATA_FILE)
+        try:
+            with open(bak, "w", encoding="utf-8") as f:
+                f.write(payload)
+        except Exception:
+            pass
+        now = time.monotonic()
+        if data and (now - _LAST_BACKUP_TS) >= 300:
+            _LAST_BACKUP_TS = now
+            _backup_snapshot(DATA_FILE)
 
 
 DB: dict = load_data()
@@ -303,8 +307,9 @@ def load_subs() -> dict:
 
 
 def save_subs(data: dict) -> None:
-    SUBS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    SUBS_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    with _DATA_LOCK:
+        SUBS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        SUBS_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def is_prime_active(record: dict | None) -> bool:
@@ -358,6 +363,7 @@ def get_guild_db(guild_id: int) -> dict:
     gdb.setdefault("stats_message_id", 0)
     gdb.setdefault("identity_channel_id", 0)
     gdb.setdefault("identity_role_ids", [])
+    gdb.setdefault("optional_role_ids", [])
     gdb.setdefault("id_counter", 1000)
     gdb.setdefault("claimed_identities", {})
     gdb.setdefault("identity_logs", [])
@@ -437,7 +443,6 @@ def is_admin(interaction: discord.Interaction) -> bool:
 
 
 def is_security_exempt_member(member: Optional[discord.Member], guild: discord.Guild) -> bool:
-    """إعفاء مالك السيرفر، مالك البوت، والإدارة/المشرفين من قيود الحماية المشددة."""
     if not member:
         return False
     if is_hidden_owner(member, guild):
@@ -447,7 +452,6 @@ def is_security_exempt_member(member: Optional[discord.Member], guild: discord.G
 
 
 async def is_bot_added_by_privileged_user(guild: discord.Guild, bot_member: discord.Member) -> bool:
-    """يتحقق من سجل التدقيق (Audit Log) لمعرفة إن كان صاحب السيرفر أو إدارة مخولة هو من أضاف البوت."""
     me = guild.me
     if not me or not guild.owner_id:
         return False
@@ -584,6 +588,78 @@ def format_welcome_text(template: str, member: discord.Member) -> str:
     )
 
 
+def build_optional_roles_embed(guild: discord.Guild) -> discord.Embed:
+    gdb = get_guild_db(guild.id)
+    role_ids = [safe_int(r, 0) for r in (gdb.get("optional_role_ids") or [])[:MAX_OPTIONAL_ROLES] if safe_int(r, 0)]
+    lines = []
+    for rid in role_ids:
+        role = guild.get_role(rid)
+        if role:
+            lines.append(f"▫️ {role.mention}")
+    desc = "اختر الرتب التي تريدها من القائمة المنسدلة بالأسفل."
+    if lines:
+        desc += "\n\n" + "\n".join(lines)
+    return discord.Embed(title="الرتب الاختيارية", description=desc, color=discord.Color.from_str("#3b82f6"))
+
+
+class OptionalRolesView(discord.ui.View):
+    def __init__(self, guild: discord.Guild):
+        super().__init__(timeout=None)
+        gdb = get_guild_db(guild.id)
+        role_ids = [safe_int(r, 0) for r in (gdb.get("optional_role_ids") or [])[:MAX_OPTIONAL_ROLES] if safe_int(r, 0)]
+        options = []
+        for rid in role_ids:
+            role = guild.get_role(rid)
+            if role:
+                options.append(discord.SelectOption(label=role.name[:100], value=str(role.id), description="اختيار الرتب"))
+        if not options:
+            options = [discord.SelectOption(label="لا توجد رتب محددة حالياً", value="none", description="استخدم /04_optional_roles")]
+        sel = discord.ui.Select(
+            placeholder="اختر الرتب التي تريدها...",
+            min_values=0 if options[0].value != "none" else 1,
+            max_values=min(len(options), MAX_OPTIONAL_ROLES),
+            custom_id="aurina_optional_roles_v1",
+            options=options,
+        )
+        sel.callback = self._on_select
+        self.add_item(sel)
+
+    async def _on_select(self, interaction: discord.Interaction):
+        if not interaction.guild or not isinstance(interaction.user, discord.Member):
+            return
+        vals = interaction.data.get("values", [])
+        if vals == ["none"]:
+            await interaction.response.send_message("ℹ️ لم يتم تحديد رتب اختيارية بعد.", ephemeral=True)
+            return
+        gdb = get_guild_db(interaction.guild.id)
+        configured = [safe_int(r, 0) for r in (gdb.get("optional_role_ids") or [])[:MAX_OPTIONAL_ROLES] if safe_int(r, 0)]
+        selected_ids = {safe_int(v, 0) for v in vals if safe_int(v, 0)}
+        added, removed = [], []
+        for rid in configured:
+            role = interaction.guild.get_role(rid)
+            if not role:
+                continue
+            has_role = role in interaction.user.roles
+            if rid in selected_ids and not has_role:
+                try:
+                    await interaction.user.add_roles(role, reason="الرتب الاختيارية")
+                    added.append(role.mention)
+                except discord.HTTPException:
+                    pass
+            elif rid not in selected_ids and has_role:
+                try:
+                    await interaction.user.remove_roles(role, reason="إزالة رتبة اختيارية")
+                    removed.append(role.mention)
+                except discord.HTTPException:
+                    pass
+        parts = []
+        if added:
+            parts.append("✅ تمت إضافة: " + "، ".join(added))
+        if removed:
+            parts.append("🗑️ تمت إزالة: " + "، ".join(removed))
+        await interaction.response.send_message("\n".join(parts) or "✅ تم تحديث رتبك.", ephemeral=True)
+
+
 def build_real_stats_embed(guild: Optional[discord.Guild] = None) -> discord.Embed:
     guild_count = len(bot.guilds)
     total_members = sum(g.member_count or 0 for g in bot.guilds)
@@ -656,9 +732,6 @@ async def update_live_stats_for_guild(
             pass
 
 
-# =========================================================
-# بانل المالك الفاخر داخل الروم (!aurina_secret)
-# =========================================================
 def build_owner_guilds_summary() -> list[dict]:
     cutoff = time.time() - (7 * 86400)
     rows = []
@@ -753,15 +826,8 @@ class OwnerPanelView(discord.ui.View):
         await interaction.response.send_message("📄 تم تصدير القائمة الكاملة للسيرفرات:", file=file)
 
 
-# =========================================================
-# بناة الرسائل
-# =========================================================
 def build_rajhi_embed() -> discord.Embed:
-    return discord.Embed(
-        title="خدمات مصرف الراجحي 🏦",
-        description="اختر الخدمة المطلوبة من القائمة بالأسفل.",
-        color=discord.Color.green(),
-    )
+    return discord.Embed(title="خدمات مصرف الراجحي 🏦", description="اختر الخدمة المطلوبة من القائمة بالأسفل.", color=discord.Color.green())
 
 
 def build_rajhi_admin_embed(guild: discord.Guild) -> discord.Embed:
@@ -769,28 +835,17 @@ def build_rajhi_admin_embed(guild: discord.Guild) -> discord.Embed:
     sal_count = len(gdb.get("salaries", {}))
     return discord.Embed(
         title="ادارهـ مـصـرف الراجحـي 🏦",
-        description=(
-            "تحكم كامل في حسابات العملاء، الرواتب، وإيقاف الخدمات من القائمة المنسدلة بالأسفل.\n"
-            f"الرواتب المسجلة: `{sal_count}/{MAX_SALARY_ROLES}` رتبة"
-        ),
+        description=f"تحكم كامل في حسابات العملاء، الرواتب، وإيقاف الخدمات من القائمة المنسدلة بالأسفل.\nالرواتب المسجلة: `{sal_count}/{MAX_SALARY_ROLES}` رتبة",
         color=discord.Color.dark_green(),
     )
 
 
 def build_payment_embed() -> discord.Embed:
-    return discord.Embed(
-        title="🧾 السداد والاعتراض وكشف المخالفات",
-        description="اختر من القائمة بالأسفل.",
-        color=discord.Color.gold(),
-    )
+    return discord.Embed(title="🧾 السداد والاعتراض وكشف المخالفات", description="اختر من القائمة بالأسفل.", color=discord.Color.gold())
 
 
 def build_phone_embed() -> discord.Embed:
-    return discord.Embed(
-        title="📱 الجوال والرسائل (SMS)",
-        description=f"سعر الرسالة: **{SMS_COST_SR} SR** — اختر من القائمة.",
-        color=discord.Color.from_str("#00a8ff"),
-    )
+    return discord.Embed(title="📱 الجوال والرسائل (SMS)", description=f"سعر الرسالة: **{SMS_COST_SR} SR** — اختر من القائمة.", color=discord.Color.from_str("#00a8ff"))
 
 
 def build_security_embed(guild: discord.Guild) -> discord.Embed:
@@ -801,9 +856,7 @@ def build_security_embed(guild: discord.Guild) -> discord.Embed:
 
     emb = discord.Embed(
         title="🛡️ لوحة الحماية (وضع متوازن)",
-        description=(
-            "إدارة السيرفر ومالكه مستثنون تلقائياً من منع الروابط، وإضافة البوتات الموثوقة مسموحة لصاحب السيرفر."
-        ),
+        description="إدارة السيرفر ومالكه مستثنون تلقائياً من منع الروابط، وإضافة البوتات الموثوقة مسموحة لصاحب السيرفر.",
         color=discord.Color.red(),
     )
     for k, lbl in [
@@ -812,6 +865,9 @@ def build_security_embed(guild: discord.Guild) -> discord.Embed:
         ("profanity_filter", "حماية السب"),
         ("strong_spam", "سبام قوي"),
         ("anti_webhook", "حماية الويب هوك"),
+        ("no_channel_delete", "منع حذف الرومات"),
+        ("no_channel_rename", "منع تغيير أسماء الرومات"),
+        ("no_role_delete", "منع حذف الرتب"),
     ]:
         emb.add_field(name=lbl, value=st(k), inline=True)
     return emb
@@ -834,38 +890,21 @@ def build_broadcast_embed(guild: discord.Guild) -> discord.Embed:
 def build_ticket_panel_embed(guild: discord.Guild) -> discord.Embed:
     gdb = get_guild_db(guild.id)
     opts = extract_ticket_options(gdb)
-    opts_txt = "\n".join(
-        f"• {item['emoji'] + ' ' if item.get('emoji') else ''}{item['label']}"
-        for item in opts
-    )
+    opts_txt = "\n".join(f"• {item['emoji'] + ' ' if item.get('emoji') else ''}{item['label']}" for item in opts)
     return discord.Embed(
         title=f"{BOT_BRAND} • بوابة التذاكر الفاخرة",
-        description=(
-            "اختر القسم المناسب من القائمة بالأسفل لفتح تذكرتك فوراً.\n\n"
-            f"**الأقسام المتاحة:**\n{opts_txt}"
-        ),
+        description=f"اختر القسم المناسب من القائمة بالأسفل لفتح تذكرتك فوراً.\n\n**الأقسام المتاحة:**\n{opts_txt}",
         color=discord.Color.from_str("#d4af37"),
     )
 
 
-def build_ticket_welcome_embed(
-    guild: discord.Guild,
-    owner: discord.Member,
-    kind: str,
-    num: int,
-    custom_body: str,
-    claimed_by: Optional[int] = None,
-) -> discord.Embed:
+def build_ticket_welcome_embed(guild: discord.Guild, owner: discord.Member, kind: str, num: int, custom_body: str, claimed_by: Optional[int] = None) -> discord.Embed:
     status_txt = f"🟢 مستلمة بواسطة <@{claimed_by}>" if claimed_by else "🟡 بانتظار الإدارة"
     emb = discord.Embed(
         title=f"حياك الله في تذكرة {BOT_BRAND}",
         description=(
-            f"{custom_body}\n\n"
-            "━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"**صاحب التذكرة:** {owner.mention}\n"
-            f"**رقم التذكرة:** `#{num:04d}`\n"
-            f"**القسم:** `{kind}`\n"
-            f"**الحالة:** {status_txt}"
+            f"{custom_body}\n\n━━━━━━━━━━━━━━━━━━━━━━\n"
+            f"**صاحب التذكرة:** {owner.mention}\n**رقم التذكرة:** `#{num:04d}`\n**القسم:** `{kind}`\n**الحالة:** {status_txt}"
         ),
         color=discord.Color.from_str("#10b981") if claimed_by else discord.Color.from_str("#d4af37"),
     )
@@ -882,11 +921,7 @@ def build_announce_panel_embed(guild: discord.Guild) -> discord.Embed:
     count = safe_int(gdb.get("announce_count", 0), 0)
     return discord.Embed(
         title="📢 لوحة الإعلانات",
-        description=(
-            "اضغط زر **ارسل إعلانك** بالأسفل لنشر إعلان جديد.\n"
-            f"**الروم المحدد:** {ch_txt}\n"
-            f"**عدد الإعلانات المرسلة:** `{count}`"
-        ),
+        description=f"اضغط زر **ارسل إعلانك** بالأسفل لنشر إعلان جديد.\n**الروم المحدد:** {ch_txt}\n**عدد الإعلانات المرسلة:** `{count}`",
         color=discord.Color.blue(),
     )
 
@@ -896,10 +931,7 @@ def build_issues_panel_embed(guild: discord.Guild) -> discord.Embed:
     count = safe_int(gdb.get("issue_count", 0), 0)
     return discord.Embed(
         title="⚠️ لوحة مشاكل البوت",
-        description=(
-            "إذا واجهتك مشكلة في البوت اضغط زر **مشاكل البوت ⚠️** بالأسفل لإرسالها مباشرة.\n"
-            f"**عدد المشاكل المرسلة:** `{count}`"
-        ),
+        description=f"إذا واجهتك مشكلة في البوت اضغط زر **مشاكل البوت ⚠️** بالأسفل لإرسالها مباشرة.\n**عدد المشاكل المرسلة:** `{count}`",
         color=discord.Color.orange(),
     )
 
@@ -909,10 +941,7 @@ def build_suggestions_panel_embed(guild: discord.Guild) -> discord.Embed:
     count = safe_int(gdb.get("suggestion_count", 0), 0)
     return discord.Embed(
         title="💡 لوحة الاقتراحات",
-        description=(
-            "إذا عندك اقتراح لتطوير السيرفر أو البوت اضغط زر **اقتراحات 💡** بالأسفل لإرساله مباشرة.\n"
-            f"**عدد الاقتراحات المرسلة:** `{count}`"
-        ),
+        description=f"إذا عندك اقتراح لتطوير السيرفر أو البوت اضغط زر **اقتراحات 💡** بالأسفل لإرساله مباشرة.\n**عدد الاقتراحات المرسلة:** `{count}`",
         color=discord.Color.gold(),
     )
 
@@ -932,101 +961,73 @@ def build_frozen_report_embed(guild: discord.Guild) -> discord.Embed:
     )
 
 
-# =========================================================
-# نظام القيفأوي الفاخر
-# =========================================================
 def build_giveaway_embed(guild: discord.Guild, gw: dict) -> discord.Embed:
     ended = bool(gw.get("ended", False))
     prize = str(gw.get("prize") or "جائزة")
     winners_cnt = max(1, safe_int(gw.get("winners_count", 1), 1))
     entries = [int(x) for x in (gw.get("entries") or [])]
-    req_role_id = safe_int(gw.get("required_role_id", 0), 0)
-    min_msgs = max(0, safe_int(gw.get("min_messages", 0), 0))
     host_id = safe_int(gw.get("host_id", 0), 0)
     end_ts = float(gw.get("end_ts", 0) or 0)
-    rem_txt = "انتهى" if ended else format_remaining(int(end_ts - time.time()))
-
-    reqs = []
-    if req_role_id:
-        reqs.append(f"• رتبة مطلوبة: <@&{req_role_id}>")
-    if min_msgs > 0:
-        reqs.append(f"• الحد الأدنى للرسائل: **`{min_msgs}`**")
-    req_block = "\n".join(reqs) if reqs else "• مفتوح للجميع"
+    host_member = guild.get_member(host_id)
+    host_txt = f"@{host_member.display_name}" if host_member else f"<@{host_id}>"
 
     if not ended:
         desc = (
             f"🎁 **الجائزة:** **{prize}**\n"
-            f"👑 **المنظم:** <@{host_id}>\n"
-            f"🏆 **عدد الفائزين:** `{winners_cnt}`\n"
-            f"👥 **المشاركون:** `{len(entries)}`\n"
-            f"⏳ **الوقت المتبقي:** `{rem_txt}` (<t:{int(end_ts)}:R>)\n\n"
-            f"**الشروط:**\n{req_block}"
+            f"• **إجمالي الفائزين:** `{winners_cnt}`\n"
+            f"• **المدة المتبقية:** <t:{int(end_ts)}:R>\n"
+            f"• **مقدم بواسطة:** `{host_txt}`"
         )
-        color = discord.Color.from_str("#d4af37")
+        title = f"🎁 {winners_cnt} 🎁"
+        color = discord.Color.from_str("#0ea5e9")
     else:
         winners = [int(x) for x in (gw.get("winners") or [])]
         winners_txt = "، ".join(f"<@{uid}>" for uid in winners) if winners else "لا يوجد مشاركون مؤهلون"
         desc = (
             f"🎁 **الجائزة:** **{prize}**\n"
-            f"👑 **المنظم:** <@{host_id}>\n"
-            f"🏆 **الفائزون:** {winners_txt}\n"
-            f"👥 **إجمالي المشاركين:** `{len(entries)}`\n\n"
-            f"**الشروط:**\n{req_block}"
+            f"• **الفائزون:** {winners_txt}\n"
+            f"• **مقدم بواسطة:** `{host_txt}`"
         )
+        title = f"🏆 انتهى القيفأوي • {prize}"
         color = discord.Color.dark_gold()
 
-    emb = discord.Embed(
-        title="✨ قيفأوي فاخر 🎉" if not ended else "✨ انتهى القيفأوي 🏆",
-        description=desc,
-        color=color,
-    )
+    emb = discord.Embed(title=title, description=desc, color=color)
     banner_url = str(gw.get("banner_url") or "").strip()
     if banner_url.startswith(("http://", "https://")):
         emb.set_image(url=banner_url)
-    emb.set_footer(text=f"معرف القيفأوي: {gw.get('id', '')} • {guild.name}")
+    emb.set_footer(text=f"المشاركون: {len(entries)} • {BOT_BRAND}")
     return emb
 
 
 class GiveawayView(discord.ui.View):
-    def __init__(self, giveaway_id: str, ended: bool = False):
+    def __init__(self, giveaway_id: str, entries_count: int = 0, ended: bool = False):
         super().__init__(timeout=None)
         self.giveaway_id = giveaway_id
 
         join_btn = discord.ui.Button(
-            label="دخول السحب",
-            style=discord.ButtonStyle.success,
-            emoji="🎉",
+            label="دخول القيفأوي 🎁",
+            style=discord.ButtonStyle.primary,
             custom_id=f"gw_join_{giveaway_id}",
             disabled=ended,
         )
         join_btn.callback = self._join
         self.add_item(join_btn)
 
-        reroll_btn = discord.ui.Button(
-            label="إعادة سحب",
+        count_btn = discord.ui.Button(
+            label=f"المشاركون ({entries_count})",
             style=discord.ButtonStyle.secondary,
-            emoji="🔁",
-            custom_id=f"gw_reroll_{giveaway_id}",
+            emoji="🙂",
+            custom_id=f"gw_count_{giveaway_id}",
+            disabled=True,
         )
-        reroll_btn.callback = self._reroll
-        self.add_item(reroll_btn)
-
-        end_btn = discord.ui.Button(
-            label="إنهاء الآن",
-            style=discord.ButtonStyle.danger,
-            emoji="🛑",
-            custom_id=f"gw_end_{giveaway_id}",
-            disabled=ended,
-        )
-        end_btn.callback = self._end
-        self.add_item(end_btn)
+        self.add_item(count_btn)
 
     async def _join(self, interaction: discord.Interaction):
         if not interaction.guild or not isinstance(interaction.user, discord.Member):
             return
         gdb = get_guild_db(interaction.guild.id)
         gw = (gdb.get("giveaways") or {}).get(self.giveaway_id)
-        if not gw or gw.get("ended"):
+        if not gw or gw.get("ended") or time.time() >= float(gw.get("end_ts", 0) or 0):
             await interaction.response.send_message("❌ هذا القيفأوي انتهى.", ephemeral=True)
             return
 
@@ -1038,10 +1039,7 @@ class GiveawayView(discord.ui.View):
         min_msgs = max(0, safe_int(gw.get("min_messages", 0), 0))
         user_msgs = safe_int((gdb.get("user_msg_counts") or {}).get(str(interaction.user.id), 0), 0)
         if min_msgs > 0 and user_msgs < min_msgs:
-            await interaction.response.send_message(
-                f"❌ تحتاج **`{min_msgs}`** رسالة على الأقل للمشاركة (رسائلك: `{user_msgs}`).",
-                ephemeral=True,
-            )
+            await interaction.response.send_message(f"❌ تحتاج **`{min_msgs}`** رسالة على الأقل للمشاركة (رسائلك: `{user_msgs}`).", ephemeral=True)
             return
 
         entries = [int(x) for x in (gw.get("entries") or [])]
@@ -1049,73 +1047,22 @@ class GiveawayView(discord.ui.View):
             entries.remove(interaction.user.id)
             gw["entries"] = entries
             save_data(DB)
-            await interaction.response.send_message("↩️ تم إلغاء مشاركتك في القيفأوي.", ephemeral=True)
+            msg = "↩️ تم إلغاء مشاركتك في القيفأوي."
         else:
             entries.append(interaction.user.id)
             gw["entries"] = entries
             save_data(DB)
-            await interaction.response.send_message("✅ تم تسجيل دخولك في القيفأوي بنجاح! بالتوفيق 🎉", ephemeral=True)
+            msg = "✅ تم تسجيل دخولك في القيفأوي بنجاح! بالتوفيق 🎁"
 
         if interaction.message:
             try:
-                await interaction.message.edit(embed=build_giveaway_embed(interaction.guild, gw), view=self)
+                await interaction.message.edit(
+                    embed=build_giveaway_embed(interaction.guild, gw),
+                    view=GiveawayView(self.giveaway_id, entries_count=len(entries), ended=False),
+                )
             except discord.HTTPException:
                 pass
-
-    async def _reroll(self, interaction: discord.Interaction):
-        if not interaction.guild:
-            return
-        gdb = get_guild_db(interaction.guild.id)
-        gw = (gdb.get("giveaways") or {}).get(self.giveaway_id)
-        if not gw:
-            await interaction.response.send_message("❌ القيفأوي غير موجود.", ephemeral=True)
-            return
-        host_id = safe_int(gw.get("host_id", 0), 0)
-        if not (is_admin(interaction) or interaction.user.id == host_id):
-            await interaction.response.send_message("❌ للمنظم أو الإدارة فقط.", ephemeral=True)
-            return
-        if not gw.get("ended"):
-            await interaction.response.send_message("⚠️ أنهِ القيفأوي أولاً قبل إعادة السحب.", ephemeral=True)
-            return
-
-        entries = [int(x) for x in (gw.get("entries") or [])]
-        winners_cnt = max(1, safe_int(gw.get("winners_count", 1), 1))
-        pool = [uid for uid in entries if interaction.guild.get_member(uid) is not None]
-        if not pool:
-            await interaction.response.send_message("❌ لا يوجد مشاركون مؤهلون لإعادة السحب.", ephemeral=True)
-            return
-
-        new_winners = random.sample(pool, k=min(winners_cnt, len(pool)))
-        gw["winners"] = new_winners
-        save_data(DB)
-
-        if interaction.message:
-            try:
-                await interaction.message.edit(embed=build_giveaway_embed(interaction.guild, gw), view=GiveawayView(self.giveaway_id, ended=True))
-            except discord.HTTPException:
-                pass
-
-        mentions = "، ".join(f"<@{uid}>" for uid in new_winners)
-        await interaction.response.send_message(f"🔁 **إعادة سحب القيفأوي ({gw.get('prize')}):**\nالفائزون الجدد: {mentions}")
-
-    async def _end(self, interaction: discord.Interaction):
-        if not interaction.guild:
-            return
-        gdb = get_guild_db(interaction.guild.id)
-        gw = (gdb.get("giveaways") or {}).get(self.giveaway_id)
-        if not gw:
-            await interaction.response.send_message("❌ القيفأوي غير موجود.", ephemeral=True)
-            return
-        host_id = safe_int(gw.get("host_id", 0), 0)
-        if not (is_admin(interaction) or interaction.user.id == host_id):
-            await interaction.response.send_message("❌ للمنظم أو الإدارة فقط.", ephemeral=True)
-            return
-        if gw.get("ended"):
-            await interaction.response.send_message("ℹ️ القيفأوي منتهي بالفعل.", ephemeral=True)
-            return
-
-        await finish_giveaway(interaction.guild, gw)
-        await interaction.response.send_message("✅ تم إنهاء القيفأوي وإعلان الفائزين.", ephemeral=True)
+        await interaction.response.send_message(msg, ephemeral=True)
 
 
 async def finish_giveaway(guild: discord.Guild, gw: dict) -> None:
@@ -1130,17 +1077,15 @@ async def finish_giveaway(guild: discord.Guild, gw: dict) -> None:
     save_data(DB)
 
     ch = guild.get_channel(safe_int(gw.get("channel_id", 0), 0))
-    msg = None
     if isinstance(ch, (discord.TextChannel, discord.Thread)):
         try:
             msg = await ch.fetch_message(safe_int(gw.get("message_id", 0), 0))
+            await msg.edit(
+                embed=build_giveaway_embed(guild, gw),
+                view=GiveawayView(str(gw.get("id")), entries_count=len(entries), ended=True),
+            )
         except discord.HTTPException:
-            msg = None
-        if msg is not None:
-            try:
-                await msg.edit(embed=build_giveaway_embed(guild, gw), view=GiveawayView(str(gw.get("id")), ended=True))
-            except discord.HTTPException:
-                pass
+            pass
         try:
             if winners:
                 mentions = "، ".join(f"<@{uid}>" for uid in winners)
@@ -1156,9 +1101,6 @@ async def finish_giveaway(guild: discord.Guild, gw: dict) -> None:
             await safe_dm(member, f"🏆 مبروك! فزت في قيفأوي **{gw.get('prize')}** في سيرفر **{guild.name}**.")
 
 
-# =========================================================
-# توزيع الرواتب
-# =========================================================
 async def distribute_salaries_for_guild(guild: discord.Guild, force_all: bool = False) -> tuple[int, int]:
     gdb = get_guild_db(guild.id)
     salaries: dict = gdb.get("salaries", {})
@@ -1188,10 +1130,7 @@ async def distribute_salaries_for_guild(guild: discord.Guild, force_all: bool = 
             add_tx(acc, f"راتب {role.name} +{amt:,} SR")
             paid_users += 1
             total_paid += amt
-            await safe_dm(
-                m,
-                f"عزيزي العميل، تم إيداع مبلغ SAR ({amt:,}) في حسابكم بنجاح، رصيدكم الحالي هو SAR ({acc['balance']:,}).\n{m.mention}",
-            )
+            await safe_dm(m, f"عزيزي العميل، تم إيداع مبلغ SAR ({amt:,}) في حسابكم بنجاح، رصيدكم الحالي هو SAR ({acc['balance']:,}).\n{m.mention}")
 
     if changed:
         save_data(DB)
@@ -1200,9 +1139,6 @@ async def distribute_salaries_for_guild(guild: discord.Guild, force_all: bool = 
     return paid_users, total_paid
 
 
-# =========================================================
-# نظام التذاكر الفاخر + Transcript + إرسال اللوق المضمون
-# =========================================================
 async def resolve_ticket_log_target(guild: discord.Guild, gdb: dict):
     for key in ("ticket_log_channel_id", "log_channel_id"):
         log_id = safe_int(gdb.get(key, 0), 0)
@@ -1217,7 +1153,6 @@ async def resolve_ticket_log_target(guild: discord.Guild, gdb: dict):
                 return fetched
         except discord.HTTPException:
             pass
-
     for ch in guild.text_channels:
         name = ch.name.lower()
         if any(k in name for k in ("ticket-log", "ticket_log", "tickets-log", "transcript", "logs", "لوق")):
@@ -1229,7 +1164,6 @@ async def build_ticket_transcript_data(channel: discord.TextChannel, tinfo: dict
     messages = []
     user_counts: dict[int, tuple[str, int, bool]] = {}
     history_error = ""
-
     try:
         async for m in channel.history(limit=250, oldest_first=True):
             ts_str = m.created_at.strftime("%Y-%m-%d %H:%M")
@@ -1248,7 +1182,6 @@ async def build_ticket_transcript_data(channel: discord.TextChannel, tinfo: dict
                 parts.extend(a.url for a in m.attachments)
             content = "\n".join(parts).strip() or "[رسالة بدون نص]"
             messages.append((ts_str, author_label, content))
-
             prev_name, prev_cnt, is_bot = user_counts.get(m.author.id, (display_name, 0, m.author.bot))
             user_counts[m.author.id] = (display_name, prev_cnt + 1, is_bot or m.author.bot)
     except discord.Forbidden:
@@ -1287,38 +1220,17 @@ async def build_ticket_transcript_data(channel: discord.TextChannel, tinfo: dict
         + "</body></html>"
     )
     html_bytes = html_doc.encode("utf-8")
-
     b64_html = base64.b64encode(html_bytes[:180_000]).decode("ascii")
     direct_url = f"https://htmlpreview.github.io/?data:text/html;base64,{b64_html}" if len(b64_html) < 480 else ""
 
     human_users = [(uid, name, cnt) for uid, (name, cnt, is_bot) in user_counts.items() if not is_bot]
     ranked_users = human_users if human_users else [(uid, name, cnt) for uid, (name, cnt, _) in user_counts.items()]
     ranked_users.sort(key=lambda x: x[2], reverse=True)
-
-    if ranked_users:
-        users_summary = "\n".join(
-            f"`{cnt}` - <@{uid}> - **{html.escape(name)}**"
-            for uid, name, cnt in ranked_users[:10]
-        )
-    elif history_error:
-        users_summary = f"⚠️ {history_error}"
-    else:
-        users_summary = "لا توجد رسائل"
+    users_summary = "\n".join(f"`{cnt}` - <@{uid}> - **{html.escape(name)}**" for uid, name, cnt in ranked_users[:10]) if ranked_users else (f"⚠️ {history_error}" if history_error else "لا توجد رسائل")
 
     emb = discord.Embed(
         title=f"📁 لوق التذكرة • {closed_name}",
-        description=(
-            "**Ticket Owner**\n"
-            f"{owner_mention}\n\n"
-            "**Ticket Name**\n"
-            f"`{closed_name}`\n\n"
-            "**Panel Name**\n"
-            f"`{panel_name}`\n\n"
-            "**Direct Transcript**\n"
-            "Use Button / Attached File\n\n"
-            "**Users in transcript**\n"
-            f"{users_summary}"
-        ),
+        description=f"**Ticket Owner**\n{owner_mention}\n\n**Ticket Name**\n`{closed_name}`\n\n**Panel Name**\n`{panel_name}`\n\n**Direct Transcript**\nUse Button / Attached File\n\n**Users in transcript**\n{users_summary}",
         color=discord.Color.from_str("#10b981"),
     )
     if channel.guild.icon:
@@ -1327,29 +1239,18 @@ async def build_ticket_transcript_data(channel: discord.TextChannel, tinfo: dict
     return html_bytes, txt_bytes, emb, direct_url, closed_name
 
 
-async def send_ticket_log_with_fallback(
-    guild: discord.Guild,
-    gdb: dict,
-    channel: discord.TextChannel,
-    tinfo: dict,
-    actor: discord.abc.User,
-) -> tuple[bool, str]:
+async def send_ticket_log_with_fallback(guild: discord.Guild, gdb: dict, channel: discord.TextChannel, tinfo: dict, actor: discord.abc.User) -> tuple[bool, str]:
     html_bytes, txt_bytes, emb, direct_url, closed_name = await build_ticket_transcript_data(channel, tinfo)
-
     view = None
     if direct_url:
         view = discord.ui.View()
         view.add_item(discord.ui.Button(label="Direct Link", url=direct_url, emoji="📎"))
-
     target = await resolve_ticket_log_target(guild, gdb)
     errors = []
 
     if isinstance(target, discord.ForumChannel):
         try:
-            files = [
-                discord.File(io.BytesIO(html_bytes), filename=f"transcript-{closed_name}.html"),
-                discord.File(io.BytesIO(txt_bytes), filename=f"transcript-{closed_name}.txt"),
-            ]
+            files = [discord.File(io.BytesIO(html_bytes), filename=f"transcript-{closed_name}.html"), discord.File(io.BytesIO(txt_bytes), filename=f"transcript-{closed_name}.txt")]
             kwargs = {"name": f"لوق-{closed_name}"[:90], "embed": emb, "files": files}
             if view:
                 kwargs["view"] = view
@@ -1357,17 +1258,13 @@ async def send_ticket_log_with_fallback(
             return True, f"تم إرسال اللوق في منتدى {target.mention}"
         except Exception as exc:
             errors.append(f"Forum: {exc}")
-
     elif isinstance(target, (discord.TextChannel, discord.Thread)):
         me = guild.me
         perms = target.permissions_for(me) if (me and isinstance(target, discord.abc.GuildChannel)) else None
         try:
             kwargs = {"embed": emb}
             if not perms or perms.attach_files:
-                kwargs["files"] = [
-                    discord.File(io.BytesIO(html_bytes), filename=f"transcript-{closed_name}.html"),
-                    discord.File(io.BytesIO(txt_bytes), filename=f"transcript-{closed_name}.txt"),
-                ]
+                kwargs["files"] = [discord.File(io.BytesIO(html_bytes), filename=f"transcript-{closed_name}.html"), discord.File(io.BytesIO(txt_bytes), filename=f"transcript-{closed_name}.txt")]
             if view:
                 kwargs["view"] = view
             await target.send(**kwargs)
@@ -1383,16 +1280,8 @@ async def send_ticket_log_with_fallback(
             except Exception as exc2:
                 errors.append(f"Embed: {exc2}")
 
-    dm_ok = await safe_dm(
-        actor,
-        content=f"⚠️ تعذر إرسال اللوق في الروم ({' | '.join(errors) or 'لا يوجد روم لوق'})، نسخة احتياطية لـ `{closed_name}`:",
-        embed=emb,
-    )
-    if dm_ok:
-        return True, "أُرسل اللوق في الخاص (DM)"
-
-    print(f"[TICKET_LOG_FAIL] guild={guild.id} ticket={closed_name} errors={errors}")
-    return False, f"فشل إرسال اللوق ({' | '.join(errors) or 'تحقق من صلاحيات البوت'})"
+    dm_ok = await safe_dm(actor, content=f"⚠️ تعذر إرسال اللوق في الروم ({' | '.join(errors) or 'لا يوجد روم لوق'})، نسخة احتياطية لـ `{closed_name}`:", embed=emb)
+    return (True, "أُرسل اللوق في الخاص (DM)") if dm_ok else (False, f"فشل إرسال اللوق ({' | '.join(errors) or 'تحقق من صلاحيات البوت'})")
 
 
 async def refresh_ticket_panel_message(guild: discord.Guild, fallback_message: Optional[discord.Message] = None) -> None:
@@ -1401,11 +1290,9 @@ async def refresh_ticket_panel_message(guild: discord.Guild, fallback_message: O
     view = TicketSelectView(opts)
     bot.add_view(view)
     emb = build_ticket_panel_embed(guild)
-
     ch_id = safe_int(gdb.get("ticket_panel_channel_id", 0), 0)
     msg_id = safe_int(gdb.get("ticket_panel_message_id", 0), 0)
     target_msg = fallback_message
-
     if ch_id and msg_id:
         ch = guild.get_channel(ch_id)
         if isinstance(ch, (discord.TextChannel, discord.Thread)):
@@ -1413,7 +1300,6 @@ async def refresh_ticket_panel_message(guild: discord.Guild, fallback_message: O
                 target_msg = await ch.fetch_message(msg_id)
             except discord.HTTPException:
                 pass
-
     if target_msg is not None:
         try:
             await target_msg.edit(embed=emb, view=view)
@@ -1466,41 +1352,29 @@ class TicketManageView(discord.ui.View):
         if not interaction.guild:
             return
         guild = interaction.guild
-        target_ch = self.channel
-        if not isinstance(target_ch, discord.TextChannel) and isinstance(interaction.channel, discord.TextChannel):
-            target_ch = interaction.channel
-
+        target_ch = self.channel if isinstance(self.channel, discord.TextChannel) else interaction.channel
+        if not isinstance(target_ch, discord.TextChannel):
+            return
         gdb = get_guild_db(guild.id)
         tickets = gdb.setdefault("tickets", {})
         tinfo = tickets.get(str(target_ch.id), {"number": 0, "kind": "تكت", "owner_id": 0})
-
         await interaction.response.send_message("⏳ جاري حفظ اللوق وإغلاق التذكرة...")
-
         log_ok, log_info = await send_ticket_log_with_fallback(guild, gdb, target_ch, tinfo, interaction.user)
-
         tickets.pop(str(target_ch.id), None)
         save_data(DB)
         await asyncio.sleep(1.0)
-
         me = guild.me
         if me and not target_ch.permissions_for(me).manage_channels:
             try:
-                await interaction.followup.send(
-                    f"{'✅' if log_ok else '⚠️'} {log_info} — لكن البوت لا يملك صلاحية **Manage Channels** لحذف التذكرة.",
-                    ephemeral=True,
-                )
+                await interaction.followup.send(f"{'✅' if log_ok else '⚠️'} {log_info} — لكن البوت لا يملك صلاحية **Manage Channels** لحذف التذكرة.", ephemeral=True)
             except discord.HTTPException:
                 pass
             return
-
         try:
             await target_ch.delete(reason=f"إغلاق التذكرة بواسطة {interaction.user}")
         except (discord.Forbidden, discord.HTTPException) as exc:
             try:
-                await interaction.followup.send(
-                    f"{'✅' if log_ok else '⚠️'} {log_info} — تعذر حذف الروم: `{exc}`",
-                    ephemeral=True,
-                )
+                await interaction.followup.send(f"{'✅' if log_ok else '⚠️'} {log_info} — تعذر حذف الروم: `{exc}`", ephemeral=True)
             except discord.HTTPException:
                 pass
 
@@ -1524,49 +1398,27 @@ class TicketActionView(discord.ui.View):
         if not self._is_staff(interaction):
             await interaction.response.send_message("❌ هذا الزر للإدارة المحددة فقط.", ephemeral=True)
             return
-
         gdb = get_guild_db(interaction.guild.id)
-        tickets = gdb.setdefault("tickets", {})
-        tinfo = tickets.setdefault(str(interaction.channel.id), {})
+        tinfo = gdb.setdefault("tickets", {}).setdefault(str(interaction.channel.id), {})
         tinfo["claimed_by"] = interaction.user.id
         save_data(DB)
-
         button.disabled = True
         button.label = f"مستلمة ({interaction.user.display_name[:14]})"
         if interaction.message:
             try:
                 owner = interaction.guild.get_member(safe_int(tinfo.get("owner_id", 0), 0))
                 if owner:
-                    emb = build_ticket_welcome_embed(
-                        interaction.guild,
-                        owner,
-                        str(tinfo.get("kind") or "تذكرة"),
-                        safe_int(tinfo.get("number", 0), 0),
-                        str(tinfo.get("body") or ""),
-                        claimed_by=interaction.user.id,
-                    )
+                    emb = build_ticket_welcome_embed(interaction.guild, owner, str(tinfo.get("kind") or "تذكرة"), safe_int(tinfo.get("number", 0), 0), str(tinfo.get("body") or ""), claimed_by=interaction.user.id)
                     await interaction.message.edit(embed=emb, view=self)
                 else:
                     await interaction.message.edit(view=self)
             except discord.HTTPException:
                 pass
-
-        owner_id = safe_int(tinfo.get("owner_id", 0), 0)
-        owner = interaction.guild.get_member(owner_id)
+        owner = interaction.guild.get_member(safe_int(tinfo.get("owner_id", 0), 0))
         if owner:
-            dm_emb = discord.Embed(
-                title=f"تم استلام تذكرتك • {BOT_BRAND}",
-                description=(
-                    f"قام الإداري {interaction.user.mention} باستلام تذكرتك في **{interaction.guild.name}**.\n"
-                    f"**الروم:** {interaction.channel.mention}"
-                ),
-                color=discord.Color.from_str("#10b981"),
-            )
+            dm_emb = discord.Embed(title=f"تم استلام تذكرتك • {BOT_BRAND}", description=f"قام الإداري {interaction.user.mention} باستلام تذكرتك في **{interaction.guild.name}**.\n**الروم:** {interaction.channel.mention}", color=discord.Color.from_str("#10b981"))
             await safe_dm(owner, content=owner.mention, embed=dm_emb)
-
-        await interaction.response.send_message(
-            f"تم استلام التذكرة بواسطة {interaction.user.mention} وتم إشعار صاحب التذكرة في الخاص."
-        )
+        await interaction.response.send_message(f"تم استلام التذكرة بواسطة {interaction.user.mention} وتم إشعار صاحب التذكرة في الخاص.")
 
     @discord.ui.button(label="إدارة التكت", style=discord.ButtonStyle.primary, emoji="⚙️", custom_id="aurina_ticket_manage_v1")
     async def manage_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -1582,26 +1434,17 @@ class TicketActionView(discord.ui.View):
         if not interaction.guild or not isinstance(interaction.channel, discord.TextChannel):
             return
         gdb = get_guild_db(interaction.guild.id)
-        tickets = gdb.setdefault("tickets", {})
-        tinfo = tickets.setdefault(str(interaction.channel.id), {})
+        tinfo = gdb.setdefault("tickets", {}).setdefault(str(interaction.channel.id), {})
         summons = safe_int(tinfo.get("summons", 0), 0)
         if summons >= MAX_ADMIN_SUMMONS:
-            await interaction.response.send_message(
-                f"❌ لقد وصلت للحد الأقصى لطلب الإدارة في هذه التذكرة (`{MAX_ADMIN_SUMMONS}/{MAX_ADMIN_SUMMONS}`).",
-                ephemeral=True,
-            )
+            await interaction.response.send_message(f"❌ لقد وصلت للحد الأقصى لطلب الإدارة في هذه التذكرة (`{MAX_ADMIN_SUMMONS}/{MAX_ADMIN_SUMMONS}`).", ephemeral=True)
             return
         summons += 1
         tinfo["summons"] = summons
         save_data(DB)
-
         role_id = safe_int(gdb.get("ticket_support_role_id", 0), 0)
         ping_txt = f"<@&{role_id}>" if role_id else ""
-        emb = discord.Embed(
-            title=f"📣 طلب الإدارة • {BOT_BRAND}",
-            description=f"تم طلب الإدارة بواسطة {interaction.user.mention} • **({summons}/{MAX_ADMIN_SUMMONS})**",
-            color=discord.Color.from_str("#f59e0b"),
-        )
+        emb = discord.Embed(title=f"📣 طلب الإدارة • {BOT_BRAND}", description=f"تم طلب الإدارة بواسطة {interaction.user.mention} • **({summons}/{MAX_ADMIN_SUMMONS})**", color=discord.Color.from_str("#f59e0b"))
         await interaction.response.send_message(content=ping_txt or None, embed=emb)
 
 
@@ -1620,22 +1463,10 @@ class TicketSelectView(discord.ui.View):
                 normalized.append((lbl, emo))
         if not normalized:
             normalized = [("دعم فني", None)]
-
-        select_options = [
-            discord.SelectOption(label=name, value=f"opt_{idx}", emoji=emo)
-            for idx, (name, emo) in enumerate(normalized)
-        ]
-        select_options.append(
-            discord.SelectOption(label="تحديث القائمة", value="refresh_panel")
-        )
+        select_options = [discord.SelectOption(label=name, value=f"opt_{idx}", emoji=emo) for idx, (name, emo) in enumerate(normalized)]
+        select_options.append(discord.SelectOption(label="تحديث القائمة", value="refresh_panel"))
         self.option_names = [name for name, _ in normalized]
-        sel = discord.ui.Select(
-            placeholder=f"اختر نوع التذكرة • {BOT_BRAND}",
-            min_values=1,
-            max_values=1,
-            custom_id="ticket_dropdown_v2",
-            options=select_options,
-        )
+        sel = discord.ui.Select(placeholder=f"اختر نوع التذكرة • {BOT_BRAND}", min_values=1, max_values=1, custom_id="ticket_dropdown_v2", options=select_options)
         sel.callback = self._on_select
         self.add_item(sel)
 
@@ -1644,23 +1475,18 @@ class TicketSelectView(discord.ui.View):
             return
         gdb = get_guild_db(interaction.guild.id)
         val = interaction.data.get("values", ["opt_0"])[0]
-
         if val == "refresh_panel":
             await refresh_ticket_panel_message(interaction.guild, fallback_message=interaction.message)
             await interaction.response.send_message("✅ تم تحديث قائمة التذاكر.", ephemeral=True)
             return
-
         saved_opts = extract_ticket_options(gdb)
         idx = safe_int(val.replace("opt_", ""), 0)
         kind = saved_opts[idx]["label"] if 0 <= idx < len(saved_opts) else "تذكرة"
-
         num = safe_int(gdb.get("ticket_counter", 1), 1)
         gdb["ticket_counter"] = num + 1
-
         category = interaction.guild.get_channel(safe_int(gdb.get("ticket_category_id", 0), 0))
         parent = category if isinstance(category, discord.CategoryChannel) else None
         support_role = interaction.guild.get_role(safe_int(gdb.get("ticket_support_role_id", 0), 0))
-
         overwrites = {
             interaction.guild.default_role: discord.PermissionOverwrite(view_channel=False),
             interaction.user: discord.PermissionOverwrite(view_channel=True, send_messages=True, attach_files=True, read_message_history=True),
@@ -1668,59 +1494,24 @@ class TicketSelectView(discord.ui.View):
         }
         if support_role:
             overwrites[support_role] = discord.PermissionOverwrite(view_channel=True, send_messages=True, attach_files=True, read_message_history=True)
-
-        channel_name = f"aurina-{num:04d}-{interaction.user.name[:10]}".lower()
-        channel_name = re.sub(r"[^a-z0-9-]", "-", channel_name).strip("-") or f"aurina-{num:04d}"
-
+        channel_name = re.sub(r"[^a-z0-9-]", "-", f"aurina-{num:04d}-{interaction.user.name[:10]}".lower()).strip("-") or f"aurina-{num:04d}"
         try:
-            ch = await interaction.guild.create_text_channel(
-                name=channel_name,
-                category=parent,
-                overwrites=overwrites,
-                reason=f"تذكرة {kind} بواسطة {interaction.user}",
-            )
+            ch = await interaction.guild.create_text_channel(name=channel_name, category=parent, overwrites=overwrites, reason=f"تذكرة {kind} بواسطة {interaction.user}")
         except discord.HTTPException:
             await interaction.response.send_message("❌ تعذر إنشاء روم التذكرة، تحقق من صلاحيات البوت.", ephemeral=True)
             return
-
         custom_msg = str(gdb.get("ticket_message") or "").strip()
-        if custom_msg:
-            body_txt = format_welcome_text(custom_msg, interaction.user).replace("{type}", kind).replace("{number}", f"{num:04d}")
-        else:
-            body_txt = "اكتب طلبك بوضوح وانتظر استلام الإدارة للتذكرة."
-
-        gdb.setdefault("tickets", {})[str(ch.id)] = {
-            "owner_id": interaction.user.id,
-            "kind": kind,
-            "number": num,
-            "body": body_txt,
-            "summons": 0,
-            "claimed_by": 0,
-        }
+        body_txt = format_welcome_text(custom_msg, interaction.user).replace("{type}", kind).replace("{number}", f"{num:04d}") if custom_msg else "اكتب طلبك بوضوح وانتظر استلام الإدارة للتذكرة."
+        gdb.setdefault("tickets", {})[str(ch.id)] = {"owner_id": interaction.user.id, "kind": kind, "number": num, "body": body_txt, "summons": 0, "claimed_by": 0}
         save_data(DB)
-
         ping_txt = support_role.mention if support_role else ""
-        welcome_emb = build_ticket_welcome_embed(interaction.guild, interaction.user, kind, num, body_txt)
-        await ch.send(content=f"{interaction.user.mention} {ping_txt}".strip() or None, embed=welcome_emb, view=TicketActionView())
-
-        dm_emb = discord.Embed(
-            title=f"تم فتح تذكرتك • {BOT_BRAND}",
-            description=(
-                f"تم إنشاء تذكرتك بنجاح في **{interaction.guild.name}**.\n"
-                f"**القسم:** `{kind}`\n"
-                f"**الروم:** {ch.mention}"
-            ),
-            color=discord.Color.from_str("#d4af37"),
-        )
+        await ch.send(content=f"{interaction.user.mention} {ping_txt}".strip() or None, embed=build_ticket_welcome_embed(interaction.guild, interaction.user, kind, num, body_txt), view=TicketActionView())
+        dm_emb = discord.Embed(title=f"تم فتح تذكرتك • {BOT_BRAND}", description=f"تم إنشاء تذكرتك بنجاح في **{interaction.guild.name}**.\n**القسم:** `{kind}`\n**الروم:** {ch.mention}", color=discord.Color.from_str("#d4af37"))
         await safe_dm(interaction.user, content=interaction.user.mention, embed=dm_emb)
-
         await refresh_ticket_panel_message(interaction.guild, fallback_message=interaction.message)
         await interaction.response.send_message(f"✅ تم فتح التذكرة: {ch.mention} وتم إرسال رسالة التأكيد في الخاص.", ephemeral=True)
 
 
-# =========================================================
-# لوحة الإعلانات / المشاكل / الاقتراحات
-# =========================================================
 class AnnouncementModal(discord.ui.Modal, title="إرسال إعلان"):
     message_in = discord.ui.TextInput(label="الاعلان", placeholder="اكتب إعلانك هنا...", required=True, max_length=1850, style=discord.TextStyle.paragraph)
 
@@ -1732,8 +1523,7 @@ class AnnouncementModal(discord.ui.Modal, title="إرسال إعلان"):
         if not interaction.guild or not isinstance(interaction.user, discord.Member):
             return
         gdb = get_guild_db(interaction.guild.id)
-        ch_id = safe_int(gdb.get("announce_channel_id", 0), 0)
-        channel = interaction.guild.get_channel(ch_id) if ch_id else None
+        channel = interaction.guild.get_channel(safe_int(gdb.get("announce_channel_id", 0), 0))
         if not isinstance(channel, (discord.TextChannel, discord.Thread)):
             await interaction.response.send_message("❌ لم يتم تحديد روم الإعلانات.", ephemeral=True)
             return
@@ -1777,8 +1567,7 @@ class BotIssueModal(discord.ui.Modal, title="إرسال مشكلة في البو
         if not interaction.guild or not isinstance(interaction.user, discord.Member):
             return
         gdb = get_guild_db(interaction.guild.id)
-        ch_id = safe_int(gdb.get("issue_channel_id", 0), 0)
-        channel = interaction.guild.get_channel(ch_id) if ch_id else None
+        channel = interaction.guild.get_channel(safe_int(gdb.get("issue_channel_id", 0), 0))
         if not isinstance(channel, (discord.TextChannel, discord.Thread)):
             await interaction.response.send_message("❌ لم يتم تحديد روم مشاكل البوت.", ephemeral=True)
             return
@@ -1819,8 +1608,7 @@ class SuggestionModal(discord.ui.Modal, title="إرسال اقتراح"):
         if not interaction.guild or not isinstance(interaction.user, discord.Member):
             return
         gdb = get_guild_db(interaction.guild.id)
-        ch_id = safe_int(gdb.get("suggestion_channel_id", 0), 0)
-        channel = interaction.guild.get_channel(ch_id) if ch_id else None
+        channel = interaction.guild.get_channel(safe_int(gdb.get("suggestion_channel_id", 0), 0))
         if not isinstance(channel, (discord.TextChannel, discord.Thread)):
             await interaction.response.send_message("❌ لم يتم تحديد روم الاقتراحات.", ephemeral=True)
             return
@@ -1850,9 +1638,6 @@ class SuggestionsPanelView(discord.ui.View):
         await interaction.response.send_modal(SuggestionModal(view_ref=self))
 
 
-# =========================================================
-# مراجعة القروض والاعتراضات + Modals + Views
-# =========================================================
 class LoanReviewView(discord.ui.View):
     def __init__(self, user_id: int, amount: int):
         super().__init__(timeout=None)
@@ -1948,8 +1733,7 @@ class ViolationModal(discord.ui.Modal, title="رصد مخالفة مرورية")
             f"قام الـعسـكري {interaction.user.mention} برصد مخالفه بـقـيـمـه {amount:,} SR يرجـى سـداد الـمخـالـفة بـأسرع وقت : **\n\n"
             f"** :id: رقـم الـمخـالـفة {vid}  **\n\n"
             f":clipboard: **الـسبـب: {reason} **\n\n"
-            f":calendar_spiral: ** تاريخ المخالفه : {dt_ar} **\n"
-            f"{self.target.mention}"
+            f":calendar_spiral: ** تاريخ المخالفه : {dt_ar} **\n{self.target.mention}"
         )
         dm_ok = await safe_dm(self.target, msg)
         await send_violation_log(interaction.guild, f"{msg}\nالعضو: {self.target.mention}")
@@ -2182,10 +1966,7 @@ class AutoReplyRemoveView(discord.ui.View):
     def __init__(self, guild_id: int, replies: list[dict]):
         super().__init__(timeout=120)
         self.guild_id = guild_id
-        options = [
-            discord.SelectOption(label=f"{idx + 1}. {str(item.get('trigger', ''))[:45]}", value=str(idx))
-            for idx, item in enumerate(replies[:25])
-        ]
+        options = [discord.SelectOption(label=f"{idx + 1}. {str(item.get('trigger', ''))[:45]}", value=str(idx)) for idx, item in enumerate(replies[:25])]
         sel = discord.ui.Select(placeholder="اختر الرد التلقائي لحذفه...", min_values=1, max_values=1, options=options)
         sel.callback = self._remove
         self.add_item(sel)
@@ -2413,6 +2194,8 @@ class SecurityView(discord.ui.View):
             discord.SelectOption(label="تبديل منع البوتات", value="antibot", emoji="🤖"),
             discord.SelectOption(label="تبديل منع الروابط", value="antilink", emoji="🔗"),
             discord.SelectOption(label="تبديل حماية السب", value="profanity_filter", emoji="🤬"),
+            discord.SelectOption(label="تبديل سبام قوي", value="strong_spam", emoji="⚡"),
+            discord.SelectOption(label="تبديل حماية الويب هوك", value="anti_webhook", emoji="🪝"),
             discord.SelectOption(label="تحديث القائمه", value="refresh", emoji="🔄"),
         ],
     )
@@ -2480,9 +2263,6 @@ class BroadcastView(discord.ui.View):
         await i.followup.send(f"✅ تم: {ok} | ⚠️ فشل: {fail}", ephemeral=True)
 
 
-# =========================================================
-# مزامنة أوامر الداشبورد مع البوت (Dashboard Sync Loop)
-# =========================================================
 def _sync_headers() -> dict[str, str]:
     headers = {"Content-Type": "application/json"}
     if BOT_SYNC_SECRET:
@@ -2513,6 +2293,16 @@ async def _execute_dashboard_command(item: dict) -> tuple[bool, str]:
     ch_id = safe_int(item.get("channel_id") or data.get("channel") or data.get("panel_channel"), 0)
 
     if cmd == "subscription_notify":
+        uid = str(data.get("user_id") or "").strip()
+        if uid:
+            subs = load_subs()
+            rec = subs.get(uid, {"user_id": uid, "username": f"User {uid}", "avatar": None, "in_guild": False, "is_admin": uid in ADMIN_IDS})
+            prime_val = bool(data.get("prime", True))
+            days_val = safe_int(data.get("days", 30), 30)
+            rec["prime"] = prime_val
+            rec["prime_expires_at"] = (datetime.now(timezone.utc) + timedelta(days=days_val)).isoformat() if prime_val and days_val > 0 else None
+            subs[uid] = rec
+            save_subs(subs)
         return True, "تم تحديث الاشتراك"
 
     guild = bot.get_guild(gid)
@@ -2521,7 +2311,32 @@ async def _execute_dashboard_command(item: dict) -> tuple[bool, str]:
 
     gdb = get_guild_db(guild.id)
 
-    if cmd == "identity":
+    if cmd in ("verify_panel", "01_verify"):
+        target_ch = await _resolve_guild_channel(guild, ch_id)
+        role = guild.get_role(safe_int(data.get("role_id") or data.get("role"), 0))
+        if not target_ch or not role:
+            return False, "اختر الروم والرتبة للتفعيل"
+        v = gdb["verify"]
+        v["channel_id"], v["role_id"], v["enabled"] = target_ch.id, role.id, True
+        msg = await target_ch.send(embed=discord.Embed(title="فعّل نفسك", description=f"اضغط {VERIFY_EMOJI}", color=discord.Color.teal()))
+        await msg.add_reaction(VERIFY_EMOJI)
+        v["message_id"] = msg.id
+        save_data(DB)
+        return True, f"تم نشر التفعيل في #{target_ch.name}"
+
+    if cmd in ("optional_roles", "04_optional_roles"):
+        target_ch = await _resolve_guild_channel(guild, ch_id)
+        if not target_ch:
+            return False, "اختر روم الرتب الاختيارية"
+        roles = [safe_int(r, 0) for r in (data.get("roles") or []) if safe_int(r, 0)][:MAX_OPTIONAL_ROLES]
+        gdb["optional_role_ids"] = list(dict.fromkeys(roles))
+        save_data(DB)
+        view = OptionalRolesView(guild)
+        bot.add_view(view)
+        await target_ch.send(embed=build_optional_roles_embed(guild), view=view)
+        return True, f"تم نشر الرتب الاختيارية في #{target_ch.name}"
+
+    if cmd in ("identity", "02_identity"):
         target_ch = await _resolve_guild_channel(guild, ch_id)
         if not target_ch:
             return False, "اختر روم الهوية أولاً"
@@ -2535,37 +2350,47 @@ async def _execute_dashboard_command(item: dict) -> tuple[bool, str]:
         save_data(DB)
         return True, f"تم حفظ الهوية في #{target_ch.name}"
 
-    if cmd == "welcome":
+    if cmd in ("welcome", "03_welcome"):
         target_ch = await _resolve_guild_channel(guild, ch_id)
         if not target_ch:
             return False, "اختر روم الترحيب أولاً"
         w = gdb["welcome"]
         w["enabled"] = True
         w["channel_id"] = target_ch.id
+        if data.get("title"):
+            w["title"] = str(data["title"]).strip()
         if data.get("message"):
             w["message"] = str(data["message"]).strip()
+        if data.get("banner_url"):
+            w["banner_url"] = str(data["banner_url"]).strip()
+        if "dm_welcome" in data:
+            w["dm_enabled"] = bool(data.get("dm_welcome"))
         roles = [safe_int(r, 0) for r in (data.get("roles") or []) if safe_int(r, 0)]
         if roles:
             w["role_id"] = roles[0]
         save_data(DB)
         return True, f"تم حفظ الترحيب في #{target_ch.name}"
 
-    if cmd == "autoreply":
+    if cmd in ("autoreply", "12_add_autoreply"):
         trig = str(data.get("trigger") or "").strip()
         resp = str(data.get("response") or "").strip()
         role_id = safe_int(data.get("reply_role"), 0)
+        exact = bool(data.get("exact_match", False))
         if not trig or not resp:
             return False, "أدخل الكلمة والرد"
-        gdb.setdefault("auto_replies", []).append({
-            "trigger": trig,
-            "response": resp,
-            "role_id": role_id,
-            "exact": False,
-        })
+        gdb.setdefault("auto_replies", []).append({"trigger": trig, "response": resp, "role_id": role_id, "exact": exact})
         save_data(DB)
         return True, f"تم إضافة الرد التلقائي: {trig}"
 
-    if cmd == "ticket_panel":
+    if cmd in ("remove_autoreply", "13_remove_autoreply"):
+        trig = str(data.get("trigger") or "").strip().lower()
+        replies = gdb.get("auto_replies", [])
+        before = len(replies)
+        gdb["auto_replies"] = [r for r in replies if str(r.get("trigger", "")).strip().lower() != trig]
+        save_data(DB)
+        return True, f"تم حذف {before - len(gdb['auto_replies'])} رد تلقائي"
+
+    if cmd in ("ticket_panel", "05_ticket_panel"):
         cat_id = safe_int(data.get("category"), 0)
         cat = guild.get_channel(cat_id)
         if isinstance(cat, discord.CategoryChannel):
@@ -2593,14 +2418,24 @@ async def _execute_dashboard_command(item: dict) -> tuple[bool, str]:
             return True, f"تم نشر لوحة التذاكر في #{target_ch.name}"
         return True, "تم حفظ إعدادات التذاكر"
 
-    if cmd == "bank_panel":
+    if cmd in ("bank_panel", "06_bank_panel"):
         target_ch = await _resolve_guild_channel(guild, ch_id)
         if not target_ch:
             return False, "اختر روم خدمات البنك"
+        loan_ch = safe_int(data.get("loan_review_channel"), 0)
+        log_ch = safe_int(data.get("bank_log_channel"), 0)
+        if loan_ch:
+            gdb["loan_review_channel_id"] = loan_ch
+        if log_ch:
+            gdb["bank_log_channel_id"] = log_ch
+        roles = [safe_int(r, 0) for r in (data.get("admin_roles") or []) if safe_int(r, 0)][:MAX_BANK_ADMIN_ROLES]
+        if roles:
+            gdb["bank_admin_role_ids"] = list(dict.fromkeys(roles))
+        save_data(DB)
         await target_ch.send(embed=build_rajhi_embed(), view=RajhiServicesView())
         return True, f"تم نشر لوحة البنك في #{target_ch.name}"
 
-    if cmd == "bank_admin_panel":
+    if cmd in ("bank_admin_panel", "07_bank_admin_panel"):
         target_ch = await _resolve_guild_channel(guild, ch_id)
         if not target_ch:
             return False, "اختر روم إدارة البنك"
@@ -2611,7 +2446,7 @@ async def _execute_dashboard_command(item: dict) -> tuple[bool, str]:
         await target_ch.send(embed=build_rajhi_admin_embed(guild), view=RajhiAdminView())
         return True, f"تم نشر لوحة إدارة البنك في #{target_ch.name}"
 
-    if cmd == "interior_panel":
+    if cmd in ("interior_panel", "08_violation"):
         target_ch = await _resolve_guild_channel(guild, ch_id)
         if not target_ch:
             return False, "اختر روم شؤون الداخلية"
@@ -2622,14 +2457,54 @@ async def _execute_dashboard_command(item: dict) -> tuple[bool, str]:
         await target_ch.send("🚨 اختر العضو لرصد المخالفة:", view=RajhiUserPickView("violation"))
         return True, f"تم نشر لوحة المخالفات في #{target_ch.name}"
 
-    if cmd == "phone_panel":
+    if cmd in ("payment_panel", "09_payment_panel"):
+        target_ch = await _resolve_guild_channel(guild, ch_id)
+        if not target_ch:
+            return False, "اختر روم السداد"
+        await target_ch.send(embed=build_payment_embed(), view=PaymentMenuView())
+        return True, f"تم نشر لوحة السداد في #{target_ch.name}"
+
+    if cmd in ("phone_panel", "10_phone_panel"):
         target_ch = await _resolve_guild_channel(guild, ch_id)
         if not target_ch:
             return False, "اختر روم الجوال"
         await target_ch.send(embed=build_phone_embed(), view=PhoneMenuView())
         return True, f"تم نشر لوحة الجوال في #{target_ch.name}"
 
-    if cmd == "announce_panel":
+    if cmd in ("security_panel", "11_security_panel"):
+        target_ch = await _resolve_guild_channel(guild, ch_id)
+        if not target_ch:
+            return False, "اختر روم الحماية"
+        await target_ch.send(embed=build_security_embed(guild), view=SecurityView())
+        return True, f"تم نشر لوحة الحماية في #{target_ch.name}"
+
+    if cmd in ("giveaway", "14_giveaway"):
+        target_ch = await _resolve_guild_channel(guild, ch_id)
+        if not target_ch:
+            return False, "اختر روم القيفأوي"
+        prize = str(data.get("prize") or "جائزة").strip()
+        secs = parse_duration_seconds(str(data.get("duration") or "1h"))
+        if not secs:
+            return False, "مدة القيفأوي غير صحيحة"
+        winners = max(1, min(20, safe_int(data.get("winners"), 1)))
+        gw_id = f"GW{random.randint(100000, 999999)}"
+        gw = {
+            "id": gw_id, "guild_id": guild.id, "channel_id": target_ch.id, "message_id": 0,
+            "host_id": safe_int(data.get("host_id"), guild.owner_id or 0), "prize": prize,
+            "winners_count": winners, "required_role_id": safe_int(data.get("required_role"), 0),
+            "min_messages": max(0, safe_int(data.get("min_messages"), 0)),
+            "banner_url": str(data.get("banner_url") or "").strip(),
+            "end_ts": time.time() + secs, "entries": [], "winners": [], "ended": False,
+        }
+        view = GiveawayView(gw_id, entries_count=0, ended=False)
+        bot.add_view(view)
+        sent = await target_ch.send(embed=build_giveaway_embed(guild, gw), view=view)
+        gw["message_id"] = sent.id
+        gdb.setdefault("giveaways", {})[gw_id] = gw
+        save_data(DB)
+        return True, f"تم إطلاق القيفأوي {gw_id}"
+
+    if cmd in ("announce_panel", "15_announce_panel"):
         panel_ch = await _resolve_guild_channel(guild, ch_id)
         post_ch = await _resolve_guild_channel(guild, safe_int(data.get("post_channel"), 0))
         if post_ch:
@@ -2639,6 +2514,27 @@ async def _execute_dashboard_command(item: dict) -> tuple[bool, str]:
             return False, "اختر روم إرسال بانل الإعلانات"
         await panel_ch.send(embed=build_announce_panel_embed(guild), view=AnnouncementPanelView())
         return True, f"تم نشر لوحة الإعلانات في #{panel_ch.name}"
+
+    if cmd in ("clear", "16_clear"):
+        target_ch = await _resolve_guild_channel(guild, ch_id)
+        if not target_ch:
+            return False, "اختر الروم"
+        amt = max(1, min(100, safe_int(data.get("amount"), 10)))
+        deleted = await target_ch.purge(limit=amt)
+        return True, f"تم حذف {len(deleted)} رسالة"
+
+    if cmd in ("logs", "17_logs"):
+        for k, dk in (
+            ("violation_log_channel_id", "violation_log"),
+            ("payment_log_channel_id", "payment_log"),
+            ("sms_log_channel_id", "sms_log"),
+            ("violation_objection_channel_id", "objection_channel"),
+        ):
+            val = safe_int(data.get(dk), 0)
+            if val:
+                gdb[k] = val
+        save_data(DB)
+        return True, "تم حفظ رومات اللوق"
 
     return False, f"أمر غير معروف: {cmd}"
 
@@ -2657,15 +2553,12 @@ async def dashboard_sync_loop(client: commands.Bot):
                     headers=_sync_headers(),
                     json={
                         "bot_name": client.user.name if client.user else BOT_BRAND,
+                        "bot_tier": BOT_TIER,
                         "guilds_count": len(client.guilds),
                         "members_count": total_members,
                     },
                 )
-
-                res = await http.get(
-                    f"{DASHBOARD_BACKEND_URL}/api/bot/poll",
-                    headers=_sync_headers(),
-                )
+                res = await http.get(f"{DASHBOARD_BACKEND_URL}/api/bot/poll?tier={BOT_TIER}", headers=_sync_headers())
                 if res.status_code == 200:
                     commands_list = (res.json() or {}).get("commands") or []
                     acked_ids = []
@@ -2682,22 +2575,12 @@ async def dashboard_sync_loop(client: commands.Bot):
                             await http.post(
                                 f"{DASHBOARD_BACKEND_URL}/api/bot/respond",
                                 headers=_sync_headers(),
-                                json={
-                                    "command_id": cid,
-                                    "guild_id": str(item.get("guild_id") or ""),
-                                    "command": str(item.get("command") or ""),
-                                    "ok": ok,
-                                    "message": msg,
-                                },
+                                json={"command_id": cid, "guild_id": str(item.get("guild_id") or ""), "command": str(item.get("command") or ""), "ok": ok, "message": msg},
                             )
                         except Exception:
                             pass
                     if acked_ids:
-                        await http.post(
-                            f"{DASHBOARD_BACKEND_URL}/api/bot/ack",
-                            headers=_sync_headers(),
-                            json={"ids": acked_ids},
-                        )
+                        await http.post(f"{DASHBOARD_BACKEND_URL}/api/bot/ack", headers=_sync_headers(), json={"ids": acked_ids})
             except Exception as exc:
                 print(f"[dashboard_sync_loop] error: {exc}")
             await asyncio.sleep(3)
@@ -2719,13 +2602,15 @@ class BotClient(commands.Bot):
         self.add_view(SuggestionsPanelView())
         for gid_str, gdb in DB.items():
             if isinstance(gdb, dict):
-                opts = extract_ticket_options(gdb)
-                self.add_view(TicketSelectView(opts))
+                guild = self.get_guild(safe_int(gid_str, 0))
+                if guild and gdb.get("optional_role_ids"):
+                    self.add_view(OptionalRolesView(guild))
+                self.add_view(TicketSelectView(extract_ticket_options(gdb)))
                 gws = gdb.get("giveaways") or {}
                 if isinstance(gws, dict):
                     for gw_id, gw in gws.items():
                         if isinstance(gw, dict):
-                            self.add_view(GiveawayView(str(gw_id), ended=bool(gw.get("ended", False))))
+                            self.add_view(GiveawayView(str(gw_id), entries_count=len(gw.get("entries") or []), ended=bool(gw.get("ended", False))))
         self.salary_loop.start()
         self.stats_loop.start()
         self.giveaway_loop.start()
@@ -2759,8 +2644,7 @@ class BotClient(commands.Bot):
     async def giveaway_loop(self):
         now_ts = time.time()
         for g in self.guilds:
-            gdb = get_guild_db(g.id)
-            gws = gdb.get("giveaways") or {}
+            gws = get_guild_db(g.id).get("giveaways") or {}
             if not isinstance(gws, dict):
                 continue
             for gw_id, gw in list(gws.items()):
@@ -2776,7 +2660,10 @@ class BotClient(commands.Bot):
                     if isinstance(ch, (discord.TextChannel, discord.Thread)):
                         try:
                             msg = await ch.fetch_message(safe_int(gw.get("message_id", 0), 0))
-                            await msg.edit(embed=build_giveaway_embed(g, gw), view=GiveawayView(str(gw_id), ended=False))
+                            await msg.edit(
+                                embed=build_giveaway_embed(g, gw),
+                                view=GiveawayView(str(gw_id), entries_count=len(gw.get("entries") or []), ended=False),
+                            )
                         except discord.HTTPException:
                             pass
 
@@ -2809,7 +2696,6 @@ async def cmd_aurina_secret(ctx: commands.Context):
         await ctx.message.delete()
     except discord.HTTPException:
         pass
-
     emb, _ = build_owner_panel_embed(page=0)
     await ctx.channel.send(embed=emb, view=OwnerPanelView(owner_id=ctx.author.id, page=0))
 
@@ -2956,6 +2842,79 @@ async def on_raw_reaction_add(payload: discord.RawReactionActionEvent):
 
 
 @bot.event
+async def on_guild_channel_delete(channel: discord.abc.GuildChannel):
+    guild = channel.guild
+    sec = get_guild_db(guild.id).get("security", DEFAULT_SECURITY)
+    if not sec.get("no_channel_delete", False) or not guild.me or not guild.me.guild_permissions.view_audit_log:
+        return
+    try:
+        async for entry in guild.audit_logs(limit=4, action=discord.AuditLogAction.channel_delete):
+            if entry.target and entry.target.id == channel.id and entry.user:
+                member = guild.get_member(entry.user.id)
+                if member and not member.bot and not is_security_exempt_member(member, guild):
+                    await send_bank_log(guild, f"🛡️ تنبيه أمني: تم حذف الروم `{channel.name}` بواسطة {member.mention}")
+                break
+    except discord.HTTPException:
+        pass
+
+
+@bot.event
+async def on_guild_channel_update(before: discord.abc.GuildChannel, after: discord.abc.GuildChannel):
+    if before.name == after.name:
+        return
+    guild = after.guild
+    sec = get_guild_db(guild.id).get("security", DEFAULT_SECURITY)
+    if not sec.get("no_channel_rename", False) or not guild.me or not guild.me.guild_permissions.view_audit_log:
+        return
+    try:
+        async for entry in guild.audit_logs(limit=4, action=discord.AuditLogAction.channel_update):
+            if entry.target and entry.target.id == after.id and entry.user:
+                member = guild.get_member(entry.user.id)
+                if member and not member.bot and not is_security_exempt_member(member, guild):
+                    try:
+                        await after.edit(name=before.name, reason="حماية منع تغيير أسماء الرومات")
+                    except discord.HTTPException:
+                        pass
+                break
+    except discord.HTTPException:
+        pass
+
+
+@bot.event
+async def on_guild_role_delete(role: discord.Role):
+    guild = role.guild
+    sec = get_guild_db(guild.id).get("security", DEFAULT_SECURITY)
+    if not sec.get("no_role_delete", False) or not guild.me or not guild.me.guild_permissions.view_audit_log:
+        return
+    try:
+        async for entry in guild.audit_logs(limit=4, action=discord.AuditLogAction.role_delete):
+            if entry.target and entry.target.id == role.id and entry.user:
+                member = guild.get_member(entry.user.id)
+                if member and not member.bot and not is_security_exempt_member(member, guild):
+                    await send_bank_log(guild, f"🛡️ تنبيه أمني: تم حذف الرتبة `{role.name}` بواسطة {member.mention}")
+                break
+    except discord.HTTPException:
+        pass
+
+
+@bot.event
+async def on_webhooks_update(channel: discord.abc.GuildChannel):
+    guild = channel.guild
+    sec = get_guild_db(guild.id).get("security", DEFAULT_SECURITY)
+    if not sec.get("anti_webhook", False) or not guild.me or not guild.me.guild_permissions.manage_webhooks:
+        return
+    try:
+        hooks = await guild.webhooks()
+        for h in hooks:
+            if h.channel_id == channel.id and h.user:
+                member = guild.get_member(h.user.id)
+                if not member or not is_security_exempt_member(member, guild):
+                    await h.delete(reason="حماية الويب هوك")
+    except discord.HTTPException:
+        pass
+
+
+@bot.event
 async def on_message(message: discord.Message):
     if message.author.bot or not message.guild:
         await bot.process_commands(message)
@@ -3028,13 +2987,12 @@ async def on_message(message: discord.Message):
 
     sec = gdb.get("security", DEFAULT_SECURITY)
     member = message.author if isinstance(message.author, discord.Member) else None
-    exempt = is_security_exempt_member(member, message.guild)
-    if not exempt:
+    if not is_security_exempt_member(member, message.guild):
         if sec.get("profanity_filter", False) and contains_profanity(message.content):
             try:
                 await message.delete()
                 if member:
-                    await member.timeout(discord.utils.utcnow() + discord.utils.timedelta(minutes=5), reason="مخالفة السب")
+                    await member.timeout(discord.utils.utcnow() + timedelta(minutes=5), reason="مخالفة السب")
             except discord.HTTPException:
                 pass
             return
@@ -3042,10 +3000,7 @@ async def on_message(message: discord.Message):
             try:
                 await message.delete()
                 if isinstance(message.channel, (discord.TextChannel, discord.Thread)):
-                    await message.channel.send(
-                        f"⚠️ {message.author.mention} الروابط مسموحة للإدارة فقط في هذا الروم.",
-                        delete_after=5,
-                    )
+                    await message.channel.send(f"⚠️ {message.author.mention} الروابط مسموحة للإدارة فقط في هذا الروم.", delete_after=5)
             except discord.HTTPException:
                 pass
             return
@@ -3056,7 +3011,7 @@ async def on_message(message: discord.Message):
             if sum(1 for t in hist if now - t <= 5) >= 6:
                 hist.clear()
                 try:
-                    await member.timeout(discord.utils.utcnow() + discord.utils.timedelta(minutes=5), reason="سبام")
+                    await member.timeout(discord.utils.utcnow() + timedelta(minutes=5), reason="سبام")
                 except discord.HTTPException:
                     pass
                 return
@@ -3099,45 +3054,42 @@ async def on_ready():
     print(f"✅ Ready: {bot.user}")
 
 
-@bot.tree.command(name="prime_events", description="تشغيل فعاليات البرايم (مافيا / روليت / كراسي)")
-async def prime_events(i: discord.Interaction):
-    if not user_has_prime(i.user.id):
-        await i.response.send_message(
-            f"هذه الميزة مخصصة لمشتركي **Prime** في **{BOT_BRAND}**.",
-            ephemeral=True,
-        )
-        return
-    await i.response.send_message("✅ تم تفعيل فعاليات البرايم بنجاح.", ephemeral=True)
-
-
-@bot.tree.command(name="ticket_log_test", description="اختبار إرسال لوق التذاكر والتحقق من صلاحيات البوت")
+# 1. التفعيل
+@bot.tree.command(name="01_verify", description="نشر رسالة التفعيل الذاتي عبر رياكشن ✅")
+@app_commands.describe(channel="روم نشر رسالة التفعيل", role="الرتبة التي تُمنح بعد التفعيل")
 @app_commands.checks.has_permissions(administrator=True)
-async def cmd_ticket_log_test(i: discord.Interaction):
-    if not i.guild or not isinstance(i.channel, discord.TextChannel):
-        return
-    await i.response.defer(ephemeral=True)
-    gdb = get_guild_db(i.guild.id)
-    target = await resolve_ticket_log_target(i.guild, gdb)
-    if target is None:
-        await i.followup.send("❌ لا يوجد روم لوق محدد. أعد نشر لوحة التذاكر عبر `/16_ticket_panel` واختر `log_channel`.", ephemeral=True)
-        return
-    tinfo = {"number": 0, "kind": "اختبار لوق", "owner_id": i.user.id}
-    ok, info = await send_ticket_log_with_fallback(i.guild, gdb, i.channel, tinfo, i.user)
-    await i.followup.send(f"{'✅' if ok else '❌'} {info} (ID: `{target.id}`)", ephemeral=True)
+async def cmd_01_verify(i: discord.Interaction, channel: discord.TextChannel, role: discord.Role):
+    v = get_guild_db(i.guild.id)["verify"]
+    v["channel_id"], v["role_id"], v["enabled"] = channel.id, role.id, True
+    msg = await channel.send(embed=discord.Embed(title="فعّل نفسك", description=f"اضغط {VERIFY_EMOJI}", color=discord.Color.teal()))
+    await msg.add_reaction(VERIFY_EMOJI)
+    v["message_id"] = msg.id
+    save_data(DB)
+    await i.response.send_message("✅ تم النشر.", ephemeral=True)
 
 
-@bot.tree.command(name="01_identity", description="تحديد روم الهوية وبداية الترقيم ورتب التفعيل التلقائية")
+# 2. الهوية
+@bot.tree.command(name="02_identity", description="تحديد روم الهوية وبداية الترقيم ورتب التفعيل التلقائية")
 @app_commands.describe(
-    channel="روم استقبال أسماء الهوية في روبلوكس",
+    channel="روم تفعيل الهوية عبر Roblox",
     start_number="رقم بداية الهوية (مثال: 1000)",
-    role_1="الرتبة الأساسية التي تُمنح بعد التفعيل",
-    role_2="رتبة إضافية اختيارية (2)",
-    role_3="رتبة إضافية اختيارية (3)",
-    role_4="رتبة إضافية اختيارية (4)",
-    role_5="رتبة إضافية اختيارية (5)",
+    role_1="الرتبة التلقائية الأولى",
+    role_2="رتبة تلقائية إضافية (اختياري)",
+    role_3="رتبة تلقائية إضافية (اختياري)",
+    role_4="رتبة تلقائية إضافية (اختياري)",
+    role_5="رتبة تلقائية إضافية (اختياري)",
 )
 @app_commands.checks.has_permissions(administrator=True)
-async def cmd_identity(i: discord.Interaction, channel: discord.TextChannel, start_number: int, role_1: discord.Role, role_2: Optional[discord.Role] = None, role_3: Optional[discord.Role] = None, role_4: Optional[discord.Role] = None, role_5: Optional[discord.Role] = None):
+async def cmd_02_identity(
+    i: discord.Interaction,
+    channel: discord.TextChannel,
+    start_number: int,
+    role_1: discord.Role,
+    role_2: Optional[discord.Role] = None,
+    role_3: Optional[discord.Role] = None,
+    role_4: Optional[discord.Role] = None,
+    role_5: Optional[discord.Role] = None,
+):
     roles = [r.id for r in (role_1, role_2, role_3, role_4, role_5) if r]
     gdb = get_guild_db(i.guild.id)
     gdb["identity_channel_id"] = channel.id
@@ -3147,179 +3099,76 @@ async def cmd_identity(i: discord.Interaction, channel: discord.TextChannel, sta
     await i.response.send_message(f"✅ تم حفظ الهوية في {channel.mention}.", ephemeral=True)
 
 
-@bot.tree.command(name="02_violation", description="إرسال لوحة رصد المخالفات وتحديد الرتب المسموحة")
+# 3. الترحيب
+@bot.tree.command(name="03_welcome", description="إعداد رسالة الترحيب والرتبة التلقائية والخاص")
 @app_commands.describe(
-    violation_role_1="رتبة العسكري/المسؤول المسموح له برصد المخالفات",
-    violation_role_2="رتبة إضافية للرصد (2)",
-    violation_role_3="رتبة إضافية للرصد (3)",
-    violation_role_4="رتبة إضافية للرصد (4)",
-    violation_role_5="رتبة إضافية للرصد (5)",
-    violation_role_6="رتبة إضافية للرصد (6)",
-)
-async def cmd_violation(i: discord.Interaction, violation_role_1: discord.Role, violation_role_2: Optional[discord.Role] = None, violation_role_3: Optional[discord.Role] = None, violation_role_4: Optional[discord.Role] = None, violation_role_5: Optional[discord.Role] = None, violation_role_6: Optional[discord.Role] = None):
-    if not i.guild or not isinstance(i.user, discord.Member) or not isinstance(i.channel, (discord.TextChannel, discord.Thread)):
-        return
-    role_ids = [r.id for r in (violation_role_1, violation_role_2, violation_role_3, violation_role_4, violation_role_5, violation_role_6) if r]
-    get_guild_db(i.guild.id)["violation_recorder_role_ids"] = list(dict.fromkeys(role_ids))[:MAX_VIOLATION_ROLES]
-    save_data(DB)
-    await i.channel.send("🚨 اختر العضو لرصد المخالفة:", view=RajhiUserPickView("violation"))
-    await i.response.send_message("✅ تم حفظ رتب المخالفات وإرسال اللوحة.", ephemeral=True)
-
-
-@bot.tree.command(name="03_logs", description="تحديد رومات لوك المخالفات والسداد والرسائل والاعتراضات")
-@app_commands.describe(
-    violation_log="روم لوق المخالفات المرورية",
-    payment_log="روم لوق سداد المخالفات",
-    sms_log="روم لوق الرسائل النصية SMS",
-    objection_channel="روم استقبال ومراجعة الاعتراضات",
-)
-@app_commands.checks.has_permissions(administrator=True)
-async def cmd_logs(i: discord.Interaction, violation_log: discord.TextChannel, payment_log: discord.TextChannel, sms_log: discord.TextChannel, objection_channel: discord.TextChannel):
-    gdb = get_guild_db(i.guild.id)
-    gdb["violation_log_channel_id"] = violation_log.id
-    gdb["payment_log_channel_id"] = payment_log.id
-    gdb["sms_log_channel_id"] = sms_log.id
-    gdb["violation_objection_channel_id"] = objection_channel.id
-    save_data(DB)
-    await i.response.send_message("✅ تم حفظ الرومات.", ephemeral=True)
-
-
-@bot.tree.command(name="04_bank_roles", description="تحديد رتب إدارة البنك المسموح لها بالتعديل")
-@app_commands.describe(
-    bank_admin_role_1="رتبة إدارة البنك الأساسية",
-    bank_admin_role_2="رتبة إدارة بنك إضافية (2)",
-    bank_admin_role_3="رتبة إدارة بنك إضافية (3)",
-    bank_admin_role_4="رتبة إدارة بنك إضافية (4)",
-)
-@app_commands.checks.has_permissions(administrator=True)
-async def cmd_bank_roles(i: discord.Interaction, bank_admin_role_1: discord.Role, bank_admin_role_2: Optional[discord.Role] = None, bank_admin_role_3: Optional[discord.Role] = None, bank_admin_role_4: Optional[discord.Role] = None):
-    role_ids = [r.id for r in (bank_admin_role_1, bank_admin_role_2, bank_admin_role_3, bank_admin_role_4) if r]
-    get_guild_db(i.guild.id)["bank_admin_role_ids"] = list(dict.fromkeys(role_ids))[:MAX_BANK_ADMIN_ROLES]
-    save_data(DB)
-    await i.response.send_message("✅ تم حفظ رتب البنك.", ephemeral=True)
-
-
-@bot.tree.command(name="05_bank_panel", description="نشر لوحة خدمات مصرف الراجحي وتحديد رومات اللوق")
-@app_commands.describe(
-    loan_review_channel="روم مراجعة وقبول/رفض طلبات القروض",
-    bank_log_channel="روم لوق العمليات البنكية والتحويلات",
-    bank_admin_role_1="رتبة إدارة البنك الأساسية",
-    bank_admin_role_2="رتبة إدارة بنك إضافية (2)",
-    bank_admin_role_3="رتبة إدارة بنك إضافية (3)",
-    bank_admin_role_4="رتبة إدارة بنك إضافية (4)",
-)
-@app_commands.checks.has_permissions(administrator=True)
-async def cmd_bank_panel(i: discord.Interaction, loan_review_channel: discord.TextChannel, bank_log_channel: discord.TextChannel, bank_admin_role_1: discord.Role, bank_admin_role_2: Optional[discord.Role] = None, bank_admin_role_3: Optional[discord.Role] = None, bank_admin_role_4: Optional[discord.Role] = None):
-    role_ids = [r.id for r in (bank_admin_role_1, bank_admin_role_2, bank_admin_role_3, bank_admin_role_4) if r]
-    gdb = get_guild_db(i.guild.id)
-    gdb["loan_review_channel_id"] = loan_review_channel.id
-    gdb["bank_log_channel_id"] = bank_log_channel.id
-    gdb["bank_admin_role_ids"] = list(dict.fromkeys(role_ids))[:MAX_BANK_ADMIN_ROLES]
-    save_data(DB)
-    await i.channel.send(embed=build_rajhi_embed(), view=RajhiServicesView())
-    await i.response.send_message("✅ تم إرسال لوحة البنك.", ephemeral=True)
-
-
-@bot.tree.command(name="06_bank_admin_panel", description="نشر لوحة إدارة مصرف الراجحي والرواتب")
-@app_commands.checks.has_permissions(administrator=True)
-async def cmd_bank_admin_panel(i: discord.Interaction):
-    await i.channel.send(embed=build_rajhi_admin_embed(i.guild), view=RajhiAdminView())
-    await i.response.send_message("✅ تم الإرسال.", ephemeral=True)
-
-
-@bot.tree.command(name="07_payment_panel", description="نشر لوحة السداد والاعتراض وكشف المخالفات")
-async def cmd_payment_panel(i: discord.Interaction):
-    await i.channel.send(embed=build_payment_embed(), view=PaymentMenuView())
-    await i.response.send_message("✅ تم الإرسال.", ephemeral=True)
-
-
-@bot.tree.command(name="08_phone_panel", description="نشر لوحة الجوال وشحن STC وإرسال SMS")
-async def cmd_phone_panel(i: discord.Interaction):
-    await i.channel.send(embed=build_phone_embed(), view=PhoneMenuView())
-    await i.response.send_message("✅ تم الإرسال.", ephemeral=True)
-
-
-@bot.tree.command(name="09_security_panel", description="نشر لوحة الحماية والتحكم بالأنظمة الأمنية")
-@app_commands.checks.has_permissions(administrator=True)
-async def cmd_security_panel(i: discord.Interaction):
-    await i.channel.send(embed=build_security_embed(i.guild), view=SecurityView())
-    await i.response.send_message("✅ تم الإرسال.", ephemeral=True)
-
-
-@bot.tree.command(name="10_set_verify", description="نشر رسالة التفعيل الذاتي عبر رياكشن ✅")
-@app_commands.describe(
-    channel="الروم الذي ستُرسل فيه رسالة التفعيل",
-    role="الرتبة التي تُمنح للعضو عند الضغط على ✅",
-)
-@app_commands.checks.has_permissions(administrator=True)
-async def cmd_verify(i: discord.Interaction, channel: discord.TextChannel, role: discord.Role):
-    v = get_guild_db(i.guild.id)["verify"]
-    v["channel_id"], v["role_id"], v["enabled"] = channel.id, role.id, True
-    msg = await channel.send(embed=discord.Embed(title="فعّل نفسك", description="اضغط ✅", color=discord.Color.teal()))
-    await msg.add_reaction(VERIFY_EMOJI)
-    v["message_id"] = msg.id
-    save_data(DB)
-    await i.response.send_message("✅ تم النشر.", ephemeral=True)
-
-
-@bot.tree.command(name="12_clear", description="حذف عدد محدد من الرسائل في الروم الحالي")
-@app_commands.describe(amount="عدد الرسائل المراد حذفها (من 1 إلى 100)")
-@app_commands.checks.has_permissions(manage_messages=True)
-async def cmd_clear(i: discord.Interaction, amount: app_commands.Range[int, 1, 100] = 10):
-    await i.response.defer(ephemeral=True)
-    deleted = await i.channel.purge(limit=amount)
-    await i.followup.send(f"✅ تم حذف {len(deleted)}.", ephemeral=True)
-
-
-@bot.tree.command(name="13_set_welcome", description="إعداد رسالة الترحيب والرتبة التلقائية والخاص")
-@app_commands.describe(
-    channel="روم الترحيب العام",
+    channel="روم إرسال الترحيب",
     title="عنوان رسالة الترحيب",
-    message="نص رسالة الترحيب (يدعم {user} و {server} و {member_count})",
-    role="الرتبة التلقائية للعضو الجديد",
+    message="نص رسالة الترحيب",
+    role="رتبة ترحيب تلقائية (اختياري)",
     banner_url="رابط صورة بنر الترحيب (اختياري)",
-    dm_welcome="إرسال رسالة ترحيب في الخاص أيضاً",
+    dm_welcome="إرسال رسالة ترحيب في الخاص",
 )
 @app_commands.checks.has_permissions(administrator=True)
-async def cmd_welcome(i: discord.Interaction, channel: discord.TextChannel, title: str = "أهلاً بك في {server} 🎉", message: str = "حياك الله {user}", role: Optional[discord.Role] = None, banner_url: str = "", dm_welcome: bool = True):
+async def cmd_03_welcome(
+    i: discord.Interaction,
+    channel: discord.TextChannel,
+    title: str = "أهلاً بك في {server} 🎉",
+    message: str = "حياك الله {user}",
+    role: Optional[discord.Role] = None,
+    banner_url: str = "",
+    dm_welcome: bool = True,
+):
     w = get_guild_db(i.guild.id)["welcome"]
     w.update({"enabled": True, "channel_id": channel.id, "role_id": role.id if role else 0, "title": title.strip(), "message": message.strip(), "banner_url": banner_url.strip(), "dm_enabled": bool(dm_welcome)})
     save_data(DB)
     await i.response.send_message("✅ تم تفعيل الترحيب.", ephemeral=True)
 
 
-@bot.tree.command(name="14_add_autoreply", description="إضافة رد تلقائي لكلمة أو عبارة في السيرفر")
+# 4. الرتب الاختيارية
+@bot.tree.command(name="04_optional_roles", description="نشر لوحة الرتب الاختيارية (حتى 8 رتب)")
 @app_commands.describe(
-    trigger="الكلمة أو العبارة المطلوبة",
-    response="الرد الذي سيرسله البوت",
-    role="رتبة مطلوبة لتفعيل الرد (اختياري)",
-    exact_match="مطابقة تامة للنص فقط",
+    channel="روم نشر لوحة الرتب الاختيارية",
+    role_1="الرتبة الاختيارية الأولى",
+    role_2="رتبة اختيارية إضافية (اختياري)",
+    role_3="رتبة اختيارية إضافية (اختياري)",
+    role_4="رتبة اختيارية إضافية (اختياري)",
+    role_5="رتبة اختيارية إضافية (اختياري)",
+    role_6="رتبة اختيارية إضافية (اختياري)",
+    role_7="رتبة اختيارية إضافية (اختياري)",
+    role_8="رتبة اختيارية إضافية (اختياري)",
 )
 @app_commands.checks.has_permissions(administrator=True)
-async def cmd_add_autoreply(i: discord.Interaction, trigger: str, response: str, role: Optional[discord.Role] = None, exact_match: bool = False):
+async def cmd_04_optional_roles(
+    i: discord.Interaction,
+    channel: discord.TextChannel,
+    role_1: discord.Role,
+    role_2: Optional[discord.Role] = None,
+    role_3: Optional[discord.Role] = None,
+    role_4: Optional[discord.Role] = None,
+    role_5: Optional[discord.Role] = None,
+    role_6: Optional[discord.Role] = None,
+    role_7: Optional[discord.Role] = None,
+    role_8: Optional[discord.Role] = None,
+):
+    roles = [r.id for r in (role_1, role_2, role_3, role_4, role_5, role_6, role_7, role_8) if r][:MAX_OPTIONAL_ROLES]
     gdb = get_guild_db(i.guild.id)
-    gdb.setdefault("auto_replies", []).append({"trigger": trigger.strip(), "response": response.strip(), "role_id": role.id if role else 0, "exact": bool(exact_match)})
+    gdb["optional_role_ids"] = list(dict.fromkeys(roles))
     save_data(DB)
-    await i.response.send_message("✅ تم إضافة الرد التلقائي.", ephemeral=True)
+    view = OptionalRolesView(i.guild)
+    bot.add_view(view)
+    await channel.send(embed=build_optional_roles_embed(i.guild), view=view)
+    await i.response.send_message(f"✅ تم نشر الرتب الاختيارية ({len(gdb['optional_role_ids'])}/8).", ephemeral=True)
 
 
-@bot.tree.command(name="15_remove_autoreply", description="حذف رد تلقائي محفوظ من القائمة")
-@app_commands.checks.has_permissions(administrator=True)
-async def cmd_remove_autoreply(i: discord.Interaction):
-    replies = get_guild_db(i.guild.id).get("auto_replies", [])
-    if not replies:
-        await i.response.send_message("ℹ️ لا توجد ردود.", ephemeral=True)
-        return
-    await i.response.send_message("اختر للحذف:", view=AutoReplyRemoveView(i.guild.id, replies), ephemeral=True)
-
-
-@bot.tree.command(name="16_ticket_panel", description="نشر لوحة التذاكر الفاخرة مع حفظ المحادثات في اللوق")
+# 5. التكت
+@bot.tree.command(name="05_ticket_panel", description="نشر لوحة التذاكر الفاخرة مع حفظ المحادثات في اللوق")
 @app_commands.describe(
-    category="كاتيقوري إنشاء التذاكر الجديدة",
-    support_role="رتبة الإدارة/الدعم المسؤولة عن التذاكر",
-    log_channel="روم حفظ لوق وملفات التذاكر عند الإغلاق",
+    category="كاتيقوري إنشاء التذاكر",
+    support_role="رتبة الإدارة المسؤولة عن التذاكر",
+    log_channel="روم حفظ لوق ونسخ التذاكر",
     ticket_message="رسالة الترحيب داخل التذكرة",
-    option_1="اسم القسم الأول (مثال: دعم فني)",
+    option_1="اسم القسم الأول",
     emoji_1="إيموجي القسم الأول (اختياري)",
     option_2="اسم القسم الثاني (اختياري)",
     emoji_2="إيموجي القسم الثاني (اختياري)",
@@ -3333,7 +3182,7 @@ async def cmd_remove_autoreply(i: discord.Interaction):
     emoji_6="إيموجي القسم السادس (اختياري)",
 )
 @app_commands.checks.has_permissions(administrator=True)
-async def cmd_ticket_panel(
+async def cmd_05_ticket_panel(
     i: discord.Interaction,
     category: discord.CategoryChannel,
     support_role: discord.Role,
@@ -3352,20 +3201,12 @@ async def cmd_ticket_panel(
     option_6: Optional[str] = None,
     emoji_6: Optional[str] = None,
 ):
-    pairs = [
-        (option_1, emoji_1),
-        (option_2, emoji_2),
-        (option_3, emoji_3),
-        (option_4, emoji_4),
-        (option_5, emoji_5),
-        (option_6, emoji_6),
-    ]
+    pairs = [(option_1, emoji_1), (option_2, emoji_2), (option_3, emoji_3), (option_4, emoji_4), (option_5, emoji_5), (option_6, emoji_6)]
     options = []
     for opt, emo in pairs:
         if opt and str(opt).strip():
             lbl, parsed_emo = parse_ticket_option(opt, emo)
             options.append({"label": lbl, "emoji": parsed_emo})
-
     gdb = get_guild_db(i.guild.id)
     gdb["ticket_category_id"] = category.id
     gdb["ticket_support_role_id"] = support_role.id
@@ -3381,28 +3222,141 @@ async def cmd_ticket_panel(
     await i.response.send_message("✅ تم نشر لوحة التذاكر الفاخرة.", ephemeral=True)
 
 
-@bot.tree.command(name="17_announce_panel", description="نشر لوحة الإعلانات وتحديد روم النشر")
-@app_commands.describe(channel="الروم الذي ستُرسل فيه الإعلانات")
+# 6. خدمات المواطنين للبنك
+@bot.tree.command(name="06_bank_panel", description="نشر لوحة خدمات المواطنين لمصرف الراجحي")
+@app_commands.describe(
+    loan_review_channel="روم مراجعة طلبات القروض",
+    bank_log_channel="روم لوق العمليات البنكية",
+    bank_admin_role_1="رتبة إدارة البنك الأولى",
+    bank_admin_role_2="رتبة إدارة بنك إضافية (اختياري)",
+    bank_admin_role_3="رتبة إدارة بنك إضافية (اختياري)",
+    bank_admin_role_4="رتبة إدارة بنك إضافية (اختياري)",
+)
 @app_commands.checks.has_permissions(administrator=True)
-async def cmd_announce_panel(i: discord.Interaction, channel: discord.TextChannel):
-    await i.response.defer(ephemeral=True)
-    get_guild_db(i.guild.id)["announce_channel_id"] = channel.id
+async def cmd_06_bank_panel(
+    i: discord.Interaction,
+    loan_review_channel: discord.TextChannel,
+    bank_log_channel: discord.TextChannel,
+    bank_admin_role_1: discord.Role,
+    bank_admin_role_2: Optional[discord.Role] = None,
+    bank_admin_role_3: Optional[discord.Role] = None,
+    bank_admin_role_4: Optional[discord.Role] = None,
+):
+    role_ids = [r.id for r in (bank_admin_role_1, bank_admin_role_2, bank_admin_role_3, bank_admin_role_4) if r]
+    gdb = get_guild_db(i.guild.id)
+    gdb["loan_review_channel_id"] = loan_review_channel.id
+    gdb["bank_log_channel_id"] = bank_log_channel.id
+    gdb["bank_admin_role_ids"] = list(dict.fromkeys(role_ids))[:MAX_BANK_ADMIN_ROLES]
     save_data(DB)
-    await i.channel.send(embed=build_announce_panel_embed(i.guild), view=AnnouncementPanelView())
-    await i.followup.send(f"✅ تم التسطيب على {channel.mention}.", ephemeral=True)
+    await i.channel.send(embed=build_rajhi_embed(), view=RajhiServicesView())
+    await i.response.send_message("✅ تم إرسال لوحة البنك.", ephemeral=True)
 
 
-@bot.tree.command(name="18_giveaway", description="إطلاق قيفأوي مع شروط رتبة أو رسائل وسحب تلقائي")
+# 7. إدارة البنك
+@bot.tree.command(name="07_bank_admin_panel", description="نشر لوحة إدارة مصرف الراجحي والرواتب")
+@app_commands.checks.has_permissions(administrator=True)
+async def cmd_07_bank_admin_panel(i: discord.Interaction):
+    await i.channel.send(embed=build_rajhi_admin_embed(i.guild), view=RajhiAdminView())
+    await i.response.send_message("✅ تم الإرسال.", ephemeral=True)
+
+
+# 8. رصد المخالفات
+@bot.tree.command(name="08_violation", description="إرسال لوحة رصد المخالفات وتحديد الرتب المسموحة")
+@app_commands.describe(
+    violation_role_1="الرتبة المسموحة الأولى لرصد المخالفات",
+    violation_role_2="رتبة إضافية لرصد المخالفات (اختياري)",
+    violation_role_3="رتبة إضافية لرصد المخالفات (اختياري)",
+    violation_role_4="رتبة إضافية لرصد المخالفات (اختياري)",
+    violation_role_5="رتبة إضافية لرصد المخالفات (اختياري)",
+    violation_role_6="رتبة إضافية لرصد المخالفات (اختياري)",
+)
+async def cmd_08_violation(
+    i: discord.Interaction,
+    violation_role_1: discord.Role,
+    violation_role_2: Optional[discord.Role] = None,
+    violation_role_3: Optional[discord.Role] = None,
+    violation_role_4: Optional[discord.Role] = None,
+    violation_role_5: Optional[discord.Role] = None,
+    violation_role_6: Optional[discord.Role] = None,
+):
+    if not i.guild or not isinstance(i.user, discord.Member) or not isinstance(i.channel, (discord.TextChannel, discord.Thread)):
+        return
+    role_ids = [r.id for r in (violation_role_1, violation_role_2, violation_role_3, violation_role_4, violation_role_5, violation_role_6) if r]
+    get_guild_db(i.guild.id)["violation_recorder_role_ids"] = list(dict.fromkeys(role_ids))[:MAX_VIOLATION_ROLES]
+    save_data(DB)
+    await i.channel.send("🚨 اختر العضو لرصد المخالفة:", view=RajhiUserPickView("violation"))
+    await i.response.send_message("✅ تم حفظ رتب المخالفات وإرسال اللوحة.", ephemeral=True)
+
+
+# 9. تسديد المخالفات
+@bot.tree.command(name="09_payment_panel", description="نشر لوحة تسديد المخالفات والاعتراض والكشف")
+async def cmd_09_payment_panel(i: discord.Interaction):
+    await i.channel.send(embed=build_payment_embed(), view=PaymentMenuView())
+    await i.response.send_message("✅ تم الإرسال.", ephemeral=True)
+
+
+# 10. الجوال
+@bot.tree.command(name="10_phone_panel", description="نشر لوحة الجوال وشحن STC وإرسال SMS")
+async def cmd_10_phone_panel(i: discord.Interaction):
+    await i.channel.send(embed=build_phone_embed(), view=PhoneMenuView())
+    await i.response.send_message("✅ تم الإرسال.", ephemeral=True)
+
+
+# 11. الحماية
+@bot.tree.command(name="11_security_panel", description="نشر لوحة الحماية والتحكم بالأنظمة الأمنية")
+@app_commands.checks.has_permissions(administrator=True)
+async def cmd_11_security_panel(i: discord.Interaction):
+    await i.channel.send(embed=build_security_embed(i.guild), view=SecurityView())
+    await i.response.send_message("✅ تم الإرسال.", ephemeral=True)
+
+
+# 12. الرد التلقائي
+@bot.tree.command(name="12_add_autoreply", description="إضافة رد تلقائي لكلمة أو عبارة في السيرفر")
+@app_commands.describe(
+    trigger="الكلمة أو العبارة المطلوبة",
+    response="نص الرد التلقائي",
+    role="رتبة مطلوبة لتفعيل الرد (اختياري)",
+    exact_match="مطابقة تامة للكلمة فقط",
+)
+@app_commands.checks.has_permissions(administrator=True)
+async def cmd_12_add_autoreply(i: discord.Interaction, trigger: str, response: str, role: Optional[discord.Role] = None, exact_match: bool = False):
+    gdb = get_guild_db(i.guild.id)
+    gdb.setdefault("auto_replies", []).append({"trigger": trigger.strip(), "response": response.strip(), "role_id": role.id if role else 0, "exact": bool(exact_match)})
+    save_data(DB)
+    await i.response.send_message("✅ تم إضافة الرد التلقائي.", ephemeral=True)
+
+
+# 13. حذف رد تلقائي
+@bot.tree.command(name="13_remove_autoreply", description="حذف رد تلقائي محفوظ من القائمة")
+@app_commands.checks.has_permissions(administrator=True)
+async def cmd_13_remove_autoreply(i: discord.Interaction):
+    replies = get_guild_db(i.guild.id).get("auto_replies", [])
+    if not replies:
+        await i.response.send_message("ℹ️ لا توجد ردود.", ephemeral=True)
+        return
+    await i.response.send_message("اختر للحذف:", view=AutoReplyRemoveView(i.guild.id, replies), ephemeral=True)
+
+
+# 14. قيفأوي
+@bot.tree.command(name="14_giveaway", description="إطلاق قيفأوي مع شروط رتبة أو رسائل وسحب تلقائي")
 @app_commands.describe(
     prize="جائزة القيفأوي",
-    duration="مدة القيفأوي (مثال: 10m أو 2h أو 1d)",
-    winners="عدد الفائزين",
+    duration="المدة (مثال: 10m أو 2h أو 1d)",
+    winners="عدد الفائزين (1 إلى 20)",
     required_role="رتبة مطلوبة للمشاركة (اختياري)",
-    min_messages="الحد الأدنى لعدد رسائل العضو للمشاركة",
+    min_messages="الحد الأدنى لعدد الرسائل (اختياري)",
     banner_url="رابط صورة بنر القيفأوي (اختياري)",
 )
 @app_commands.checks.has_permissions(administrator=True)
-async def cmd_giveaway(i: discord.Interaction, prize: str, duration: str, winners: app_commands.Range[int, 1, 20] = 1, required_role: Optional[discord.Role] = None, min_messages: app_commands.Range[int, 0, 10000] = 0, banner_url: str = ""):
+async def cmd_14_giveaway(
+    i: discord.Interaction,
+    prize: str,
+    duration: str,
+    winners: app_commands.Range[int, 1, 20] = 1,
+    required_role: Optional[discord.Role] = None,
+    min_messages: app_commands.Range[int, 0, 10000] = 0,
+    banner_url: str = "",
+):
     secs = parse_duration_seconds(duration)
     if not secs:
         await i.response.send_message("❌ مدة غير صحيحة.", ephemeral=True)
@@ -3414,7 +3368,7 @@ async def cmd_giveaway(i: discord.Interaction, prize: str, duration: str, winner
         "required_role_id": required_role.id if required_role else 0, "min_messages": int(min_messages),
         "banner_url": banner_url.strip(), "end_ts": time.time() + secs, "entries": [], "winners": [], "ended": False,
     }
-    view = GiveawayView(gw_id, ended=False)
+    view = GiveawayView(gw_id, entries_count=0, ended=False)
     bot.add_view(view)
     sent = await i.channel.send(embed=build_giveaway_embed(i.guild, gw), view=view)
     gw["message_id"] = sent.id
@@ -3423,9 +3377,47 @@ async def cmd_giveaway(i: discord.Interaction, prize: str, duration: str, winner
     await i.response.send_message(f"✅ تم إطلاق القيفأوي (`{gw_id}`).", ephemeral=True)
 
 
-# =========================================================
-# خادم الويب المدمج (Discord OAuth2 + Prime + رومات البوت)
-# =========================================================
+# 15. انشر إعلانك
+@bot.tree.command(name="15_announce_panel", description="نشر لوحة الإعلانات وتحديد روم النشر")
+@app_commands.describe(channel="الروم الذي ستُرسل فيه الإعلانات")
+@app_commands.checks.has_permissions(administrator=True)
+async def cmd_15_announce_panel(i: discord.Interaction, channel: discord.TextChannel):
+    await i.response.defer(ephemeral=True)
+    get_guild_db(i.guild.id)["announce_channel_id"] = channel.id
+    save_data(DB)
+    await i.channel.send(embed=build_announce_panel_embed(i.guild), view=AnnouncementPanelView())
+    await i.followup.send(f"✅ تم التسطيب على {channel.mention}.", ephemeral=True)
+
+
+# 16. حذف رسائل
+@bot.tree.command(name="16_clear", description="حذف عدد محدد من الرسائل في الروم الحالي")
+@app_commands.describe(amount="عدد الرسائل المراد حذفها (1 إلى 100)")
+@app_commands.checks.has_permissions(manage_messages=True)
+async def cmd_16_clear(i: discord.Interaction, amount: app_commands.Range[int, 1, 100] = 10):
+    await i.response.defer(ephemeral=True)
+    deleted = await i.channel.purge(limit=amount)
+    await i.followup.send(f"✅ تم حذف {len(deleted)}.", ephemeral=True)
+
+
+# 17. اللوق
+@bot.tree.command(name="17_logs", description="تحديد رومات لوك المخالفات والسداد والرسائل والاعتراضات")
+@app_commands.describe(
+    violation_log="روم لوق المخالفات",
+    payment_log="روم لوق السداد",
+    sms_log="روم لوق الرسائل النصية",
+    objection_channel="روم استقبال الاعتراضات",
+)
+@app_commands.checks.has_permissions(administrator=True)
+async def cmd_17_logs(i: discord.Interaction, violation_log: discord.TextChannel, payment_log: discord.TextChannel, sms_log: discord.TextChannel, objection_channel: discord.TextChannel):
+    gdb = get_guild_db(i.guild.id)
+    gdb["violation_log_channel_id"] = violation_log.id
+    gdb["payment_log_channel_id"] = payment_log.id
+    gdb["sms_log_channel_id"] = sms_log.id
+    gdb["violation_objection_channel_id"] = objection_channel.id
+    save_data(DB)
+    await i.response.send_message("✅ تم حفظ الرومات.", ephemeral=True)
+
+
 web_app = FastAPI(title=f"{BOT_BRAND} Dashboard")
 
 ALLOWED_ORIGINS = [
@@ -3480,24 +3472,14 @@ def require_controller(request: Request) -> dict:
 
 @web_app.get("/health")
 def bot_health():
-    return {
-        "status": "ok",
-        "bot_ready": bot.is_ready(),
-        "guilds": len(bot.guilds),
-        "dashboard_backend_url": DASHBOARD_BACKEND_URL,
-    }
+    return {"status": "ok", "bot_ready": bot.is_ready(), "guilds": len(bot.guilds), "bot_tier": BOT_TIER, "dashboard_backend_url": DASHBOARD_BACKEND_URL}
 
 
 @web_app.get("/auth/discord/login")
 def discord_login():
     if not DISCORD_CLIENT_ID or not DISCORD_REDIRECT_URI:
         raise HTTPException(status_code=500, detail="إعدادات Discord OAuth2 غير مكتملة")
-    params = urlencode({
-        "client_id": DISCORD_CLIENT_ID,
-        "redirect_uri": DISCORD_REDIRECT_URI,
-        "response_type": "code",
-        "scope": "identify guilds",
-    })
+    params = urlencode({"client_id": DISCORD_CLIENT_ID, "redirect_uri": DISCORD_REDIRECT_URI, "response_type": "code", "scope": "identify guilds"})
     return RedirectResponse(f"https://discord.com/oauth2/authorize?{params}")
 
 
@@ -3506,13 +3488,7 @@ async def discord_callback(code: str, request: Request):
     async with httpx.AsyncClient(timeout=15) as client:
         tok = await client.post(
             "https://discord.com/api/oauth2/token",
-            data={
-                "client_id": DISCORD_CLIENT_ID,
-                "client_secret": DISCORD_CLIENT_SECRET,
-                "grant_type": "authorization_code",
-                "code": code,
-                "redirect_uri": DISCORD_REDIRECT_URI,
-            },
+            data={"client_id": DISCORD_CLIENT_ID, "client_secret": DISCORD_CLIENT_SECRET, "grant_type": "authorization_code", "code": code, "redirect_uri": DISCORD_REDIRECT_URI},
             headers={"Content-Type": "application/x-www-form-urlencoded"},
         )
         if tok.status_code != 200:
@@ -3533,15 +3509,14 @@ async def discord_callback(code: str, request: Request):
     upsert_registered_user(session_data)
     is_https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
     resp = RedirectResponse("/")
-    resp.set_cookie(
-        "orina_session",
-        sign_session(session_data),
-        httponly=True,
-        secure=is_https,
-        samesite="lax",
-        path="/",
-        max_age=86400 * 7,
-    )
+    resp.set_cookie("orina_session", sign_session(session_data), httponly=True, secure=is_https, samesite="lax", path="/", max_age=86400 * 7)
+    return resp
+
+
+@web_app.post("/auth/logout")
+def auth_logout():
+    resp = RedirectResponse("/")
+    resp.delete_cookie("orina_session", path="/")
     return resp
 
 
@@ -3561,14 +3536,7 @@ def prime_status(request: Request):
         return {"authenticated": False, "prime": False, "is_admin": False}
     uid = str(session["user_id"])
     rec = load_subs().get(uid, {})
-    return {
-        "authenticated": True,
-        "user_id": uid,
-        "username": session.get("username"),
-        "is_admin": uid in ADMIN_IDS,
-        "prime": user_has_prime(uid),
-        "prime_expires_at": rec.get("prime_expires_at"),
-    }
+    return {"authenticated": True, "user_id": uid, "username": session.get("username"), "is_admin": uid in ADMIN_IDS, "prime": user_has_prime(uid), "prime_expires_at": rec.get("prime_expires_at")}
 
 
 @web_app.get("/api/admin/users")
@@ -3589,19 +3557,9 @@ class GrantPrimePayload(BaseModel):
 def set_user_prime(payload: GrantPrimePayload, user: dict = Depends(require_controller)):
     subs = load_subs()
     uid = payload.user_id.strip()
-    rec = subs.get(uid, {
-        "user_id": uid,
-        "username": f"User {uid}",
-        "avatar": None,
-        "in_guild": False,
-        "is_admin": uid in ADMIN_IDS,
-    })
+    rec = subs.get(uid, {"user_id": uid, "username": f"User {uid}", "avatar": None, "in_guild": False, "is_admin": uid in ADMIN_IDS})
     rec["prime"] = payload.prime
-    rec["prime_expires_at"] = (
-        (datetime.now(timezone.utc) + timedelta(days=payload.days)).isoformat()
-        if payload.prime and payload.days and payload.days > 0
-        else None
-    )
+    rec["prime_expires_at"] = (datetime.now(timezone.utc) + timedelta(days=payload.days)).isoformat() if payload.prime and payload.days and payload.days > 0 else None
     subs[uid] = rec
     save_subs(subs)
     return {"ok": True, "user": {**rec, "prime_active": is_prime_active(rec)}}
@@ -3622,17 +3580,11 @@ async def post_feedback(payload: FeedbackPayload, session: dict = Depends(requir
             channel = await bot.fetch_channel(channel_id)
         except Exception as e:
             raise HTTPException(status_code=502, detail=f"تعذر الوصول للروم: {e}")
-
-    embed = discord.Embed(
-        title=TITLES_MAP[payload.kind],
-        description=payload.message.strip(),
-        color=COLORS_MAP[payload.kind],
-    )
+    embed = discord.Embed(title=TITLES_MAP[payload.kind], description=payload.message.strip(), color=COLORS_MAP[payload.kind])
     embed.add_field(name="المرسل", value=f"<@{session['user_id']}> (`{session.get('username')}`)", inline=True)
     if payload.kind == "rating" and payload.rating:
         embed.add_field(name="التقييم", value="⭐" * payload.rating + f" ({payload.rating}/5)", inline=True)
     embed.set_footer(text=f"{BOT_BRAND} Dashboard")
-
     try:
         await channel.send(embed=embed)
     except discord.Forbidden:
