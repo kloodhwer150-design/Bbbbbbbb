@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import random
 import re
+import secrets
 import shutil
 import threading
 import time
@@ -22,6 +23,7 @@ import aiohttp
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
+
 try:
     from fastapi import Depends, FastAPI, HTTPException, Request
     from fastapi.middleware.cors import CORSMiddleware
@@ -33,11 +35,13 @@ try:
 except ImportError:
     HAS_WEB = False
     from typing import Any as _Any
+
     class _HttpxFallback:
         AsyncClient = _Any
+
     httpx = _HttpxFallback()  # type: ignore
 
-BOT_TOKEN = (os.getenv("BOT_TOKEN") or "MTU4NDY0NzE1NjMxOTM5NjAxMw.G0Pq3o.l5jt-qJ_cJeS-AMJ-5hd0ELgXkiBFznFhrLlgs").strip()
+BOT_TOKEN = (os.getenv("BOT_TOKEN") or "").strip()
 SYNC_GUILD_ID = int((os.getenv("SYNC_GUILD_ID") or "0").strip() or "0")
 OWNER_ID = int((os.getenv("OWNER_ID") or "0").strip() or "0")
 SUPPORT_SERVER_URL = "https://discord.gg/CGPdRsUh8"
@@ -93,7 +97,12 @@ COLORS_MAP = {
 DISCORD_CLIENT_ID = (os.getenv("DISCORD_CLIENT_ID") or "").strip()
 DISCORD_CLIENT_SECRET = (os.getenv("DISCORD_CLIENT_SECRET") or "").strip()
 DISCORD_REDIRECT_URI = (os.getenv("DISCORD_REDIRECT_URI") or "").strip()
-SESSION_SECRET = (os.getenv("SESSION_SECRET") or "change-me-in-production").encode("utf-8")
+_raw_session_secret = (os.getenv("SESSION_SECRET") or "").strip()
+if not _raw_session_secret:
+    _raw_session_secret = secrets.token_hex(32)
+    print("[WARN] SESSION_SECRET not set; using ephemeral secret for this runtime.")
+SESSION_SECRET = _raw_session_secret.encode("utf-8")
+
 ADMIN_IDS = {x.strip() for x in (os.getenv("ADMIN_IDS") or "").split(",") if x.strip()}
 if OWNER_ID:
     ADMIN_IDS.add(str(OWNER_ID))
@@ -2859,6 +2868,8 @@ class PaymentMenuView(discord.ui.View):
         ],
     )
     async def menu(self, interaction: discord.Interaction, select: discord.ui.Select):
+        if not interaction.guild:
+            return
         c = select.values[0]
         if c == "pay":
             await interaction.response.send_modal(PayViolationModal())
@@ -2888,6 +2899,8 @@ class PhoneMenuView(discord.ui.View):
         ],
     )
     async def menu(self, interaction: discord.Interaction, select: discord.ui.Select):
+        if not interaction.guild:
+            return
         c = select.values[0]
         if c == "info":
             line = get_phone_line(interaction.guild.id, interaction.user.id)
@@ -2963,6 +2976,8 @@ class BroadcastView(discord.ui.View):
         return True
 
     async def _role(self, i: discord.Interaction):
+        if not i.guild:
+            return
         vals = i.data.get("values", [])
         get_guild_db(i.guild.id)["broadcast_target_role_id"] = safe_int(vals[0], 0) if vals else 0
         save_data(DB)
@@ -2974,6 +2989,8 @@ class BroadcastView(discord.ui.View):
 
     @discord.ui.button(label="بدأ ارسال البرودكاست", style=discord.ButtonStyle.success, emoji="✅", row=2)
     async def send_bc(self, i: discord.Interaction, b: discord.ui.Button):
+        if not i.guild:
+            return
         gdb = get_guild_db(i.guild.id)
         txt = (gdb.get("broadcast_message") or "").strip()
         if not txt:
@@ -4209,7 +4226,7 @@ async def on_message(message: discord.Message):
             try:
                 await message.delete()
                 if member:
-                    await member.timeout(discord.utils.utcnow() + discord.utils.timedelta(minutes=5), reason="مخالفة السب")
+                    await member.timeout(discord.utils.utcnow() + timedelta(minutes=5), reason="مخالفة السب")
             except discord.HTTPException:
                 pass
             return
@@ -4231,7 +4248,7 @@ async def on_message(message: discord.Message):
             if sum(1 for t in hist if now - t <= 5) >= 6:
                 hist.clear()
                 try:
-                    await member.timeout(discord.utils.utcnow() + discord.utils.timedelta(minutes=5), reason="سبام")
+                    await member.timeout(discord.utils.utcnow() + timedelta(minutes=5), reason="سبام")
                 except discord.HTTPException:
                     pass
                 return
@@ -4307,6 +4324,8 @@ async def cmd_set_avatar(interaction: discord.Interaction, image: discord.Attach
 @bot.tree.command(name="01_set_verify", description="نشر رسالة التفعيل الذاتي عبر رياكشن ✅")
 @app_commands.checks.has_permissions(administrator=True)
 async def cmd_verify(i: discord.Interaction, channel: discord.TextChannel, role: discord.Role):
+    if not i.guild:
+        return
     v = get_guild_db(i.guild.id)["verify"]
     v["channel_id"], v["role_id"], v["enabled"] = channel.id, role.id, True
     msg = await channel.send(embed=discord.Embed(title="فعّل نفسك", description="اضغط ✅", color=discord.Color.teal()))
@@ -4319,6 +4338,8 @@ async def cmd_verify(i: discord.Interaction, channel: discord.TextChannel, role:
 @bot.tree.command(name="02_identity", description="تحديد روم الهوية وبداية الترقيم ورتب التفعيل التلقائية")
 @app_commands.checks.has_permissions(administrator=True)
 async def cmd_identity(i: discord.Interaction, channel: discord.TextChannel, start_number: int, role_1: discord.Role, role_2: Optional[discord.Role] = None, role_3: Optional[discord.Role] = None, role_4: Optional[discord.Role] = None, role_5: Optional[discord.Role] = None):
+    if not i.guild:
+        return
     roles = [r.id for r in (role_1, role_2, role_3, role_4, role_5) if r]
     gdb = get_guild_db(i.guild.id)
     gdb["identity_channel_id"] = channel.id
@@ -4331,6 +4352,8 @@ async def cmd_identity(i: discord.Interaction, channel: discord.TextChannel, sta
 @bot.tree.command(name="03_set_welcome", description="إعداد رسالة الترحيب والرتبة التلقائية والخاص")
 @app_commands.checks.has_permissions(administrator=True)
 async def cmd_welcome(i: discord.Interaction, channel: discord.TextChannel, title: str = "أهلاً بك في {server} 🎉", message: str = "حياك الله {user}", role: Optional[discord.Role] = None, banner_url: str = "", dm_welcome: bool = True):
+    if not i.guild:
+        return
     w = get_guild_db(i.guild.id)["welcome"]
     w.update({"enabled": True, "channel_id": channel.id, "role_id": role.id if role else 0, "title": title.strip(), "message": message.strip(), "banner_url": banner_url.strip(), "dm_enabled": bool(dm_welcome)})
     save_data(DB)
@@ -4350,7 +4373,7 @@ async def cmd_optional_roles(
     role_7: Optional[discord.Role] = None,
     role_8: Optional[discord.Role] = None,
 ):
-    if not i.guild:
+    if not i.guild or not isinstance(i.channel, (discord.TextChannel, discord.Thread)):
         return
     roles = [r.id for r in (role_1, role_2, role_3, role_4, role_5, role_6, role_7, role_8) if r]
     role_ids = list(dict.fromkeys(roles))[:8]
@@ -4384,6 +4407,8 @@ async def cmd_ticket_panel(
     option_6: Optional[str] = None,
     emoji_6: Optional[str] = None,
 ):
+    if not i.guild or not isinstance(i.channel, (discord.TextChannel, discord.Thread)):
+        return
     pairs = [(option_1, emoji_1), (option_2, emoji_2), (option_3, emoji_3), (option_4, emoji_4), (option_5, emoji_5), (option_6, emoji_6)]
     options = []
     for opt, emo in pairs:
@@ -4409,6 +4434,8 @@ async def cmd_ticket_panel(
 @bot.tree.command(name="06_bank_panel", description="نشر لوحة خدمات مصرف الراجحي وتحديد رومات اللوق")
 @app_commands.checks.has_permissions(administrator=True)
 async def cmd_bank_panel(i: discord.Interaction, loan_review_channel: discord.TextChannel, bank_log_channel: discord.TextChannel, bank_admin_role_1: discord.Role, bank_admin_role_2: Optional[discord.Role] = None, bank_admin_role_3: Optional[discord.Role] = None, bank_admin_role_4: Optional[discord.Role] = None):
+    if not i.guild or not isinstance(i.channel, (discord.TextChannel, discord.Thread)):
+        return
     role_ids = [r.id for r in (bank_admin_role_1, bank_admin_role_2, bank_admin_role_3, bank_admin_role_4) if r]
     gdb = get_guild_db(i.guild.id)
     gdb["loan_review_channel_id"] = loan_review_channel.id
@@ -4422,6 +4449,8 @@ async def cmd_bank_panel(i: discord.Interaction, loan_review_channel: discord.Te
 @bot.tree.command(name="07_bank_admin_panel", description="نشر لوحة إدارة مصرف الراجحي والرواتب وتحديد رتب البنك")
 @app_commands.checks.has_permissions(administrator=True)
 async def cmd_bank_admin_panel(i: discord.Interaction, bank_admin_role_1: Optional[discord.Role] = None, bank_admin_role_2: Optional[discord.Role] = None, bank_admin_role_3: Optional[discord.Role] = None, bank_admin_role_4: Optional[discord.Role] = None, bank_admin_role_5: Optional[discord.Role] = None):
+    if not i.guild or not isinstance(i.channel, (discord.TextChannel, discord.Thread)):
+        return
     role_ids = [r.id for r in (bank_admin_role_1, bank_admin_role_2, bank_admin_role_3, bank_admin_role_4, bank_admin_role_5) if r]
     if role_ids:
         gdb = get_guild_db(i.guild.id)
@@ -4444,12 +4473,16 @@ async def cmd_violation(i: discord.Interaction, violation_role_1: discord.Role, 
 
 @bot.tree.command(name="09_payment_panel", description="نشر لوحة السداد والاعتراض وكشف المخالفات")
 async def cmd_payment_panel(i: discord.Interaction):
+    if not isinstance(i.channel, (discord.TextChannel, discord.Thread)):
+        return
     await i.channel.send(embed=build_payment_embed(), view=PaymentMenuView())
     await i.response.send_message("✅ تم الإرسال.", ephemeral=True)
 
 
 @bot.tree.command(name="10_phone_panel", description="نشر لوحة الجوال وشحن STC وإرسال SMS")
 async def cmd_phone_panel(i: discord.Interaction):
+    if not isinstance(i.channel, (discord.TextChannel, discord.Thread)):
+        return
     await i.channel.send(embed=build_phone_embed(), view=PhoneMenuView())
     await i.response.send_message("✅ تم الإرسال.", ephemeral=True)
 
@@ -4457,6 +4490,8 @@ async def cmd_phone_panel(i: discord.Interaction):
 @bot.tree.command(name="11_security_panel", description="نشر لوحة الحماية والتحكم بالأنظمة الأمنية")
 @app_commands.checks.has_permissions(administrator=True)
 async def cmd_security_panel(i: discord.Interaction):
+    if not i.guild or not isinstance(i.channel, (discord.TextChannel, discord.Thread)):
+        return
     await i.channel.send(embed=build_security_embed(i.guild), view=SecurityView())
     await i.response.send_message("✅ تم الإرسال.", ephemeral=True)
 
@@ -4464,6 +4499,8 @@ async def cmd_security_panel(i: discord.Interaction):
 @bot.tree.command(name="12_add_autoreply", description="إضافة رد تلقائي لكلمة أو عبارة في السيرفر")
 @app_commands.checks.has_permissions(administrator=True)
 async def cmd_add_autoreply(i: discord.Interaction, trigger: str, response: str, role: Optional[discord.Role] = None, exact_match: bool = False):
+    if not i.guild:
+        return
     gdb = get_guild_db(i.guild.id)
     gdb.setdefault("auto_replies", []).append({"trigger": trigger.strip(), "response": response.strip(), "role_id": role.id if role else 0, "exact": bool(exact_match)})
     save_data(DB)
@@ -4473,6 +4510,8 @@ async def cmd_add_autoreply(i: discord.Interaction, trigger: str, response: str,
 @bot.tree.command(name="13_remove_autoreply", description="حذف رد تلقائي محفوظ من القائمة")
 @app_commands.checks.has_permissions(administrator=True)
 async def cmd_remove_autoreply(i: discord.Interaction):
+    if not i.guild:
+        return
     replies = get_guild_db(i.guild.id).get("auto_replies", [])
     if not replies:
         await i.response.send_message("ℹ️ لا توجد ردود.", ephemeral=True)
@@ -4483,6 +4522,8 @@ async def cmd_remove_autoreply(i: discord.Interaction):
 @bot.tree.command(name="14_giveaway", description="إطلاق قيفأوي مع شروط رتبة أو رسائل وسحب تلقائي")
 @app_commands.checks.has_permissions(administrator=True)
 async def cmd_giveaway(i: discord.Interaction, prize: str, duration: str, winners: app_commands.Range[int, 1, 20] = 1, required_role: Optional[discord.Role] = None, min_messages: app_commands.Range[int, 0, 10000] = 0, banner_url: str = ""):
+    if not i.guild or not isinstance(i.channel, (discord.TextChannel, discord.Thread)):
+        return
     secs = parse_duration_seconds(duration)
     if not secs:
         await i.response.send_message("❌ مدة غير صحيحة.", ephemeral=True)
@@ -4506,6 +4547,8 @@ async def cmd_giveaway(i: discord.Interaction, prize: str, duration: str, winner
 @bot.tree.command(name="15_announce_panel", description="نشر لوحة الإعلانات وتحديد روم النشر")
 @app_commands.checks.has_permissions(administrator=True)
 async def cmd_announce_panel(i: discord.Interaction, channel: discord.TextChannel):
+    if not i.guild or not isinstance(i.channel, (discord.TextChannel, discord.Thread)):
+        return
     await i.response.defer(ephemeral=True)
     get_guild_db(i.guild.id)["announce_channel_id"] = channel.id
     save_data(DB)
@@ -4516,6 +4559,8 @@ async def cmd_announce_panel(i: discord.Interaction, channel: discord.TextChanne
 @bot.tree.command(name="16_clear", description="حذف عدد محدد من الرسائل في الروم الحالي")
 @app_commands.checks.has_permissions(manage_messages=True)
 async def cmd_clear(i: discord.Interaction, amount: app_commands.Range[int, 1, 100] = 10):
+    if not isinstance(i.channel, (discord.TextChannel, discord.Thread)):
+        return
     await i.response.defer(ephemeral=True)
     deleted = await i.channel.purge(limit=amount)
     await i.followup.send(f"✅ تم حذف {len(deleted)}.", ephemeral=True)
@@ -4524,6 +4569,8 @@ async def cmd_clear(i: discord.Interaction, amount: app_commands.Range[int, 1, 1
 @bot.tree.command(name="17_logs", description="تحديد رومات لوك المخالفات والسداد والرسائل والاعتراضات")
 @app_commands.checks.has_permissions(administrator=True)
 async def cmd_logs(i: discord.Interaction, violation_log: discord.TextChannel, payment_log: discord.TextChannel, sms_log: discord.TextChannel, objection_channel: discord.TextChannel):
+    if not i.guild:
+        return
     gdb = get_guild_db(i.guild.id)
     gdb["violation_log_channel_id"] = violation_log.id
     gdb["payment_log_channel_id"] = payment_log.id
@@ -4572,8 +4619,8 @@ if HAS_WEB:
         CORSMiddleware,
         allow_origins=ALLOWED_ORIGINS,
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["Content-Type", "Authorization", "X-Bot-Secret"],
     )
 
     def sign_session(data: dict) -> str:
@@ -4777,7 +4824,7 @@ if HAS_WEB:
             "requested_by": str(uid),
         }
 
-        if bot.is_ready():
+        if bot.is_ready() and not bot.loop.is_closed():
             fut = asyncio.run_coroutine_threadsafe(_execute_dashboard_command(item), bot.loop)
             ok, msg = await asyncio.wrap_future(fut)
             return {"ok": ok, "message": msg, "queued": False}
@@ -4865,315 +4912,238 @@ if HAS_WEB:
         if channel is None:
             try:
                 channel = await bot.fetch_channel(channel_id)
-            except Exception as e:
-                raise HTTPException(status_code=502, detail=f"تعذر الوصول للروم: {e}")
+            except Exception:
+                channel = None
+        if not isinstance(channel, (discord.TextChannel, discord.Thread)):
+            raise HTTPException(status_code=503, detail="روم الاستقبال غير متاح حالياً")
 
         embed = discord.Embed(
             title=TITLES_MAP[payload.kind],
             description=payload.message.strip(),
             color=COLORS_MAP[payload.kind],
+            timestamp=datetime.now(timezone.utc),
         )
-        embed.add_field(name="المرسل", value=f"<@{session['user_id']}> (`{session.get('username')}`)", inline=True)
+        embed.add_field(name="المرسل", value=f"{session['username']} (`{session['user_id']}`)", inline=False)
         if payload.kind == "rating" and payload.rating:
-            embed.add_field(name="التقييم", value="⭐" * payload.rating + f" ({payload.rating}/5)", inline=True)
-        embed.set_footer(text=f"{BOT_BRAND} • Dashboard Feedback")
+            embed.add_field(name="التقييم", value="★" * payload.rating + "☆" * (5 - payload.rating), inline=False)
 
         fut = asyncio.run_coroutine_threadsafe(channel.send(embed=embed), bot.loop)
         await asyncio.wrap_future(fut)
         return {"ok": True}
 
-    DASHBOARD_HTML = """<!doctype html>
+    @web_app.get("/", response_class=HTMLResponse)
+    def prime_dashboard_page():
+        return """<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>ORINA BOT PRIME — لوحة التحكم</title>
   <style>
-    :root { --bg:#090d16; --card:#111827; --line:#1f2937; --txt:#f8fafc; --mut:#94a3b8; --acc:#6366f1; --ok:#10b981; --warn:#f59e0b; }
-    * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Tahoma,sans-serif; }
-    body { margin:0; background:var(--bg); color:var(--txt); }
-    .wrap { max-width:1100px; margin:0 auto; padding:24px; }
-    .top { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; margin-bottom:20px; }
-    .badge { padding:6px 12px; border-radius:999px; font-size:13px; background:#1e293b; border:1px solid var(--line); }
-    .btn { background:var(--acc); color:#fff; border:0; border-radius:10px; padding:10px 16px; cursor:pointer; font-weight:600; text-decoration:none; display:inline-block; }
-    .btn.ok { background:var(--ok); }
-    .btn.ghost { background:#1e293b; border:1px solid var(--line); }
-    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:16px; }
-    .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px; }
-    h1,h2,h3 { margin:0 0 10px; }
-    label { display:block; font-size:13px; color:var(--mut); margin:10px 0 6px; }
-    input,select,textarea { width:100%; background:#0b1220; color:var(--txt); border:1px solid var(--line); border-radius:10px; padding:10px; }
-    table { width:100%; border-collapse:collapse; font-size:14px; }
-    th,td { border-bottom:1px solid var(--line); padding:10px 8px; text-align:right; }
-    .muted { color:var(--mut); font-size:13px; }
-    .msg { margin-top:10px; font-size:14px; color:#38bdf8; white-space:pre-wrap; }
-    .hidden { display:none; }
+    :root{--bg:#0b0f17;--card:#121826;--line:#233047;--txt:#eef2ff;--mut:#94a3b8;--acc:#38bdf8;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444}
+    *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Tahoma,sans-serif;background:var(--bg);color:var(--txt)}
+    .wrap{max-width:1120px;margin:24px auto;padding:0 16px}
+    .top{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center;background:var(--card);border:1px solid var(--line);padding:16px 20px;border-radius:16px}
+    .btn{border:0;border-radius:10px;padding:10px 16px;font-weight:700;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:8px}
+    .btn-p{background:var(--acc);color:#061018} .btn-g{background:var(--ok);color:#05140b} .btn-m{background:#1e293b;color:var(--txt);border:1px solid var(--line)}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;margin-top:18px}
+    .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+    h1,h2,h3{margin:0 0 10px} .mut{color:var(--mut);font-size:14px}
+    label{display:block;margin:10px 0 6px;font-size:13px;color:var(--mut)}
+    select,input,textarea{width:100%;background:#0b101b;color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:14px}
+    textarea{min-height:92px;resize:vertical}
+    .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+    .badge{display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700}
+    .ok{background:#052e16;color:#4ade80} .warn{background:#451a03;color:#fbbf24} .bad{background:#450a0a;color:#f87171}
+    table{width:100%;border-collapse:collapse;font-size:13px} th,td{padding:10px 8px;border-bottom:1px solid var(--line);text-align:right}
+    .log{white-space:pre-wrap;background:#070b12;border:1px solid var(--line);border-radius:12px;padding:12px;font-size:13px;max-height:240px;overflow:auto}
+    .hidden{display:none}
   </style>
 </head>
 <body>
 <div class="wrap">
   <div class="top">
     <div>
-      <h1>⚡ ORINA BOT PRIME</h1>
-      <div class="muted">لوحة التحكم والاشتراكات والتقييمات</div>
+      <h1>💎 ORINA BOT PRIME</h1>
+      <div class="mut" id="userStatus">جاري التحقق من الجلسة...</div>
     </div>
-    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-      <span id="userBadge" class="badge">غير مسجّل</span>
-      <a id="loginBtn" class="btn" href="/auth/discord/login">تسجيل الدخول بـ Discord</a>
+    <div class="row" style="margin:0">
+      <a class="btn btn-p" id="loginBtn" href="/auth/discord/login">دخول بحساب Discord</a>
+      <button class="btn btn-m" onclick="refreshAll()">تحديث</button>
     </div>
   </div>
 
   <div class="grid">
     <div class="card">
-      <h2>حالة البريميوم</h2>
-      <div id="primeBox" class="muted">سجّل دخولك لعرض حالة اشتراكك.</div>
+      <h2>⚙️ التحكم بالسيرفرات (Prime)</h2>
+      <label>السيرفر</label>
+      <select id="guildSelect" onchange="onGuildChange()"></select>
+      <label>الأمر</label>
+      <select id="cmdSelect" onchange="renderCmdFields()">
+        <option value="00_set_avatar">00_set_avatar — تغيير صورة البوت</option>
+        <option value="01_set_verify">01_set_verify — التفعيل الذاتي</option>
+        <option value="02_identity">02_identity — نظام الهوية</option>
+        <option value="03_set_welcome">03_set_welcome — الترحيب</option>
+        <option value="04_optional_roles">04_optional_roles — الرتب الاختيارية</option>
+        <option value="05_ticket_panel">05_ticket_panel — لوحة التذاكر</option>
+        <option value="06_bank_panel">06_bank_panel — لوحة البنك</option>
+        <option value="07_bank_admin_panel">07_bank_admin_panel — إدارة البنك</option>
+        <option value="08_violation">08_violation — رصد المخالفات</option>
+        <option value="09_payment_panel">09_payment_panel — السداد والاعتراض</option>
+        <option value="10_phone_panel">10_phone_panel — الجوال والرسائل</option>
+        <option value="11_security_panel">11_security_panel — لوحة الحماية</option>
+        <option value="12_add_autoreply">12_add_autoreply — إضافة رد تلقائي</option>
+        <option value="13_remove_autoreply">13_remove_autoreply — حذف رد تلقائي</option>
+        <option value="14_giveaway">14_giveaway — إطلاق قيفأوي</option>
+        <option value="15_announce_panel">15_announce_panel — لوحة الإعلانات</option>
+        <option value="16_clear">16_clear — تنظيف رسائل</option>
+        <option value="17_logs">17_logs — رومات اللوق</option>
+        <option value="dashboard_roles">dashboard_roles — صلاحيات الداشبورد</option>
+      </select>
+      <div id="cmdFields"></div>
+      <div class="row">
+        <button class="btn btn-g" onclick="sendPrimeCommand()">تنفيذ الأمر</button>
+      </div>
     </div>
 
     <div class="card">
-      <h2>إرسال تقييم / اقتراح / مشكلة</h2>
+      <h2>💬 التقييمات والاقتراحات والمشاكل</h2>
       <label>النوع</label>
-      <select id="fbKind">
+      <select id="fbKind" onchange="document.getElementById('fbRatingBox').classList.toggle('hidden', this.value !== 'rating')">
         <option value="rating">⭐ تقييم</option>
         <option value="suggestion">💡 اقتراح</option>
         <option value="issue">🛠️ بلاغ مشكلة</option>
       </select>
-      <div id="ratingWrap">
+      <div id="fbRatingBox">
         <label>التقييم (1 - 5)</label>
-        <select id="fbRating">
-          <option value="5">⭐⭐⭐⭐⭐ (5)</option>
-          <option value="4">⭐⭐⭐⭐ (4)</option>
-          <option value="3">⭐⭐⭐ (3)</option>
-          <option value="2">⭐⭐ (2)</option>
-          <option value="1">⭐ (1)</option>
-        </select>
+        <select id="fbRating"><option>5</option><option>4</option><option>3</option><option>2</option><option>1</option></select>
       </div>
       <label>الرسالة</label>
-      <textarea id="fbMsg" rows="3" placeholder="اكتب رسالتك هنا..."></textarea>
-      <div style="margin-top:12px">
-        <button class="btn ok" onclick="sendFeedback()">إرسال إلى الديسكورد</button>
+      <textarea id="fbMsg" placeholder="اكتب رسالتك هنا..."></textarea>
+      <div class="row">
+        <button class="btn btn-p" onclick="sendFeedback()">إرسال</button>
       </div>
-      <div id="fbStatus" class="msg"></div>
+      <label>سجل التنفيذ</label>
+      <div class="log" id="logBox">جاهز.</div>
     </div>
   </div>
 
-  <div id="primePanel" class="card hidden" style="margin-top:18px">
-    <h2>💎 لوحة تحكم البريميوم (أوامر السيرفر)</h2>
-    <div class="grid">
-      <div>
-        <label>السيرفر</label>
-        <select id="guildSelect" onchange="onGuildChange()"></select>
-      </div>
-      <div>
-        <label>الأمر</label>
-        <select id="cmdSelect">
-          <option value="01_set_verify">01_set_verify (تفعيل رياكشن)</option>
-          <option value="02_identity">02_identity (إعداد الهوية)</option>
-          <option value="03_set_welcome">03_set_welcome (إعداد الترحيب)</option>
-          <option value="04_optional_roles">04_optional_roles (الرتب الاختيارية)</option>
-          <option value="05_ticket_panel">05_ticket_panel (لوحة التذاكر)</option>
-          <option value="06_bank_panel">06_bank_panel (لوحة البنك)</option>
-          <option value="07_bank_admin_panel">07_bank_admin_panel (إدارة البنك)</option>
-          <option value="08_violation">08_violation (رصد المخالفات)</option>
-          <option value="09_payment_panel">09_payment_panel (السداد والاعتراض)</option>
-          <option value="10_phone_panel">10_phone_panel (الجوال SMS)</option>
-          <option value="11_security_panel">11_security_panel (لوحة الحماية)</option>
-          <option value="12_add_autoreply">12_add_autoreply (إضافة رد تلقائي)</option>
-          <option value="14_giveaway">14_giveaway (إطلاق قيفأوي)</option>
-          <option value="15_announce_panel">15_announce_panel (لوحة الإعلانات)</option>
-          <option value="16_clear">16_clear (تنظيف الروم)</option>
-          <option value="17_logs">17_logs (رومات اللوق)</option>
-          <option value="dashboard_roles">dashboard_roles (صلاحيات الداشبورد)</option>
-        </select>
-      </div>
-      <div>
-        <label>الروم</label>
-        <select id="channelSelect"></select>
-      </div>
-      <div>
-        <label>الرتبة</label>
-        <select id="roleSelect"></select>
-      </div>
+  <div class="card hidden" id="adminCard" style="margin-top:18px">
+    <h2>👑 إدارة المستخدمين والاشتراكات (أدمن البوت)</h2>
+    <div class="row" style="margin-bottom:12px">
+      <input id="grantUid" placeholder="User ID" style="max-width:240px" />
+      <input id="grantDays" type="number" value="30" placeholder="الأيام (0 = دائم)" style="max-width:160px" />
+      <button class="btn btn-g" onclick="setPrime(true)">تفعيل Prime</button>
+      <button class="btn btn-m" onclick="setPrime(false)">إلغاء Prime</button>
     </div>
-    <div class="grid" style="margin-top:8px">
-      <div>
-        <label>عنوان / جائزة / كلمة رد</label>
-        <input id="inpTitle" placeholder="مثال: أهلاً بك أو iPhone 16" />
-      </div>
-      <div>
-        <label>رسالة / رد / مدة (1h) / عدد (10)</label>
-        <input id="inpExtra" placeholder="مثال: حياك الله أو 1h أو 10" />
-      </div>
+    <div style="overflow:auto">
+      <table><thead><tr><th>المستخدم</th><th>ID</th><th>الحالة</th><th>الانتهاء</th></tr></thead><tbody id="usersTbody"></tbody></table>
     </div>
-    <div style="margin-top:12px">
-      <button class="btn" onclick="runPrimeCmd()">تنفيذ الأمر في السيرفر</button>
-    </div>
-    <div id="cmdStatus" class="msg"></div>
-  </div>
-
-  <div id="adminPanel" class="card hidden" style="margin-top:18px">
-    <h2>👑 لوحة الإدارة — المسجلون واشتراكات البريميوم</h2>
-    <table>
-      <thead>
-        <tr><th>المستخدم</th><th>ID</th><th>في السيرفر</th><th>الحالة</th><th>الانتهاء</th><th>تحكم</th></tr>
-      </thead>
-      <tbody id="usersTbody"></tbody>
-    </table>
   </div>
 </div>
-
 <script>
-let GUILDS = [];
-let ME = null;
-
-async function init() {
-  const meRes = await fetch('/auth/me');
-  ME = await meRes.json();
-  const badge = document.getElementById('userBadge');
-  const loginBtn = document.getElementById('loginBtn');
-  if (ME.authenticated) {
-    badge.textContent = `${ME.username} (${ME.user_id})`;
-    loginBtn.textContent = 'تحديث الحساب';
+let GUILDS = [], ME = null;
+const log = (t) => { const el = document.getElementById('logBox'); el.textContent = `[${new Date().toLocaleTimeString()}] ${t}\\n` + el.textContent; };
+const chOpts = (g, includeCat=false) => (g?.channels||[]).filter(c => includeCat ? true : c.type!=='category').map(c => `<option value="${c.id}">${c.type==='category'?'📁':'#'} ${c.name}</option>`).join('');
+const roleOpts = (g) => (g?.roles||[]).map(r => `<option value="${r.id}">@${r.name}</option>`).join('');
+function currentGuild(){ return GUILDS.find(x => x.id === document.getElementById('guildSelect').value); }
+function onGuildChange(){ renderCmdFields(); }
+function renderCmdFields(){
+  const g = currentGuild(), cmd = document.getElementById('cmdSelect').value, box = document.getElementById('cmdFields');
+  let h = '';
+  if(cmd === '00_set_avatar') h = '<label>صورة البوت</label><input type="file" id="f_avatar" accept="image/*" />';
+  else if(cmd === '01_set_verify') h = `<label>الروم</label><select id="f_ch">${chOpts(g)}</select><label>الرتبة</label><select id="f_role">${roleOpts(g)}</select>`;
+  else if(cmd === '02_identity') h = `<label>الروم</label><select id="f_ch">${chOpts(g)}</select><label>بداية الترقيم</label><input id="f_start" type="number" value="1000"/><label>الرتب</label><select id="f_roles" multiple>${roleOpts(g)}</select>`;
+  else if(cmd === '03_set_welcome') h = `<label>الروم</label><select id="f_ch">${chOpts(g)}</select><label>العنوان</label><input id="f_title" value="أهلاً بك في {server} 🎉"/><label>الرسالة</label><textarea id="f_msg">حياك الله {user}</textarea><label>الرتبة</label><select id="f_role"><option value="">بدون</option>${roleOpts(g)}</select>`;
+  else if(cmd === '04_optional_roles') h = `<label>الروم</label><select id="f_ch">${chOpts(g)}</select><label>الرتب (حتى 8)</label><select id="f_roles" multiple>${roleOpts(g)}</select>`;
+  else if(cmd === '05_ticket_panel') h = `<label>الروم</label><select id="f_ch">${chOpts(g)}</select><label>الكاتيجوري</label><select id="f_cat">${chOpts(g,true)}</select><label>رتبة الدعم</label><select id="f_role">${roleOpts(g)}</select><label>روم اللوق</label><select id="f_log">${chOpts(g)}</select><label>رسالة التذكرة</label><input id="f_msg" value="حياك الله في تذكرتك"/><label>الأقسام (مفصولة بفاصلة)</label><input id="f_opts" value="دعم فني,شكوى,استفسار"/>`;
+  else if(cmd === '06_bank_panel') h = `<label>الروم</label><select id="f_ch">${chOpts(g)}</select><label>روم القروض</label><select id="f_loan">${chOpts(g)}</select><label>لوق البنك</label><select id="f_log">${chOpts(g)}</select><label>رتب البنك</label><select id="f_roles" multiple>${roleOpts(g)}</select>`;
+  else if(cmd === '07_bank_admin_panel') h = `<label>الروم</label><select id="f_ch">${chOpts(g)}</select><label>رتب البنك</label><select id="f_roles" multiple>${roleOpts(g)}</select>`;
+  else if(cmd === '08_violation') h = `<label>الروم</label><select id="f_ch">${chOpts(g)}</select><label>رتب المخالفات</label><select id="f_roles" multiple>${roleOpts(g)}</select>`;
+  else if(cmd === '09_payment_panel' || cmd === '10_phone_panel' || cmd === '11_security_panel') h = `<label>الروم</label><select id="f_ch">${chOpts(g)}</select>`;
+  else if(cmd === '12_add_autoreply') h = `<label>الكلمة</label><input id="f_trig"/><label>الرد</label><textarea id="f_rep"></textarea>`;
+  else if(cmd === '13_remove_autoreply') h = `<label>الكلمة المراد حذفها</label><input id="f_trig"/>`;
+  else if(cmd === '14_giveaway') h = `<label>الروم</label><select id="f_ch">${chOpts(g)}</select><label>الجائزة</label><input id="f_prize" value="جائزة بريميوم"/><label>المدة</label><input id="f_dur" value="1h"/><label>عدد الفائزين</label><input id="f_win" type="number" value="1"/>`;
+  else if(cmd === '15_announce_panel') h = `<label>روم اللوحة</label><select id="f_ch">${chOpts(g)}</select><label>روم النشر</label><select id="f_post">${chOpts(g)}</select>`;
+  else if(cmd === '16_clear') h = `<label>الروم</label><select id="f_ch">${chOpts(g)}</select><label>العدد</label><input id="f_amt" type="number" value="10"/>`;
+  else if(cmd === '17_logs') h = `<label>لوق المخالفات</label><select id="f_v">${chOpts(g)}</select><label>لوق السداد</label><select id="f_p">${chOpts(g)}</select><label>لوق SMS</label><select id="f_s">${chOpts(g)}</select><label>روم الاعتراضات</label><select id="f_o">${chOpts(g)}</select>`;
+  else if(cmd === 'dashboard_roles') h = `<label>الرتب المسموحة</label><select id="f_roles" multiple>${roleOpts(g)}</select>`;
+  box.innerHTML = h;
+}
+const multiVals = (id) => { const el = document.getElementById(id); return el ? [...el.selectedOptions].map(o=>o.value) : []; };
+async function sendPrimeCommand(){
+  const guild_id = document.getElementById('guildSelect').value, command = document.getElementById('cmdSelect').value;
+  let channel_id = document.getElementById('f_ch')?.value || null, data = {};
+  if(command === '00_set_avatar'){
+    const file = document.getElementById('f_avatar')?.files?.[0];
+    if(!file) return log('❌ اختر صورة أولاً');
+    const data_url = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
+    data = { data_url, content_type: file.type || 'image/png' };
+  } else if(command === '01_set_verify') data = { role_id: document.getElementById('f_role').value };
+  else if(command === '02_identity') data = { start_number: Number(document.getElementById('f_start').value||1000), roles: multiVals('f_roles') };
+  else if(command === '03_set_welcome') data = { title: document.getElementById('f_title').value, message: document.getElementById('f_msg').value, role_id: document.getElementById('f_role').value || null };
+  else if(command === '04_optional_roles') data = { roles: multiVals('f_roles') };
+  else if(command === '05_ticket_panel') data = { category_id: document.getElementById('f_cat').value, support_role_id: document.getElementById('f_role').value, log_channel_id: document.getElementById('f_log').value, ticket_message: document.getElementById('f_msg').value, options: (document.getElementById('f_opts').value||'').split(',').map(s=>s.trim()).filter(Boolean) };
+  else if(command === '06_bank_panel') data = { loan_review_channel_id: document.getElementById('f_loan').value, bank_log_channel_id: document.getElementById('f_log').value, roles: multiVals('f_roles') };
+  else if(command === '07_bank_admin_panel' || command === '08_violation' || command === 'dashboard_roles') data = { roles: multiVals('f_roles') };
+  else if(command === '12_add_autoreply') data = { trigger: document.getElementById('f_trig').value, reply: document.getElementById('f_rep').value };
+  else if(command === '13_remove_autoreply') data = { trigger: document.getElementById('f_trig').value };
+  else if(command === '14_giveaway') data = { prize: document.getElementById('f_prize').value, duration: document.getElementById('f_dur').value, winners: Number(document.getElementById('f_win').value||1) };
+  else if(command === '15_announce_panel') data = { announce_channel_id: document.getElementById('f_post').value };
+  else if(command === '16_clear') data = { amount: Number(document.getElementById('f_amt').value||10) };
+  else if(command === '17_logs') data = { violation_log_channel_id: document.getElementById('f_v').value, payment_log_channel_id: document.getElementById('f_p').value, sms_log_channel_id: document.getElementById('f_s').value, violation_objection_channel_id: document.getElementById('f_o').value };
+  const r = await fetch('/api/prime/commands', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ guild_id, command, channel_id, data }) });
+  const j = await r.json().catch(()=>({}));
+  log(r.ok ? `✅ ${j.message || 'تم التنفيذ'}` : `❌ ${j.detail || j.message || 'فشل'}`);
+}
+async function sendFeedback(){
+  const kind = document.getElementById('fbKind').value, rating = Number(document.getElementById('fbRating').value), message = document.getElementById('fbMsg').value.trim();
+  const r = await fetch('/api/feedback', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ kind, rating, message }) });
+  const j = await r.json().catch(()=>({}));
+  log(r.ok ? '✅ تم إرسال رسالتك' : `❌ ${j.detail || 'فشل الإرسال'}`);
+}
+async function setPrime(prime){
+  const user_id = document.getElementById('grantUid').value.trim(), days = Number(document.getElementById('grantDays').value || 0);
+  const r = await fetch('/api/admin/prime', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ user_id, prime, days }) });
+  const j = await r.json().catch(()=>({}));
+  log(r.ok ? `✅ تم تحديث Prime لـ ${user_id}` : `❌ ${j.detail || 'فشل'}`);
+  loadUsers();
+}
+async function loadUsers(){
+  const r = await fetch('/api/admin/users'); if(!r.ok) return;
+  const j = await r.json();
+  document.getElementById('usersTbody').innerHTML = (j.users||[]).map(u => `<tr><td>${u.username||'-'}</td><td><code>${u.user_id}</code></td><td><span class="badge ${u.prime_active?'ok':'bad'}">${u.prime_active?'Prime':'عادي'}</span></td><td>${u.prime_expires_at ? new Date(u.prime_expires_at).toLocaleDateString('ar-SA') : '∞'}</td></tr>`).join('');
+}
+async function refreshAll(){
+  const meR = await fetch('/auth/me'); ME = await meR.json();
+  const st = document.getElementById('userStatus');
+  if(!ME.authenticated){ st.innerHTML = 'غير مسجل دخول — <span class="badge warn">سجّل دخولك للتحكم</span>'; return; }
+  document.getElementById('loginBtn').classList.add('hidden');
+  st.innerHTML = `مرحباً <b>${ME.username}</b> (${ME.user_id}) ${ME.is_admin ? '<span class="badge ok">أدمن البوت</span>' : ''}`;
+  const gR = await fetch('/api/guilds');
+  if(gR.ok){
+    GUILDS = (await gR.json()).guilds || [];
+    document.getElementById('guildSelect').innerHTML = GUILDS.map(g => `<option value="${g.id}">${g.name} (${g.prime_status})</option>`).join('');
+    renderCmdFields();
   }
-
-  const stRes = await fetch('/api/prime/status');
-  const st = await stRes.json();
-  const pBox = document.getElementById('primeBox');
-  if (!st.authenticated) {
-    pBox.textContent = 'سجّل دخولك بحساب Discord أولاً.';
-    return;
-  }
-  pBox.innerHTML = st.prime
-    ? `<b style="color:#10b981">✅ البريميوم مفعّل</b><br><span class="muted">الانتهاء: ${st.prime_expires_at || 'دائم / أدمن'}</span>`
-    : `<b style="color:#f59e0b">🔒 البريميوم غير مفعّل</b><br><span class="muted">اطلب التفعيل من الإدارة عبر لوحة الإدارة.</span>`;
-
-  if (st.prime || st.is_admin) {
-    document.getElementById('primePanel').classList.remove('hidden');
-    await loadGuilds();
-  }
-  if (st.is_admin) {
-    document.getElementById('adminPanel').classList.remove('hidden');
-    await loadUsers();
-  }
+  if(ME.is_admin){ document.getElementById('adminCard').classList.remove('hidden'); loadUsers(); }
 }
-
-async function loadGuilds() {
-  const res = await fetch('/api/guilds');
-  if (!res.ok) return;
-  const data = await res.json();
-  GUILDS = data.guilds || [];
-  const gs = document.getElementById('guildSelect');
-  gs.innerHTML = GUILDS.map(g => `<option value="${g.id}">${g.name} (${g.member_count})</option>`).join('');
-  onGuildChange();
-}
-
-function onGuildChange() {
-  const gid = document.getElementById('guildSelect').value;
-  const g = GUILDS.find(x => x.id === gid);
-  const cs = document.getElementById('channelSelect');
-  const rs = document.getElementById('roleSelect');
-  if (!g) return;
-  cs.innerHTML = (g.channels || []).map(c => `<option value="${c.id}">#${c.name} (${c.type})</option>`).join('');
-  rs.innerHTML = (g.roles || []).map(r => `<option value="${r.id}">@${r.name}</option>`).join('');
-}
-
-async function runPrimeCmd() {
-  const gid = document.getElementById('guildSelect').value;
-  const cmd = document.getElementById('cmdSelect').value;
-  const ch = document.getElementById('channelSelect').value;
-  const role = document.getElementById('roleSelect').value;
-  const title = document.getElementById('inpTitle').value;
-  const extra = document.getElementById('inpExtra').value;
-
-  const data = {
-    role_id: role,
-    roles: role ? [role] : [],
-    title: title || 'أهلاً بك في {server} 🎉',
-    message: extra || 'حياك الله {user}',
-    prize: title || 'جائزة بريميوم',
-    duration: extra || '1h',
-    trigger: title,
-    reply: extra,
-    amount: Number(extra) || 10,
-  };
-
-  const res = await fetch('/api/prime/commands', {
-    method: 'POST',
-    headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({ guild_id: gid, command: cmd, channel_id: ch, data }),
-  });
-  const out = await res.json();
-  document.getElementById('cmdStatus').textContent = res.ok ? `✅ ${out.message}` : `❌ ${out.detail || out.message}`;
-}
-
-async function loadUsers() {
-  const res = await fetch('/api/admin/users');
-  if (!res.ok) return;
-  const data = await res.json();
-  const tb = document.getElementById('usersTbody');
-  tb.innerHTML = (data.users || []).map(u => `
-    <tr>
-      <td>${u.username || '-'}</td>
-      <td><code>${u.user_id}</code></td>
-      <td>${u.in_guild ? 'نعم' : 'لا'}</td>
-      <td>${u.prime_active ? '🟢 Prime' : '⚪ عادي'}</td>
-      <td>${u.prime_expires_at ? u.prime_expires_at.slice(0,10) : '—'}</td>
-      <td>
-        <button class="btn ok" onclick="setPrime('${u.user_id}', true, 30)">تفعيل 30 يوم</button>
-        <button class="btn ghost" onclick="setPrime('${u.user_id}', false, 0)">إلغاء</button>
-      </td>
-    </tr>
-  `).join('');
-}
-
-async function setPrime(userId, prime, days) {
-  await fetch('/api/admin/prime', {
-    method: 'POST',
-    headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({ user_id: userId, prime, days }),
-  });
-  await loadUsers();
-}
-
-document.getElementById('fbKind').addEventListener('change', (e) => {
-  document.getElementById('ratingWrap').style.display = e.target.value === 'rating' ? 'block' : 'none';
-});
-
-async function sendFeedback() {
-  const kind = document.getElementById('fbKind').value;
-  const rating = Number(document.getElementById('fbRating').value);
-  const message = document.getElementById('fbMsg').value.trim();
-  const res = await fetch('/api/feedback', {
-    method: 'POST',
-    headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({ kind, rating: kind === 'rating' ? rating : null, message }),
-  });
-  const out = await res.json();
-  document.getElementById('fbStatus').textContent = res.ok ? '✅ تم الإرسال بنجاح!' : `❌ ${out.detail || 'فشل الإرسال'}`;
-  if (res.ok) document.getElementById('fbMsg').value = '';
-}
-
-init();
+refreshAll();
 </script>
-</body>
-</html>"""
-
-    @web_app.get("/dashboard", response_class=HTMLResponse)
-    def dashboard_page():
-        return DASHBOARD_HTML
-
-    @web_app.get("/", response_class=HTMLResponse)
-    def root_page():
-        return DASHBOARD_HTML
-
-    def start_web_server():
-        port = int(os.getenv("PORT", "8000"))
-        uvicorn.run(web_app, host="0.0.0.0", port=port, log_level="info")
+</body></html>"""
 
 
-if not BOT_TOKEN:
-    raise RuntimeError("BOT_TOKEN مفقود!")
+def start_web_server():
+    if not HAS_WEB:
+        return
+    port = int(os.getenv("PORT", "8000"))
+    config = uvicorn.Config(web_app, host="0.0.0.0", port=port, log_level="info")
+    server = uvicorn.Server(config)
+    threading.Thread(target=server.run, daemon=True).start()
 
-if HAS_WEB:
-    threading.Thread(target=start_web_server, daemon=True).start()
 
-bot.run(BOT_TOKEN)
+if __name__ == "__main__":
+    if not BOT_TOKEN:
+        raise RuntimeError("BOT_TOKEN is missing! Set the BOT_TOKEN environment variable before starting.")
+    start_web_server()
+    bot.run(BOT_TOKEN)
