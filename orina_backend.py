@@ -1,4 +1,3 @@
-# orina_backend.py
 import hashlib
 import hmac
 import json
@@ -671,21 +670,29 @@ async def dispatch_command(
     sent_discord = False
     discord_error = None
 
-    if target_channel_id and DISCORD_BOT_TOKEN:
+    send_text_fallback = os.getenv("SEND_TEXT_FALLBACK", "0").strip() in ("1", "true", "yes")
+    if target_channel_id and DISCORD_BOT_TOKEN and send_text_fallback:
         title = str(payload.get("title") or command_id)
-        custom_msg = str(payload.get("message") or config_data.get("welcome_text") or config_data.get("welcome_msg") or "").strip()
-        cmd_lines = [f"{title} — action: {action}"]
-        if custom_msg:
-            cmd_lines.append(f"text: {custom_msg}")
+        embed_fields = [
+            {"name": "الأمر", "value": title, "inline": True},
+            {"name": "الإجراء", "value": action, "inline": True},
+        ]
         for k, v in config_data.items():
             if v and k != "extra_roles_count":
-                cmd_lines.append(f"{k}: {v}")
-        content_text = "\n".join(cmd_lines)[:1950]
+                embed_fields.append({"name": k, "value": str(v)[:200], "inline": False})
         async with httpx.AsyncClient(timeout=12.0) as client:
             r = await client.post(
                 f"https://discord.com/api/channels/{target_channel_id}/messages",
                 headers={"Authorization": f"Bot {DISCORD_BOT_TOKEN}", "Content-Type": "application/json"},
-                json={"content": content_text},
+                json={
+                    "embeds": [
+                        {
+                            "title": f"{title} — تنفيذ من لوحة أورينا",
+                            "color": 0x2563EB,
+                            "fields": embed_fields[:10],
+                        }
+                    ]
+                },
             )
             if r.status_code in (200, 201):
                 sent_discord = True
@@ -834,6 +841,64 @@ def admin_feedback(user: dict[str, Any] = Depends(require_admin)) -> dict[str, A
         "suggestions": [dict(r) for r in suggestions],
     }
 
+
+
+
+@app.get("/api/bot/queue")
+def bot_get_queue(
+    guild_id: str | None = Query(default=None),
+    limit: int = Query(default=25, ge=1, le=100),
+    request: Request = None,
+) -> dict[str, Any]:
+    # Optional bot auth via Bearer token if BOT_QUEUE_SECRET is set
+    secret = os.getenv("BOT_QUEUE_SECRET", "").strip()
+    if secret and request is not None:
+        auth_hdr = request.headers.get("Authorization", "")
+        if auth_hdr != f"Bearer {secret}":
+            raise HTTPException(status_code=401, detail="Unauthorized bot")
+    with get_db() as conn:
+        if guild_id:
+            rows = conn.execute(
+                "SELECT * FROM dispatch_queue WHERE status = 'pending' AND guild_id = ? ORDER BY id ASC LIMIT ?",
+                (guild_id.strip(), limit),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM dispatch_queue WHERE status = 'pending' ORDER BY id ASC LIMIT ?",
+                (limit,),
+            ).fetchall()
+    items = []
+    for r in rows:
+        d = dict(r)
+        try:
+            d["config"] = json.loads(d.get("payload_json") or "{}")
+        except Exception:
+            d["config"] = {}
+        items.append(d)
+    return {"items": items}
+
+
+@app.post("/api/bot/queue/{queue_id}/ack")
+def bot_ack_queue(
+    queue_id: int,
+    payload: dict[str, Any] = Body(default={}),
+    request: Request = None,
+) -> dict[str, Any]:
+    secret = os.getenv("BOT_QUEUE_SECRET", "").strip()
+    if secret and request is not None:
+        auth_hdr = request.headers.get("Authorization", "")
+        if auth_hdr != f"Bearer {secret}":
+            raise HTTPException(status_code=401, detail="Unauthorized bot")
+    status = str(payload.get("status") or "done").strip()
+    if status not in {"done", "failed", "processing"}:
+        status = "done"
+    with get_db() as conn:
+        row = conn.execute("SELECT id FROM dispatch_queue WHERE id = ?", (queue_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="غير موجود")
+        conn.execute("UPDATE dispatch_queue SET status = ? WHERE id = ?", (status, queue_id))
+        conn.commit()
+    return {"ok": True, "id": queue_id, "status": status}
 
 @app.get("/api/admin/logs")
 def admin_logs(user: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
