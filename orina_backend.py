@@ -102,7 +102,10 @@ PRIME_USER_IDS = {
 
 
 def _normalize_edition(edition: Optional[str]) -> str:
-    return "premium" if (edition or "").strip().lower() == "premium" else "standard"
+    val = (edition or "").strip().lower()
+    if val in ("premium", "prime", "pro", "vip", "بريميوم", "برايم"):
+        return "premium"
+    return "standard"
 
 
 def _guild_store_for(edition: str) -> Dict[str, Dict[str, Any]]:
@@ -263,12 +266,13 @@ def verify_session(token: Optional[str]) -> Optional[Dict[str, Any]]:
 
 def _verify_bot_secret(request: Request, edition: str = "standard") -> None:
     ed = _normalize_edition(edition)
-    expected = PREMIUM_BOT_SYNC_SECRET if ed == "premium" else BOT_SYNC_SECRET
-    if not expected:
+    candidates = [s for s in (PREMIUM_BOT_SYNC_SECRET, BOT_SYNC_SECRET) if s] if ed == "premium" else [s for s in (BOT_SYNC_SECRET,) if s]
+    if not candidates:
         return
     hdr = (request.headers.get("X-Bot-Secret") or "").strip()
     auth = (request.headers.get("Authorization") or "").replace("Bearer", "").strip()
-    if hdr != expected and auth != expected:
+    token = hdr or auth
+    if token not in candidates:
         raise HTTPException(status_code=401, detail="Invalid bot sync secret")
 
 
@@ -292,12 +296,14 @@ class DashboardCommandPayload(BaseModel):
 
 class BotAckPayload(BaseModel):
     ids: List[str] = Field(default_factory=list)
+    edition: Optional[str] = None
 
 
 class BotRespondPayload(BaseModel):
     command_id: str
     guild_id: Optional[str] = ""
     command: Optional[str] = ""
+    edition: Optional[str] = None
     ok: bool = True
     message: str = ""
 
@@ -553,8 +559,9 @@ def admin_feedback(edition: Optional[str] = None, session: Dict[str, Any] = Depe
     if str(session["user_id"]) not in ADMIN_USER_IDS:
         raise HTTPException(status_code=403, detail="Admins only")
     items = FEEDBACK_STORE
-    if edition in ("standard", "premium"):
-        items = [x for x in items if x.get("edition", "standard") == edition]
+    if edition:
+        ed = _normalize_edition(edition)
+        items = [x for x in items if _normalize_edition(x.get("edition")) == ed]
     return {
         "ratings": [x for x in items if x["kind"] == "rating"][::-1],
         "suggestions": [x for x in items if x["kind"] == "suggestion"][::-1],
@@ -702,27 +709,49 @@ def bot_poll(request: Request, edition: str = "standard"):
 
 @router.post("/api/bot/ack")
 def bot_ack(payload: BotAckPayload, request: Request, edition: str = "standard"):
-    ed = _normalize_edition(edition)
+    ed = _normalize_edition(payload.edition or edition)
     _verify_bot_secret(request, edition=ed)
     ids = set(str(x) for x in payload.ids)
-    for c in COMMAND_QUEUES[ed]:
-        if c["id"] in ids:
-            c["acked"] = True
+    acked_count = 0
+    for queue_ed in (ed, "premium", "standard"):
+        for c in COMMAND_QUEUES[queue_ed]:
+            if c["id"] in ids and not c.get("acked"):
+                c["acked"] = True
+                acked_count += 1
     save_state()
-    return {"ok": True, "edition": ed, "acked": len(ids)}
+    return {"ok": True, "edition": ed, "acked": acked_count}
 
 
 @router.post("/api/bot/respond")
 def bot_respond(payload: BotRespondPayload, request: Request, edition: str = "standard"):
-    ed = _normalize_edition(edition)
+    ed = _normalize_edition(payload.edition or edition)
     _verify_bot_secret(request, edition=ed)
-    COMMAND_RESPONSES[ed][str(payload.command_id)] = {
+    resp_obj = {
         "ok": payload.ok,
         "message": payload.message,
+        "edition": ed,
         "ts": time.time(),
     }
+    COMMAND_RESPONSES[ed][str(payload.command_id)] = resp_obj
+    for c in COMMAND_QUEUES[ed]:
+        if c["id"] == str(payload.command_id):
+            c["acked"] = True
+            c["last_response"] = resp_obj
     save_state()
     return {"ok": True, "edition": ed}
+
+
+@router.get("/api/dashboard/command/{command_id}/status")
+def get_command_status(command_id: str, edition: str = "standard", session: Dict[str, Any] = Depends(_get_session_dep)):
+    ed = _normalize_edition(edition)
+    resp = COMMAND_RESPONSES[ed].get(command_id) or COMMAND_RESPONSES["premium"].get(command_id) or COMMAND_RESPONSES["standard"].get(command_id)
+    queued = next((c for c in COMMAND_QUEUES[ed] if c["id"] == command_id), None)
+    return {
+        "command_id": command_id,
+        "edition": ed,
+        "acked": bool(queued.get("acked")) if queued else bool(resp),
+        "response": resp,
+    }
 
 
 @router.post("/api/bot/queue/reset")
@@ -931,6 +960,8 @@ def health():
     return {
         "ok": True,
         "persistence_file": str(STATE_FILE),
+        "has_premium_bot_token": bool(PREMIUM_BOT_TOKEN),
+        "has_premium_sync_secret": bool(PREMIUM_BOT_SYNC_SECRET),
         "queued_standard": sum(1 for c in COMMAND_QUEUES["standard"] if not c.get("acked")),
         "queued_premium": sum(1 for c in COMMAND_QUEUES["premium"] if not c.get("acked")),
     }
