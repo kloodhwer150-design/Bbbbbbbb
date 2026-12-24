@@ -77,10 +77,14 @@ def init_db() -> None:
                 avatar TEXT NOT NULL DEFAULT '',
                 prime_active INTEGER NOT NULL DEFAULT 0,
                 prime_expires_at TEXT,
+                guilds_cache_json TEXT NOT NULL DEFAULT '[]',
                 updated_at TEXT NOT NULL
             )
             """
         )
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
+        if "guilds_cache_json" not in cols:
+            conn.execute("ALTER TABLE users ADD COLUMN guilds_cache_json TEXT NOT NULL DEFAULT '[]'")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS feedback (
@@ -285,6 +289,42 @@ async def discord_callback(request: Request, code: str = "") -> RedirectResponse
             raise HTTPException(status_code=400, detail="فشل جلب بيانات المستخدم من Discord")
         discord_user = me_resp.json()
 
+        guilds_cache: list[dict[str, Any]] = []
+        g_resp = await client.get(
+            "https://discord.com/api/users/@me/guilds",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        if g_resp.status_code == 200:
+            bot_guild_ids: set[str] = set()
+            if DISCORD_BOT_TOKEN:
+                br = await client.get(
+                    "https://discord.com/api/users/@me/guilds",
+                    headers={"Authorization": f"Bot {DISCORD_BOT_TOKEN}"},
+                )
+                if br.status_code == 200:
+                    bot_guild_ids = {str(g.get("id")) for g in br.json()}
+            for g in g_resp.json():
+                try:
+                    perms = int(g.get("permissions", 0))
+                except (TypeError, ValueError):
+                    perms = 0
+                is_owner = bool(g.get("owner"))
+                if not (is_owner or bool(perms & ADMINISTRATOR) or bool(perms & MANAGE_GUILD)):
+                    continue
+                gid = str(g["id"])
+                role_label = "مالك السيرفر 👑" if is_owner else ("إدارة عليا 🛡️" if (perms & ADMINISTRATOR) else "إدارة ⚙️")
+                guilds_cache.append(
+                    {
+                        "id": gid,
+                        "name": str(g.get("name") or gid),
+                        "icon": g.get("icon"),
+                        "owner": is_owner,
+                        "role_label": role_label,
+                        "bot_present": (gid in bot_guild_ids) if DISCORD_BOT_TOKEN else None,
+                    }
+                )
+            guilds_cache.sort(key=lambda x: (not x["owner"], x["name"]))
+
     user_id = str(discord_user["id"])
     username = str(discord_user.get("global_name") or discord_user.get("username") or "Discord User")
     avatar = str(discord_user.get("avatar") or "")
@@ -294,13 +334,16 @@ async def discord_callback(request: Request, code: str = "") -> RedirectResponse
         existing = conn.execute("SELECT user_id FROM users WHERE user_id = ?", (user_id,)).fetchone()
         if existing:
             conn.execute(
-                "UPDATE users SET username = ?, avatar = ?, updated_at = ? WHERE user_id = ?",
-                (username, avatar, now, user_id),
+                "UPDATE users SET username = ?, avatar = ?, guilds_cache_json = ?, updated_at = ? WHERE user_id = ?",
+                (username, avatar, json.dumps(guilds_cache, ensure_ascii=False), now, user_id),
             )
         else:
             conn.execute(
-                "INSERT INTO users (user_id, username, avatar, prime_active, prime_expires_at, updated_at) VALUES (?, ?, ?, 0, NULL, ?)",
-                (user_id, username, avatar, now),
+                """
+                INSERT INTO users (user_id, username, avatar, prime_active, prime_expires_at, guilds_cache_json, updated_at)
+                VALUES (?, ?, ?, 0, NULL, ?, ?)
+                """,
+                (user_id, username, avatar, json.dumps(guilds_cache, ensure_ascii=False), now),
             )
         log_action(conn, user_id, username, "login", "Discord OAuth")
         conn.commit()
@@ -344,58 +387,63 @@ def logout(response: Response, user: dict[str, Any] | None = Depends(get_current
 @app.get("/auth/me")
 def auth_me(user: dict[str, Any] | None = Depends(get_current_user)) -> dict[str, Any]:
     if not user:
-        return {"authenticated": False, "is_admin": False, "prime_active": False}
-    return {"authenticated": True, **user}
+        return {"authenticated": False, "is_admin": False, "prime_active": False, "client_id": DISCORD_CLIENT_ID}
+    return {"authenticated": True, "client_id": DISCORD_CLIENT_ID, **user}
 
 
 @app.get("/api/discord/guilds")
 async def discord_guilds(request: Request, user: dict[str, Any] = Depends(require_auth)) -> dict[str, Any]:
     oauth_token = verify_oauth_token(request.cookies.get(TOKEN_COOKIE))
-    if not oauth_token:
-        return {"guilds": [], "needs_relogin": True}
-
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        r = await client.get(
-            "https://discord.com/api/users/@me/guilds",
-            headers={"Authorization": f"Bearer {oauth_token}"},
-        )
-        if r.status_code != 200:
-            return {"guilds": [], "needs_relogin": True}
-        raw_guilds = r.json()
-
-        bot_guild_ids: set[str] = set()
-        if DISCORD_BOT_TOKEN:
-            br = await client.get(
+    if oauth_token:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            r = await client.get(
                 "https://discord.com/api/users/@me/guilds",
-                headers={"Authorization": f"Bot {DISCORD_BOT_TOKEN}"},
+                headers={"Authorization": f"Bearer {oauth_token}"},
             )
-            if br.status_code == 200:
-                bot_guild_ids = {str(g.get("id")) for g in br.json()}
+            if r.status_code == 200:
+                raw_guilds = r.json()
+                bot_guild_ids: set[str] = set()
+                if DISCORD_BOT_TOKEN:
+                    br = await client.get(
+                        "https://discord.com/api/users/@me/guilds",
+                        headers={"Authorization": f"Bot {DISCORD_BOT_TOKEN}"},
+                    )
+                    if br.status_code == 200:
+                        bot_guild_ids = {str(g.get("id")) for g in br.json()}
+                guilds = []
+                for g in raw_guilds:
+                    try:
+                        perms = int(g.get("permissions", 0))
+                    except (TypeError, ValueError):
+                        perms = 0
+                    is_owner = bool(g.get("owner"))
+                    if not (is_owner or bool(perms & ADMINISTRATOR) or bool(perms & MANAGE_GUILD)):
+                        continue
+                    gid = str(g["id"])
+                    role_label = "مالك السيرفر 👑" if is_owner else ("إدارة عليا 🛡️" if (perms & ADMINISTRATOR) else "إدارة ⚙️")
+                    guilds.append(
+                        {
+                            "id": gid,
+                            "name": str(g.get("name") or gid),
+                            "icon": g.get("icon"),
+                            "owner": is_owner,
+                            "role_label": role_label,
+                            "bot_present": (gid in bot_guild_ids) if DISCORD_BOT_TOKEN else None,
+                        }
+                    )
+                guilds.sort(key=lambda x: (not x["owner"], x["name"]))
+                with get_db() as conn:
+                    conn.execute(
+                        "UPDATE users SET guilds_cache_json = ?, updated_at = ? WHERE user_id = ?",
+                        (json.dumps(guilds, ensure_ascii=False), utc_now_iso(), user["user_id"]),
+                    )
+                    conn.commit()
+                return {"guilds": guilds, "from_cache": False, "needs_relogin": False}
 
-    guilds = []
-    for g in raw_guilds:
-        try:
-            perms = int(g.get("permissions", 0))
-        except (TypeError, ValueError):
-            perms = 0
-        is_owner = bool(g.get("owner"))
-        is_high_rank = is_owner or bool(perms & ADMINISTRATOR) or bool(perms & MANAGE_GUILD)
-        if not is_high_rank:
-            continue
-        gid = str(g["id"])
-        role_label = "مالك السيرفر 👑" if is_owner else ("إدارة عليا 🛡️" if (perms & ADMINISTRATOR) else "إدارة ⚙️")
-        guilds.append(
-            {
-                "id": gid,
-                "name": str(g.get("name") or gid),
-                "icon": g.get("icon"),
-                "owner": is_owner,
-                "role_label": role_label,
-                "bot_present": (gid in bot_guild_ids) if DISCORD_BOT_TOKEN else None,
-            }
-        )
-    guilds.sort(key=lambda x: (not x["owner"], x["name"]))
-    return {"guilds": guilds, "needs_relogin": False}
+    with get_db() as conn:
+        row = conn.execute("SELECT guilds_cache_json FROM users WHERE user_id = ?", (user["user_id"],)).fetchone()
+    cached = json.loads(row["guilds_cache_json"]) if row and row["guilds_cache_json"] else []
+    return {"guilds": cached, "from_cache": True, "needs_relogin": len(cached) == 0}
 
 
 @app.get("/api/discord/guilds/{guild_id}/resources")
@@ -582,7 +630,10 @@ def admin_prime(payload: dict[str, Any] = Body(...), admin: dict[str, Any] = Dep
             )
         else:
             conn.execute(
-                "INSERT INTO users (user_id, username, avatar, prime_active, prime_expires_at, updated_at) VALUES (?, ?, '', ?, ?, ?)",
+                """
+                INSERT INTO users (user_id, username, avatar, prime_active, prime_expires_at, guilds_cache_json, updated_at)
+                VALUES (?, ?, '', ?, ?, '[]', ?)
+                """,
                 (user_id, f"User {user_id}", 1 if prime else 0, expires_at, now),
             )
         log_action(conn, admin["user_id"], admin["username"], "prime_toggle", f"{user_id} -> {prime} ({days}d)")
