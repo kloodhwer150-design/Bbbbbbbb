@@ -106,8 +106,6 @@
       border-radius: 11px; padding: 10px 12px; font: inherit;
     }
     textarea { min-height: 82px; resize: vertical; }
-    .role-row { display: flex; gap: 8px; align-items: center; }
-    .role-row select { flex: 1; }
     .note { font-size: 12px; color: #fbbf24; margin-bottom: 10px; }
     .msg { font-size: 13px; margin-top: 8px; min-height: 18px; }
     .ok { color: var(--ok); }
@@ -118,6 +116,11 @@
       background: #0d1729; border: 1px solid var(--line); border-radius: 10px;
       padding: 9px 10px; margin-bottom: 8px; font-size: 13px;
     }
+    .fb-entry {
+      background: #0d1729; border: 1px solid var(--line); border-radius: 10px;
+      padding: 10px; margin-bottom: 8px; font-size: 13px;
+    }
+    .fb-meta { color: var(--muted); font-size: 11px; margin-top: 4px; }
     table { width: 100%; border-collapse: collapse; font-size: 12px; }
     th, td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: right; }
   </style>
@@ -134,14 +137,15 @@
     <div class="group-lbl">الدعم والتقييم</div>
     <div class="stack">
       <button class="cmd-item" data-fb="rating" type="button"><span>⭐ تقييم البوت</span><span>←</span></button>
-      <button class="cmd-item" data-fb="issue" type="button"><span>⚠️ مشاكل البوت</span><span>←</span></button>
-      <button class="cmd-item" data-fb="suggestion" type="button"><span>💡 اقتراحاتكم</span><span>←</span></button>
+      <button class="cmd-item" data-fb="issue" type="button"><span>⚠️ شكوى</span><span>←</span></button>
+      <button class="cmd-item" data-fb="suggestion" type="button"><span>💡 اقتراح</span><span>←</span></button>
     </div>
     <div id="adminMenu" class="hidden">
-      <div class="group-lbl">قائمة أبو سعد 👑</div>
+      <div class="group-lbl">قائمة ابو سعد 👑</div>
       <div class="stack">
         <button class="cmd-item" data-admin="stats" type="button"><span>📊 إحصائيات البوت</span><span>←</span></button>
         <button class="cmd-item" data-admin="users" type="button"><span>👥 الأعضاء المسجلين</span><span>←</span></button>
+        <button class="cmd-item" data-admin="feedback_all" type="button"><span>🗂️ سجل التقييمات و المشاكل و الاقتراحات</span><span>←</span></button>
         <button class="cmd-item" data-admin="logs" type="button"><span>📁 السجل</span><span>←</span></button>
       </div>
     </div>
@@ -205,23 +209,16 @@
 
     <div id="feedbackView" class="card hidden">
       <h2 id="fbTitle" class="section-title">تقييم البوت</h2>
-      <div class="field">
-        <label>النوع</label>
-        <select id="fbKind">
-          <option value="rating">تقييم ⭐</option>
-          <option value="issue">بلاغ مشكلة ⚠️</option>
-          <option value="suggestion">اقتراح 💡</option>
-        </select>
-      </div>
+      <input type="hidden" id="fbKind" value="rating" />
       <div id="fbRatingWrap" class="field">
         <label>التقييم (1 - 5)</label>
         <select id="fbRating">
-          <option value="5">5</option><option value="4">4</option><option value="3">3</option><option value="2">2</option><option value="1">1</option>
+          <option value="5">5 ⭐</option><option value="4">4 ⭐</option><option value="3">3 ⭐</option><option value="2">2 ⭐</option><option value="1">1 ⭐</option>
         </select>
       </div>
       <div class="field">
-        <label>الرسالة</label>
-        <textarea id="fbMessage" placeholder="اكتب رسالتك..."></textarea>
+        <label id="fbMessageLabel">الرسالة</label>
+        <textarea id="fbMessage" placeholder="اكتب هنا..."></textarea>
       </div>
       <button id="sendFbBtn" class="btn btn-blue" type="button">إرسال</button>
       <div id="fbMsg" class="msg"></div>
@@ -230,6 +227,7 @@
     <div id="adminView" class="card hidden">
       <h2 id="adminTitle" class="section-title">لوحة ابو سعد</h2>
       <div id="statsBox" class="hidden"></div>
+      <div id="feedbackAllBox" class="hidden"></div>
       <div id="tableBox" style="overflow-x:auto;margin-top:10px;"></div>
     </div>
   </div>
@@ -302,7 +300,7 @@
       const opts = [`<option value="">${placeholder}</option>`];
       for (const it of items || []) {
         const sel = String(it.id) === String(selected) ? " selected" : "";
-        opts.push(`<option value="${it.id}"${sel}>${it.name}</option>`);
+        opts.push(`<option value="${it.id}"${sel}>${esc(it.name)}</option>`);
       }
       return opts.join("");
     }
@@ -591,7 +589,7 @@
       }
       sel.innerHTML = guildsCache.map((g) => {
         const tag = g.bot_present === false ? " (البوت غير مضاف)" : "";
-        return `<option value="${g.id}">${g.name} — ${g.role_label}${tag}</option>`;
+        return `<option value="${g.id}">${esc(g.name)} — ${esc(g.role_label)}${tag}</option>`;
       }).join("");
     }
 
@@ -648,12 +646,20 @@
         const kind = btn.dataset.fb || "rating";
         $("fbKind").value = kind;
         $("fbRatingWrap").classList.toggle("hidden", kind !== "rating");
-        $("fbTitle").textContent = btn.textContent.replace("←", "").trim();
+        if (kind === "rating") {
+          $("fbTitle").textContent = "⭐ تقييم البوت";
+          $("fbMessageLabel").textContent = "تقييم البوت";
+        } else if (kind === "issue") {
+          $("fbTitle").textContent = "⚠️ شكوى";
+          $("fbMessageLabel").textContent = "شكوى";
+        } else {
+          $("fbTitle").textContent = "💡 اقتراح";
+          $("fbMessageLabel").textContent = "اقتراح";
+        }
         $("fbMsg").textContent = "";
         showView("feedbackView");
       };
     });
-    $("fbKind").onchange = () => $("fbRatingWrap").classList.toggle("hidden", $("fbKind").value !== "rating");
 
     $("sendFbBtn").onclick = async () => {
       const kind = $("fbKind").value;
@@ -669,12 +675,27 @@
       if (res.ok) $("fbMessage").value = "";
     };
 
+    function renderFeedbackSection(title, items, showRating) {
+      if (!items || !items.length) {
+        return `<div class="sub-card"><div class="sub-title">${title}</div><div style="color:var(--muted);font-size:12px;">لا يوجد سجلات</div></div>`;
+      }
+      return `<div class="sub-card"><div class="sub-title">${title} (${items.length})</div>${
+        items.map((it) => `
+          <div class="fb-entry">
+            <div>${showRating ? `⭐ ${it.rating || 5}/5 — ` : ""}${esc(it.message)}</div>
+            <div class="fb-meta">${esc(it.username || it.user_id)} • ${esc(String(it.created_at || "").slice(0, 19))}</div>
+          </div>
+        `).join("")
+      }</div>`;
+    }
+
     document.querySelectorAll("[data-admin]").forEach((btn) => {
       btn.onclick = async () => {
         const mode = btn.dataset.admin;
         showView("adminView");
         $("adminTitle").textContent = btn.textContent.replace("←", "").trim();
         $("statsBox").classList.toggle("hidden", mode !== "stats");
+        $("feedbackAllBox").classList.toggle("hidden", mode !== "feedback_all");
         $("tableBox").innerHTML = "";
         if (mode === "stats") {
           const r = await fetch("/api/admin/stats", { credentials: "include" });
@@ -684,12 +705,21 @@
               <div class="tile" style="margin-top:8px;"><div class="ico">${s.configured_commands}</div><div class="lbl">الأوامر المضبوطة</div></div>
               <div class="tile" style="margin-top:8px;"><div class="ico">${s.dispatched}</div><div class="lbl">العمليات المنفذة</div></div>`;
           }
+        } else if (mode === "feedback_all") {
+          const r = await fetch("/api/admin/feedback", { credentials: "include" });
+          if (r.ok) {
+            const d = await r.json();
+            $("feedbackAllBox").innerHTML =
+              renderFeedbackSection("⭐ التقييمات", d.ratings, true) +
+              renderFeedbackSection("⚠️ المشاكل", d.issues, false) +
+              renderFeedbackSection("💡 الاقتراحات", d.suggestions, false);
+          }
         } else if (mode === "users") {
           const r = await fetch("/api/admin/users", { credentials: "include" });
           if (r.ok) {
             const d = await r.json();
             $("tableBox").innerHTML = `<table><thead><tr><th>المستخدم</th><th>ID</th></tr></thead><tbody>${
-              (d.users || []).map((u) => `<tr><td>${u.username || "-"}</td><td>${u.user_id}</td></tr>`).join("")
+              (d.users || []).map((u) => `<tr><td>${esc(u.username || "-")}</td><td>${esc(u.user_id)}</td></tr>`).join("")
             }</tbody></table>`;
           }
         } else if (mode === "logs") {
@@ -697,7 +727,7 @@
           if (r.ok) {
             const d = await r.json();
             $("tableBox").innerHTML = `<table><thead><tr><th>الفاعل</th><th>الإجراء</th><th>التفاصيل</th></tr></thead><tbody>${
-              (d.logs || []).map((l) => `<tr><td>${l.actor_name}</td><td>${l.action}</td><td>${l.detail}</td></tr>`).join("")
+              (d.logs || []).map((l) => `<tr><td>${esc(l.actor_name)}</td><td>${esc(l.action)}</td><td>${esc(l.detail)}</td></tr>`).join("")
             }</tbody></table>`;
           }
         }
