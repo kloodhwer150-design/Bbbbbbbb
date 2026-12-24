@@ -108,17 +108,16 @@
     textarea { min-height: 82px; resize: vertical; }
     .picker-box {
       background: #0d1729; border: 1px solid var(--line); border-radius: 11px;
-      padding: 8px; max-height: 170px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px;
+      padding: 6px; max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;
     }
     .picker-opt {
       width: 100%; text-align: right; background: #080f1d; color: var(--text);
-      border: 1px solid rgba(96,165,250,.15); border-radius: 8px; padding: 8px 10px;
+      border: 1px solid rgba(96,165,250,.15); border-radius: 8px; padding: 9px 10px;
       font: inherit; font-size: 13px; cursor: pointer;
     }
     .picker-opt.selected {
       background: rgba(37,99,235,.28); border-color: #60a5fa; color: #fff; font-weight: 800;
     }
-    .picker-search { padding: 8px 10px; font-size: 13px; margin-bottom: 4px; }
     .note { font-size: 12px; color: #fbbf24; margin-bottom: 10px; }
     .msg { font-size: 13px; margin-top: 8px; min-height: 18px; }
     .ok { color: var(--ok); }
@@ -317,6 +316,12 @@
       const selVal = String(selected || "");
       const found = (items || []).find((it) => String(it.id) === selVal);
       const badge = found ? found.name : placeholder;
+      const list = (items && items.length)
+        ? items.map((it) => `
+            <button class="picker-opt ${String(it.id) === selVal ? "selected" : ""}" type="button"
+              data-pick-key="${key}" data-pick-val="${esc(it.id)}" data-pick-name="${esc(it.name)}">${esc(it.name)}</button>
+          `).join("")
+        : `<div style="color:var(--muted);font-size:12px;padding:6px;">لا توجد عناصر — تأكد من إضافة البوت للسيرفر وضبط DISCORD_BOT_TOKEN في Render ثم اضغط تحديث 🔄</div>`;
       return `
         <div class="field">
           <label>${label} ${tag}</label>
@@ -326,12 +331,8 @@
             <span>▼</span>
           </button>
           <div class="picker-box hidden" id="picker_${key}">
-            <input class="picker-search" placeholder="بحث..." data-picker-search="${key}" />
             <button class="picker-opt ${selVal === "" ? "selected" : ""}" type="button" data-pick-key="${key}" data-pick-val="" data-pick-name="${esc(placeholder)}">${esc(placeholder)}</button>
-            ${(items || []).map((it) => `
-              <button class="picker-opt ${String(it.id) === selVal ? "selected" : ""}" type="button"
-                data-pick-key="${key}" data-pick-val="${esc(it.id)}" data-pick-name="${esc(it.name)}">${esc(it.name)}</button>
-            `).join("")}
+            ${list}
           </div>
         </div>`;
     }
@@ -354,19 +355,10 @@
         btn.onclick = () => {
           const key = btn.dataset.togglePicker;
           const box = document.getElementById(`picker_${key}`);
-          if (box) box.classList.toggle("hidden");
-        };
-      });
-      container.querySelectorAll("[data-picker-search]").forEach((inp) => {
-        inp.oninput = () => {
-          const key = inp.dataset.pickerSearch;
-          const q = inp.value.trim().toLowerCase();
-          const box = document.getElementById(`picker_${key}`);
           if (!box) return;
-          box.querySelectorAll("[data-pick-val]").forEach((opt) => {
-            if (opt.dataset.pickVal === "") return;
-            opt.classList.toggle("hidden", !opt.textContent.toLowerCase().includes(q));
-          });
+          const willOpen = box.classList.contains("hidden");
+          container.querySelectorAll(".picker-box").forEach((b) => b.classList.add("hidden"));
+          if (willOpen) box.classList.remove("hidden");
         };
       });
       container.querySelectorAll("[data-pick-val]").forEach((opt) => {
