@@ -1,3 +1,4 @@
+<!-- index.html -->
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
@@ -448,12 +449,13 @@
         box.innerHTML = `
           <div class="sub-card">
             <div class="sub-title">التكت 🎫</div>
+            ${chField("panel_channel", "تحديد روم ارسال البانل 🎫", '<span class="req">الزامي</span>', cfg.panel_channel)}
             ${catField("ticket_category", "تحديد كتقوري التكت 🎫", '<span class="req">الزامي</span>', cfg.ticket_category)}
             ${roleField("staff_role", "تحديد رتبه اداره التكت 🎫", '<span class="req">الزامي</span>', cfg.staff_role)}
             ${chField("log_channel", "تحديد روم لوق التكت 🎫", '<span class="opt">اختياري</span>', cfg.log_channel)}
             ${txtField("welcome_msg", "كتابه رساله ترحيب التكت 🎫", "يرجى الكتابه", '<span class="opt">اختياري</span>', cfg.welcome_msg)}
             ${secs}
-            <button class="btn btn-blue" data-action="send_panel" data-ch="log_channel" type="button">ارسال البانل 🤖</button>
+            <button class="btn btn-blue" data-action="send_panel" data-ch="panel_channel" type="button">ارسال البانل 🤖</button>
           </div>`;
       } else if (cmdId === "bank") {
         box.innerHTML = `
