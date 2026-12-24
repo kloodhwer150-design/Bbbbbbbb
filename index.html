@@ -106,6 +106,19 @@
       border-radius: 11px; padding: 10px 12px; font: inherit;
     }
     textarea { min-height: 82px; resize: vertical; }
+    .picker-box {
+      background: #0d1729; border: 1px solid var(--line); border-radius: 11px;
+      padding: 8px; max-height: 170px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px;
+    }
+    .picker-opt {
+      width: 100%; text-align: right; background: #080f1d; color: var(--text);
+      border: 1px solid rgba(96,165,250,.15); border-radius: 8px; padding: 8px 10px;
+      font: inherit; font-size: 13px; cursor: pointer;
+    }
+    .picker-opt.selected {
+      background: rgba(37,99,235,.28); border-color: #60a5fa; color: #fff; font-weight: 800;
+    }
+    .picker-search { padding: 8px 10px; font-size: 13px; margin-bottom: 4px; }
     .note { font-size: 12px; color: #fbbf24; margin-bottom: 10px; }
     .msg { font-size: 13px; margin-top: 8px; min-height: 18px; }
     .ok { color: var(--ok); }
@@ -296,29 +309,82 @@
       });
     }
 
-    function optionsHtml(items, placeholder, selected = "") {
-      const opts = [`<option value="">${placeholder}</option>`];
-      for (const it of items || []) {
-        const sel = String(it.id) === String(selected) ? " selected" : "";
-        opts.push(`<option value="${it.id}"${sel}>${esc(it.name)}</option>`);
-      }
-      return opts.join("");
+    function esc(s) {
+      return String(s).replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
+    }
+
+    function pickerHtml(key, label, placeholder, tag, items, selected) {
+      const selVal = String(selected || "");
+      const found = (items || []).find((it) => String(it.id) === selVal);
+      const badge = found ? found.name : placeholder;
+      return `
+        <div class="field">
+          <label>${label} ${tag}</label>
+          <input type="hidden" data-k="${key}" value="${esc(selVal)}" />
+          <button class="btn btn-dark" type="button" data-toggle-picker="${key}" style="justify-content:space-between;">
+            <span data-picker-label="${key}">${esc(badge)}</span>
+            <span>▼</span>
+          </button>
+          <div class="picker-box hidden" id="picker_${key}">
+            <input class="picker-search" placeholder="بحث..." data-picker-search="${key}" />
+            <button class="picker-opt ${selVal === "" ? "selected" : ""}" type="button" data-pick-key="${key}" data-pick-val="" data-pick-name="${esc(placeholder)}">${esc(placeholder)}</button>
+            ${(items || []).map((it) => `
+              <button class="picker-opt ${String(it.id) === selVal ? "selected" : ""}" type="button"
+                data-pick-key="${key}" data-pick-val="${esc(it.id)}" data-pick-name="${esc(it.name)}">${esc(it.name)}</button>
+            `).join("")}
+          </div>
+        </div>`;
     }
 
     function chField(key, label, tag, val) {
-      return `<div class="field"><label>${label} ${tag}</label><select data-k="${key}">${optionsHtml(resCache.channels, "تحديد الروم", val)}</select></div>`;
+      return pickerHtml(key, label, "تحديد الروم", tag, resCache.channels, val);
     }
     function catField(key, label, tag, val) {
-      return `<div class="field"><label>${label} ${tag}</label><select data-k="${key}">${optionsHtml(resCache.categories, "تحديد الكتاقوري", val)}</select></div>`;
+      return pickerHtml(key, label, "تحديد الكتاقوري", tag, resCache.categories, val);
     }
     function roleField(key, label, tag, val) {
-      return `<div class="field"><label>${label} ${tag}</label><select data-k="${key}">${optionsHtml(resCache.roles, "تحديد الرتبه", val)}</select></div>`;
+      return pickerHtml(key, label, "تحديد الرتبه", tag, resCache.roles, val);
     }
     function txtField(key, label, placeholder, tag, val) {
       return `<div class="field"><label>${label} ${tag}</label><input data-k="${key}" value="${esc(val || "")}" placeholder="${esc(placeholder)}" /></div>`;
     }
-    function esc(s) {
-      return String(s).replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
+
+    function bindPickers(container) {
+      container.querySelectorAll("[data-toggle-picker]").forEach((btn) => {
+        btn.onclick = () => {
+          const key = btn.dataset.togglePicker;
+          const box = document.getElementById(`picker_${key}`);
+          if (box) box.classList.toggle("hidden");
+        };
+      });
+      container.querySelectorAll("[data-picker-search]").forEach((inp) => {
+        inp.oninput = () => {
+          const key = inp.dataset.pickerSearch;
+          const q = inp.value.trim().toLowerCase();
+          const box = document.getElementById(`picker_${key}`);
+          if (!box) return;
+          box.querySelectorAll("[data-pick-val]").forEach((opt) => {
+            if (opt.dataset.pickVal === "") return;
+            opt.classList.toggle("hidden", !opt.textContent.toLowerCase().includes(q));
+          });
+        };
+      });
+      container.querySelectorAll("[data-pick-val]").forEach((opt) => {
+        opt.onclick = () => {
+          const key = opt.dataset.pickKey;
+          const val = opt.dataset.pickVal;
+          const name = opt.dataset.pickName;
+          const hid = container.querySelector(`input[type="hidden"][data-k="${key}"]`);
+          const lbl = container.querySelector(`[data-picker-label="${key}"]`);
+          const box = document.getElementById(`picker_${key}`);
+          if (hid) hid.value = val;
+          if (lbl) lbl.textContent = name;
+          if (box) {
+            box.querySelectorAll("[data-pick-val]").forEach((o) => o.classList.toggle("selected", o === opt));
+            box.classList.add("hidden");
+          }
+        };
+      });
     }
 
     function buildCommandForm(cmdId, cfg) {
@@ -478,6 +544,7 @@
           </div>`;
       }
 
+      bindPickers(box);
       box.querySelectorAll("[data-action]").forEach((btn) => {
         btn.onclick = () => dispatchAction(btn.dataset.action, btn.dataset.ch);
       });
