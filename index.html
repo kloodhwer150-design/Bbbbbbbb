@@ -15,6 +15,7 @@
       --muted: #93b0d9;
       --ok: #22c55e;
       --err: #ef4444;
+      --warn: #fbbf24;
     }
     * { box-sizing: border-box; }
     body {
@@ -82,7 +83,7 @@
     .msg { font-size: 13px; min-height: 20px; }
     .ok { color: var(--ok); }
     .err { color: var(--err); }
-    .warn { color: #fbbf24; }
+    .warn { color: var(--warn); }
     .hidden { display: none !important; }
     .drawer-backdrop { position: fixed; inset: 0; z-index: 1050; background: rgba(2, 6, 16, 0.72); display: flex; justify-content: flex-start; }
     .drawer-panel { width: min(360px, 90vw); height: 100%; background: var(--panel); border-left: 1px solid var(--border); padding: 20px 16px; overflow-y: auto; display: grid; align-content: start; gap: 8px; }
