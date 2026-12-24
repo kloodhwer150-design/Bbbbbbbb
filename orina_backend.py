@@ -1,3 +1,4 @@
+# orina_backend.py
 import hashlib
 import hmac
 import json
@@ -689,7 +690,11 @@ async def dispatch_command(
             if r.status_code in (200, 201):
                 sent_discord = True
             else:
-                discord_error = f"HTTP {r.status_code}"
+                try:
+                    err_body = (r.json() or {}).get("message", "")
+                except Exception:
+                    err_body = r.text[:100]
+                discord_error = f"HTTP {r.status_code}: {err_body}"
 
     status = "sent" if sent_discord else "queued"
     with get_db() as conn:
