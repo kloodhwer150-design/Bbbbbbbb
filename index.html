@@ -24,10 +24,37 @@
     }
     .container { max-width: 980px; margin: 0 auto; display: grid; gap: 16px; }
     .auth-gate {
-      position: fixed; inset: 0; z-index: 999; display: flex; align-items: center; justify-content: center;
-      padding: 20px; background: radial-gradient(circle at top, rgba(15, 42, 92, 0.96), rgba(3, 8, 20, 0.99));
+      position: fixed; inset: 0; z-index: 999; overflow-y: auto;
+      padding: 24px 14px 60px; background: radial-gradient(circle at top, rgba(15, 42, 92, 0.97), rgba(3, 8, 20, 0.995));
     }
-    .gate-box { width: 100%; max-width: 470px; background: var(--panel); border: 1px solid var(--border); border-radius: 24px; padding: 32px 24px; text-align: center; }
+    .gate-wrap { max-width: 780px; margin: 0 auto; display: grid; gap: 16px; }
+    .gate-box { width: 100%; background: var(--panel); border: 1px solid var(--border); border-radius: 24px; padding: 28px 22px; text-align: center; display: grid; gap: 14px; }
+    .owner-card {
+      background: rgba(7, 19, 41, 0.85); border: 1px solid rgba(245, 158, 11, 0.55);
+      border-radius: 18px; padding: 16px; display: grid; gap: 6px; justify-items: center;
+    }
+    .owner-badge { font-size: 13px; color: #fde68a; font-weight: 700; }
+    .owner-name { font-size: 22px; font-weight: 900; color: #fff; }
+    .section-box {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 22px; padding: 20px; display: grid; gap: 12px; text-align: right;
+    }
+    .section-heading { margin: 0; font-size: 18px; font-weight: 900; color: #e0f2fe; text-align: center; }
+    .features-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+    .feature-card {
+      background: rgba(7, 19, 41, 0.82); border: 1px solid rgba(56, 139, 253, 0.25);
+      border-radius: 16px; padding: 16px 14px; text-align: center; display: grid; gap: 6px;
+    }
+    .feature-num { font-size: 24px; font-weight: 900; color: #38bdf8; }
+    .feature-title { font-size: 15px; font-weight: 800; color: #fff; }
+    .feature-desc { font-size: 13px; color: var(--muted); }
+    .cmds-ordered-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+    .cmd-order-item {
+      background: rgba(7, 19, 41, 0.82); border: 1px solid rgba(56, 139, 253, 0.24);
+      border-radius: 14px; padding: 12px 14px; display: flex; align-items: center; justify-content: space-between;
+      color: var(--text); font: inherit; font-weight: 700; cursor: pointer; text-align: right;
+    }
+    .cmd-order-item:hover { border-color: var(--accent-glow); }
+    .cmd-order-item.gold-item { border-color: rgba(245, 158, 11, 0.55); color: #fde68a; }
     .topbar, .guild-bar, .card { background: var(--panel); border: 1px solid var(--border); border-radius: 20px; padding: 16px 18px; }
     .topbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
     .brand { display: flex; align-items: center; gap: 10px; }
@@ -55,20 +82,17 @@
     .msg { font-size: 13px; min-height: 20px; }
     .ok { color: var(--ok); }
     .err { color: var(--err); }
+    .warn { color: #fbbf24; }
     .hidden { display: none !important; }
     .drawer-backdrop { position: fixed; inset: 0; z-index: 1050; background: rgba(2, 6, 16, 0.72); display: flex; justify-content: flex-start; }
     .drawer-panel { width: min(360px, 90vw); height: 100%; background: var(--panel); border-left: 1px solid var(--border); padding: 20px 16px; overflow-y: auto; display: grid; align-content: start; gap: 8px; }
     .drawer-item { width: 100%; text-align: right; padding: 11px 14px; border-radius: 13px; border: 1px solid var(--border); background: var(--card); color: var(--text); font: inherit; font-weight: 700; cursor: pointer; display: flex; justify-content: space-between; }
     .drawer-item.active { border-color: var(--accent-glow); }
-    .owner-group {
-      margin-top: 8px; padding-top: 10px; border-top: 1px solid rgba(245, 158, 11, 0.35);
-      display: grid; gap: 6px;
-    }
+    .owner-group { margin-top: 8px; padding-top: 10px; border-top: 1px solid rgba(245, 158, 11, 0.35); display: grid; gap: 6px; }
     .owner-group-header {
       padding: 8px 12px; border-radius: 12px;
       background: linear-gradient(135deg, rgba(217, 119, 6, 0.22), rgba(245, 158, 11, 0.12));
-      border: 1px solid rgba(245, 158, 11, 0.55);
-      color: #fde68a; font-weight: 800; font-size: 13px;
+      border: 1px solid rgba(245, 158, 11, 0.55); color: #fde68a; font-weight: 800; font-size: 13px;
       display: flex; align-items: center; justify-content: space-between;
     }
     .owner-group .drawer-item { border-color: rgba(245, 158, 11, 0.32); }
@@ -83,19 +107,64 @@
 </head>
 <body>
   <div id="authGate" class="auth-gate">
-    <div class="gate-box">
-      <div style="font-size:52px; margin-bottom:8px;">🤖</div>
-      <h1 style="margin:0 0 8px;">𝐎𝐑𝐈𝐍𝐀 𝐁𝐎𝐓</h1>
-      <p class="muted" style="margin:0 0 18px;">سجّل دخولك بحساب Discord للمتابعة.</p>
-      <div id="preLoginActions" style="display:grid; gap:10px;">
-        <button id="gateLoginBtn" class="btn" type="button">تسجيل الدخول 🔐</button>
-        <a id="gateInviteBtn" class="btn secondary" style="width:100%; text-align:center;" target="_blank" rel="noopener">إضافة البوت ➕</a>
+    <div class="gate-wrap">
+      <div class="gate-box">
+        <div style="font-size:52px;">🤖</div>
+        <h1 style="margin:0;">𝐎𝐑𝐈𝐍𝐀 𝐁𝐎𝐓</h1>
+        <p class="muted" style="margin:0;">سجّل دخولك بحساب Discord للمتابعة.</p>
+
+        <div class="owner-card">
+          <div class="owner-badge">👑 المالك</div>
+          <div class="owner-name">أبو سعد</div>
+        </div>
+
+        <div id="preLoginActions" style="display:grid; gap:10px;">
+          <button id="gateLoginBtn" class="btn" type="button">تسجيل الدخول 🔐</button>
+          <a id="gateInviteBtn" class="btn secondary" style="width:100%; text-align:center;" target="_blank" rel="noopener">إضافة البوت ➕</a>
+        </div>
+
+        <div id="editionPicker" class="hidden" style="display:grid; gap:10px;">
+          <div class="pill" style="justify-content:center;">مرحباً <strong id="gateUserName"></strong></div>
+          <button id="chooseStandardBtn" class="btn" type="button">النسخة العادية 🤖</button>
+          <button id="choosePremiumBtn" class="btn gold" type="button">النسخة البريميوم 💎</button>
+          <div id="editionErr" class="msg err"></div>
+        </div>
       </div>
-      <div id="editionPicker" class="hidden" style="display:grid; gap:10px;">
-        <div class="pill" style="justify-content:center;">مرحباً <strong id="gateUserName"></strong></div>
-        <button id="chooseStandardBtn" class="btn" type="button">النسخة العادية 🤖</button>
-        <button id="choosePremiumBtn" class="btn gold" type="button">النسخة البريميوم 💎</button>
-        <div id="editionErr" class="msg err"></div>
+
+      <div class="section-box">
+        <h2 class="section-heading">وش يميز اوريـنـا 🤖</h2>
+        <div class="features-grid">
+          <div class="feature-card">
+            <div class="feature-num">24/7</div>
+            <div class="feature-title">يعمل اورينا طوال الوقت 🤖</div>
+            <div class="feature-desc">استقرار مستمر بدون توقف</div>
+          </div>
+          <div class="feature-card">
+            <div class="feature-num">1s</div>
+            <div class="feature-title">سرعة البوت</div>
+            <div class="feature-desc">استجابة فورية للأوامر واللوحة</div>
+          </div>
+          <div class="feature-card">
+            <div class="feature-num">🔥</div>
+            <div class="feature-title">أوامر أسطورية 🔥</div>
+            <div class="feature-desc">أنظمة متكاملة للسيرفرات</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="section-box">
+        <h2 class="section-heading">أوامر البوت 🤖</h2>
+        <div class="cmds-ordered-list">
+          <button type="button" class="cmd-order-item" onclick="gateGoCommand('cmd_verify_panel')"><span>1. ✅ التفعيل</span><span>←</span></button>
+          <button type="button" class="cmd-order-item" onclick="gateGoCommand('cmd_id_panel')"><span>2. 🪪 الهوية التلقائية</span><span>←</span></button>
+          <button type="button" class="cmd-order-item" onclick="gateGoCommand('cmd_welcome_panel')"><span>3. 🎉 الترحيب</span><span>←</span></button>
+          <button type="button" class="cmd-order-item" onclick="gateGoCommand('cmd_16_ticket_panel')"><span>4. 🎫 التذاكر</span><span>←</span></button>
+          <button type="button" class="cmd-order-item" onclick="gateGoCommand('cmd_05_bank_panel')"><span>5. 🏦 البنك</span><span>←</span></button>
+          <button type="button" class="cmd-order-item" onclick="gateGoCommand('cmd_interior_fines_panel')"><span>6. 🚨 شؤون الداخلية</span><span>←</span></button>
+          <button type="button" class="cmd-order-item" onclick="gateGoCommand('cmd_08_phone_panel')"><span>7. 📱 الجوال</span><span>←</span></button>
+          <button type="button" class="cmd-order-item" onclick="gateGoCommand('cmd_17_announce_panel')"><span>8. 📢 ارسل اعلانك</span><span>←</span></button>
+          <button type="button" class="cmd-order-item gold-item" onclick="gateGoCommand('cmd_bot_avatar')"><span>9. 🖼️ صورة البوت 💎</span><span>←</span></button>
+        </div>
       </div>
     </div>
   </div>
@@ -159,17 +228,17 @@
     </div>
 
     <section id="sec_home" class="card">
-      <div class="card-title">الوصول السريع</div>
+      <div class="card-title">أوامر البوت 🤖</div>
       <div class="quick-grid">
-        <button type="button" class="quick-tile" onclick="switchSection('cmd_verify_panel')">✅ التفعيل</button>
-        <button type="button" class="quick-tile" onclick="switchSection('cmd_id_panel')">🪪 الهوية التلقائية</button>
-        <button type="button" class="quick-tile" onclick="switchSection('cmd_welcome_panel')">🎉 الترحيب</button>
-        <button type="button" class="quick-tile" onclick="switchSection('cmd_16_ticket_panel')">🎫 التذاكر</button>
-        <button type="button" class="quick-tile" onclick="switchSection('cmd_05_bank_panel')">🏦 البنك</button>
-        <button type="button" class="quick-tile" onclick="switchSection('cmd_interior_fines_panel')">🚨 شؤون الداخلية</button>
-        <button type="button" class="quick-tile" onclick="switchSection('cmd_08_phone_panel')">📱 الجوال</button>
-        <button type="button" class="quick-tile" onclick="switchSection('cmd_17_announce_panel')">📢 أرسل إعلانك</button>
-        <button id="homeAvatarTile" type="button" class="quick-tile gold-tile hidden" onclick="switchSection('cmd_bot_avatar')">🖼️ صورة البوت 💎</button>
+        <button type="button" class="quick-tile" onclick="switchSection('cmd_verify_panel')">1. ✅ التفعيل</button>
+        <button type="button" class="quick-tile" onclick="switchSection('cmd_id_panel')">2. 🪪 الهوية التلقائية</button>
+        <button type="button" class="quick-tile" onclick="switchSection('cmd_welcome_panel')">3. 🎉 الترحيب</button>
+        <button type="button" class="quick-tile" onclick="switchSection('cmd_16_ticket_panel')">4. 🎫 التذاكر</button>
+        <button type="button" class="quick-tile" onclick="switchSection('cmd_05_bank_panel')">5. 🏦 البنك</button>
+        <button type="button" class="quick-tile" onclick="switchSection('cmd_interior_fines_panel')">6. 🚨 شؤون الداخلية</button>
+        <button type="button" class="quick-tile" onclick="switchSection('cmd_08_phone_panel')">7. 📱 الجوال</button>
+        <button type="button" class="quick-tile" onclick="switchSection('cmd_17_announce_panel')">8. 📢 أرسل إعلانك</button>
+        <button id="homeAvatarTile" type="button" class="quick-tile gold-tile hidden" onclick="switchSection('cmd_bot_avatar')">9. 🖼️ صورة البوت 💎</button>
       </div>
     </section>
 
@@ -380,6 +449,19 @@
     function openDrawer() { document.getElementById("menuDrawer").classList.remove("hidden"); }
     function closeDrawer() { document.getElementById("menuDrawer").classList.add("hidden"); }
 
+    function gateGoCommand(sectionKey) {
+      if (!currentSession || !currentSession.authenticated) {
+        window.location.href = `${API_BASE}/auth/discord/login`;
+        return;
+      }
+      if (sectionKey === "cmd_bot_avatar" && activeEdition !== "premium") {
+        activeEdition = "premium";
+        applyEditionUI();
+      }
+      document.getElementById("authGate").classList.add("hidden");
+      switchSection(sectionKey);
+    }
+
     function addTicketMenu() {
       if (extraTicketMenuCount >= 5) return;
       extraTicketMenuCount += 1;
@@ -499,17 +581,29 @@
     }
 
     async function pollCommandResponse(commandId, msgEl) {
-      for (let i = 0; i < 6; i++) {
-        await new Promise(r => setTimeout(r, 1500));
+      let lastBotPolling = false;
+      for (let i = 0; i < 18; i++) {
+        await new Promise(r => setTimeout(r, 2000));
         try {
           const st = await api(`/api/dashboard/command/${encodeURIComponent(commandId)}/status?edition=${encodeURIComponent(activeEdition)}`);
+          lastBotPolling = Boolean(st.bot_polling);
           if (st.response) {
-            msgEl.textContent = st.response.ok ? `استجاب البوت: ${st.response.message || "تم"} ✅` : `خطأ من البوت: ${st.response.message || "فشل"} ❌`;
+            msgEl.textContent = st.response.ok
+              ? `استجاب البوت: ${st.response.message || "تم"} ✅`
+              : `خطأ من البوت: ${st.response.message || "فشل"} ❌`;
             msgEl.className = st.response.ok ? "msg ok" : "msg err";
             return;
           }
+          msgEl.textContent = lastBotPolling
+            ? `البوت متصل ويسحب الأوامر... بانتظار تنفيذ (${commandId})`
+            : `الأمر في الطابور (${commandId}) — البوت غير متصل حالياً أو لم يطابق Secret`;
+          msgEl.className = "msg warn";
         } catch {}
       }
+      msgEl.textContent = lastBotPolling
+        ? `البوت سحب الأمر لكن لم يرسل رد /respond بعد (${commandId})`
+        : `انتهت المهلة: بوت ${activeEdition === "premium" ? "البريميوم" : "العادي"} لا يسحب الأوامر من السيرفر.`;
+      msgEl.className = "msg err";
     }
 
     async function sendCmd(command, collector, msgId) {
@@ -523,7 +617,7 @@
           body: JSON.stringify({ guild_id: guild_id || "global", command, edition: activeEdition, channel_id: data.channel_id || "", data }),
         });
         msgEl.textContent = `${res.message || "تم الإرسال"} (${res.command_id || ""}) — بانتظار استجابة البوت...`;
-        msgEl.className = "msg ok";
+        msgEl.className = "msg warn";
         if (res.command_id) pollCommandResponse(res.command_id, msgEl);
       } catch (err) {
         msgEl.textContent = err.message;
