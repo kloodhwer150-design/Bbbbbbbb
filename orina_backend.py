@@ -519,8 +519,8 @@ async def discord_guild_resources(
                             "position": ch.get("position", 0),
                         }
                     )
-                elif ctype in (0, 5, 15, 2):
-                    prefix = "#" if ctype != 2 else "🔊 "
+                else:
+                    prefix = "#" if ctype in (0, 5, 15) else ("🔊 " if ctype in (2, 13) else "💬 ")
                     channels.append(
                         {
                             "id": str(ch["id"]),
@@ -530,14 +530,14 @@ async def discord_guild_resources(
                         }
                     )
             categories.sort(key=lambda x: (x["position"], x["name"]))
-            channels.sort(key=lambda x: (x["type"] == 2, x["position"], x["name"]))
+            channels.sort(key=lambda x: (x["position"], x["name"]))
         else:
             error = f"Discord channels HTTP {ch_resp.status_code}"
 
         role_resp = await client.get(f"https://discord.com/api/guilds/{gid}/roles", headers=headers)
         if role_resp.status_code == 200:
             for rl in role_resp.json():
-                if str(rl.get("name")) == "@everyone":
+                if str(rl.get("id")) == gid:
                     continue
                 roles.append(
                     {
@@ -787,6 +787,25 @@ def admin_users(user: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]
             "SELECT user_id, username, updated_at FROM users ORDER BY updated_at DESC LIMIT 200"
         ).fetchall()
     return {"users": [dict(r) for r in rows]}
+
+
+@app.get("/api/admin/feedback")
+def admin_feedback(user: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
+    with get_db() as conn:
+        ratings = conn.execute(
+            "SELECT id, user_id, username, rating, message, created_at FROM feedback WHERE kind = 'rating' ORDER BY id DESC LIMIT 200"
+        ).fetchall()
+        issues = conn.execute(
+            "SELECT id, user_id, username, message, created_at FROM feedback WHERE kind = 'issue' ORDER BY id DESC LIMIT 200"
+        ).fetchall()
+        suggestions = conn.execute(
+            "SELECT id, user_id, username, message, created_at FROM feedback WHERE kind = 'suggestion' ORDER BY id DESC LIMIT 200"
+        ).fetchall()
+    return {
+        "ratings": [dict(r) for r in ratings],
+        "issues": [dict(r) for r in issues],
+        "suggestions": [dict(r) for r in suggestions],
+    }
 
 
 @app.get("/api/admin/logs")
