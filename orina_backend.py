@@ -1,313 +1,973 @@
-import base64
-from collections import defaultdict, deque
 import hashlib
 import hmac
 import json
 import os
-from pathlib import Path
-import threading
+import sqlite3
 import time
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, RedirectResponse
 import httpx
-from pydantic import BaseModel, Field
 import uvicorn
+from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
-APP_NAME = "ORINA BOT Backend"
-BOT_SYNC_SECRET = (os.getenv("BOT_SYNC_SECRET") or "").strip()
-SESSION_SECRET = (os.getenv("SESSION_SECRET") or "change-me-in-production").encode("utf-8")
+APP_NAME = "ORINA BOT"
+DB_PATH = Path(os.getenv("ORINA_DB_PATH", "orina_dashboard.db"))
+SESSION_COOKIE = "orina_session"
+TOKEN_COOKIE = "orina_discord_token"
 
-DISCORD_CLIENT_ID = (os.getenv("DISCORD_CLIENT_ID") or "").strip()
-DISCORD_CLIENT_SECRET = (os.getenv("DISCORD_CLIENT_SECRET") or "").strip()
-DISCORD_REDIRECT_URI = (os.getenv("DISCORD_REDIRECT_URI") or "").strip()
-GUILD_ID = int((os.getenv("GUILD_ID") or "1583842545463599176").strip() or "1583842545463599176")
-OWNER_ID = int((os.getenv("OWNER_ID") or "0").strip() or "0")
-ADMIN_IDS = {x.strip() for x in (os.getenv("ADMIN_IDS") or "").split(",") if x.strip()}
-if OWNER_ID:
-    ADMIN_IDS.add(str(OWNER_ID))
+DISCORD_CLIENT_ID = os.getenv("DISCORD_CLIENT_ID", "").strip()
+DISCORD_CLIENT_SECRET = os.getenv("DISCORD_CLIENT_SECRET", "").strip()
+DISCORD_REDIRECT_URI = os.getenv("DISCORD_REDIRECT_URI", "").strip()
+DISCORD_BOT_TOKEN = (
+    os.getenv("DISCORD_BOT_TOKEN")
+    or os.getenv("BOT_TOKEN")
+    or os.getenv("DISCORD_TOKEN")
+    or ""
+).strip()
+BOT_QUEUE_SECRET = os.getenv("BOT_QUEUE_SECRET", "").strip()
+SESSION_SECRET = os.getenv("SESSION_SECRET", "change-me-in-render-env").strip()
+FRONTEND_URL = os.getenv("FRONTEND_URL", "").strip()
 
-ALLOWED_ORIGINS = [
-    o.strip()
-    for o in (
-        os.getenv("ALLOWED_ORIGINS")
-        or "https://aurina-dashboard.onrender.com,https://aurina-dashboardd.onrender.com"
-    ).split(",")
-    if o.strip()
+ADMIN_IDS = {x.strip() for x in os.getenv("ADMIN_IDS", "").split(",") if x.strip()}
+ALLOWED_ORIGINS = [x.strip() for x in os.getenv("ALLOWED_ORIGINS", "").split(",") if x.strip()]
+
+ADMINISTRATOR = 0x8
+MANAGE_GUILD = 0x20
+
+COMMANDS_CATALOG = [
+    {"id": "verify", "num": 1, "title": "التفعيل", "icon": "✅"},
+    {"id": "auto_id", "num": 2, "title": "الهوية التلقائية", "icon": "🪪"},
+    {"id": "welcome", "num": 3, "title": "الترحيب", "icon": "🛬"},
+    {"id": "optional_roles", "num": 4, "title": "الرتب الاختيارية", "icon": "🗂️"},
+    {"id": "tickets", "num": 5, "title": "التكت", "icon": "🎫"},
+    {"id": "bank", "num": 6, "title": "البنك", "icon": "🏦"},
+    {"id": "interior", "num": 7, "title": "شؤون الداخلية", "icon": "👮"},
+    {"id": "phone", "num": 8, "title": "الجوال", "icon": "📱"},
+    {"id": "auto_reply", "num": 9, "title": "الرد التلقائي", "icon": "💬"},
+    {"id": "broadcast", "num": 10, "title": "انشر إعلانك", "icon": "📣"},
 ]
 
 app = FastAPI(title=APP_NAME)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=ALLOWED_ORIGINS or ["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
-_LOCK = threading.Lock()
-_QUEUES: dict[str, deque[dict[str, Any]]] = defaultdict(deque)
-_INFLIGHT: dict[str, dict[str, Any]] = {}
-_RESPONSES: dict[str, list[dict[str, Any]]] = defaultdict(list)
-_BOT_STATS: dict[str, dict[str, Any]] = {}
-_GUILDS_BY_TIER: dict[str, list[dict[str, Any]]] = defaultdict(list)
+if ALLOWED_ORIGINS:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=ALLOWED_ORIGINS,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
 
-def _verify_bot_secret(
-    authorization: str | None = Header(default=None),
-    x_bot_secret: str | None = Header(default=None),
-) -> None:
-    if not BOT_SYNC_SECRET:
-        return
-    token = ""
-    if authorization and authorization.startswith("Bearer "):
-        token = authorization[7:].strip()
-    elif x_bot_secret:
-        token = x_bot_secret.strip()
-    if not hmac.compare_digest(token, BOT_SYNC_SECRET):
-        raise HTTPException(status_code=401, detail="Invalid bot sync secret")
+def utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
 
 
-def sign_session(data: dict[str, Any]) -> str:
-    payload = base64.urlsafe_b64encode(json.dumps(data).encode("utf-8")).decode("ascii")
-    sig = hmac.new(SESSION_SECRET, payload.encode("utf-8"), hashlib.sha256).hexdigest()
+def get_db() -> sqlite3.Connection:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(DB_PATH, timeout=15.0)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_db() -> None:
+    with get_db() as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                user_id TEXT PRIMARY KEY,
+                username TEXT NOT NULL DEFAULT '',
+                avatar TEXT NOT NULL DEFAULT '',
+                guilds_cache_json TEXT NOT NULL DEFAULT '[]',
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
+        if "guilds_cache_json" not in cols:
+            conn.execute("ALTER TABLE users ADD COLUMN guilds_cache_json TEXT NOT NULL DEFAULT '[]'")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS guild_resources_cache (
+                guild_id TEXT PRIMARY KEY,
+                channels_json TEXT NOT NULL DEFAULT '[]',
+                roles_json TEXT NOT NULL DEFAULT '[]',
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS feedback (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id TEXT NOT NULL,
+                username TEXT NOT NULL DEFAULT '',
+                kind TEXT NOT NULL,
+                rating INTEGER,
+                message TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS guild_command_configs (
+                guild_id TEXT NOT NULL,
+                command_id TEXT NOT NULL,
+                config_json TEXT NOT NULL DEFAULT '{}',
+                updated_by TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (guild_id, command_id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS auto_replies (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                guild_id TEXT NOT NULL,
+                trigger_text TEXT NOT NULL,
+                reply_text TEXT NOT NULL,
+                role_id TEXT NOT NULL DEFAULT '',
+                created_by TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS dispatch_queue (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                guild_id TEXT NOT NULL,
+                command_id TEXT NOT NULL,
+                action TEXT NOT NULL,
+                target_channel_id TEXT NOT NULL DEFAULT '',
+                payload_json TEXT NOT NULL DEFAULT '{}',
+                status TEXT NOT NULL DEFAULT 'pending',
+                error_message TEXT NOT NULL DEFAULT '',
+                requested_by TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL DEFAULT ''
+            )
+            """
+        )
+        q_cols = {r["name"] for r in conn.execute("PRAGMA table_info(dispatch_queue)").fetchall()}
+        if "error_message" not in q_cols:
+            conn.execute("ALTER TABLE dispatch_queue ADD COLUMN error_message TEXT NOT NULL DEFAULT ''")
+        if "updated_at" not in q_cols:
+            conn.execute("ALTER TABLE dispatch_queue ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS audit_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                actor_id TEXT NOT NULL,
+                actor_name TEXT NOT NULL,
+                action TEXT NOT NULL,
+                detail TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.commit()
+
+
+def log_action(conn: sqlite3.Connection, actor_id: str, actor_name: str, action: str, detail: str) -> None:
+    conn.execute(
+        "INSERT INTO audit_logs (actor_id, actor_name, action, detail, created_at) VALUES (?, ?, ?, ?, ?)",
+        (actor_id, actor_name, action, detail, utc_now_iso()),
+    )
+
+
+def _sign_value(kind: str, raw: str, ttl_seconds: int) -> str:
+    exp = int(time.time()) + ttl_seconds
+    payload = f"{kind}.{raw}.{exp}"
+    sig = hmac.new(SESSION_SECRET.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
     return f"{payload}.{sig}"
 
 
-def verify_session(token: str | None) -> dict[str, Any] | None:
-    if not token or "." not in token:
+def _verify_value(kind: str, token: str | None) -> str | None:
+    if not token:
         return None
-    payload, sig = token.rsplit(".", 1)
-    expected = hmac.new(SESSION_SECRET, payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    parts = token.split(".")
+    if len(parts) != 4:
+        return None
+    t_kind, raw, exp_str, sig = parts
+    if t_kind != kind:
+        return None
+    payload = f"{t_kind}.{raw}.{exp_str}"
+    expected = hmac.new(SESSION_SECRET.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(sig, expected):
         return None
     try:
-        data = json.loads(base64.urlsafe_b64decode(payload.encode("utf-8")).decode("utf-8"))
-    except Exception:
+        if int(exp_str) < int(time.time()):
+            return None
+    except ValueError:
         return None
-    if data.get("exp", 0) < time.time():
+    return raw
+
+
+def sign_session(user_id: str) -> str:
+    return _sign_value("uid", user_id, 60 * 60 * 24 * 7)
+
+
+def verify_session(token: str | None) -> str | None:
+    return _verify_value("uid", token)
+
+
+def sign_oauth_token(access_token: str) -> str:
+    return _sign_value("tok", access_token, 60 * 60 * 24 * 7)
+
+
+def verify_oauth_token(token: str | None) -> str | None:
+    return _verify_value("tok", token)
+
+
+def verify_bot_auth(request: Request) -> None:
+    if not BOT_QUEUE_SECRET:
+        return
+    auth_hdr = request.headers.get("Authorization", "")
+    if auth_hdr != f"Bearer {BOT_QUEUE_SECRET}":
+        raise HTTPException(status_code=401, detail="Unauthorized bot")
+
+
+def get_current_user(request: Request) -> dict[str, Any] | None:
+    user_id = verify_session(request.cookies.get(SESSION_COOKIE))
+    if not user_id:
         return None
-    return data
+    with get_db() as conn:
+        row = conn.execute("SELECT * FROM users WHERE user_id = ?", (user_id,)).fetchone()
+        if not row:
+            return None
+        return {
+            "user_id": row["user_id"],
+            "username": row["username"],
+            "avatar": row["avatar"],
+            "is_admin": row["user_id"] in ADMIN_IDS,
+        }
 
 
-def require_auth(request: Request) -> dict[str, Any]:
-    session = verify_session(request.cookies.get("orina_session"))
-    if not session:
-        raise HTTPException(status_code=401, detail="سجّل دخولك أولاً")
-    return session
+def require_auth(user: dict[str, Any] | None = Depends(get_current_user)) -> dict[str, Any]:
+    if not user:
+        raise HTTPException(status_code=401, detail="صيانة للداشبورد 🤖")
+    return user
 
 
-class DispatchPayload(BaseModel):
-    guild_id: str
-    command: str
-    channel_id: str | int | None = None
-    tier: str = "standard"
-    data: dict[str, Any] = Field(default_factory=dict)
+def require_admin(user: dict[str, Any] | None = Depends(require_auth)) -> dict[str, Any]:
+    if not user["is_admin"]:
+        raise HTTPException(status_code=403, detail="هذا القسم مخصص للمالك / الأدمن")
+    return user
 
 
-class BotStatsPayload(BaseModel):
-    bot_name: str = "ORINA BOT"
-    bot_tier: str = "standard"
-    guilds_count: int = 0
-    members_count: int = 0
-    guilds: list[dict[str, Any]] = Field(default_factory=list)
-
-
-class BotRespondPayload(BaseModel):
-    command_id: str
-    guild_id: str = ""
-    command: str = ""
-    ok: bool = True
-    message: str = ""
-
-
-class BotAckPayload(BaseModel):
-    ids: list[str] = Field(default_factory=list)
+@app.on_event("startup")
+def on_startup() -> None:
+    init_db()
 
 
 @app.get("/health")
 def health() -> dict[str, Any]:
     return {
         "ok": True,
-        "secret_enabled": bool(BOT_SYNC_SECRET),
-        "bots": _BOT_STATS,
-        "queues": {k: len(v) for k, v in _QUEUES.items()},
+        "maintenance": True,
+        "bot_token_set": bool(DISCORD_BOT_TOKEN),
+        "queue_secret_set": bool(BOT_QUEUE_SECRET),
     }
 
 
+@app.get("/")
+def serve_index() -> Response:
+    index_path = Path("index.html")
+    if index_path.exists():
+        return FileResponse(index_path)
+    return JSONResponse({"ok": True, "service": APP_NAME, "status": "صيانة للداشبورد 🤖"})
+
+
 @app.get("/auth/discord/login")
-def discord_login():
-    if not DISCORD_CLIENT_ID or not DISCORD_REDIRECT_URI:
-        raise HTTPException(status_code=500, detail="إعدادات OAuth2 غير مكتملة")
+def discord_login(request: Request) -> RedirectResponse:
+    if not DISCORD_CLIENT_ID:
+        raise HTTPException(status_code=503, detail="صيانة للداشبورد 🤖")
+    redirect_uri = DISCORD_REDIRECT_URI or str(request.url_for("discord_callback"))
     params = urlencode(
         {
             "client_id": DISCORD_CLIENT_ID,
-            "redirect_uri": DISCORD_REDIRECT_URI,
             "response_type": "code",
             "scope": "identify guilds",
+            "redirect_uri": redirect_uri,
+            "prompt": "consent",
         }
     )
     return RedirectResponse(f"https://discord.com/oauth2/authorize?{params}")
 
 
 @app.get("/auth/discord/callback")
-async def discord_callback(code: str, request: Request):
+async def discord_callback(request: Request, code: str = "") -> RedirectResponse:
+    if not code or not DISCORD_CLIENT_ID or not DISCORD_CLIENT_SECRET:
+        raise HTTPException(status_code=400, detail="بيانات Discord OAuth غير مكتملة")
+    redirect_uri = DISCORD_REDIRECT_URI or str(request.url_for("discord_callback"))
     async with httpx.AsyncClient(timeout=15.0) as client:
-        tok = await client.post(
+        token_resp = await client.post(
             "https://discord.com/api/oauth2/token",
             data={
                 "client_id": DISCORD_CLIENT_ID,
                 "client_secret": DISCORD_CLIENT_SECRET,
                 "grant_type": "authorization_code",
                 "code": code,
-                "redirect_uri": DISCORD_REDIRECT_URI,
+                "redirect_uri": redirect_uri,
             },
             headers={"Content-Type": "application/x-www-form-urlencoded"},
         )
-        if tok.status_code != 200:
-            raise HTTPException(status_code=400, detail="فشل تبادل الرمز")
-        access = tok.json()["access_token"]
-        headers = {"Authorization": f"Bearer {access}"}
-        user = (await client.get("https://discord.com/api/users/@me", headers=headers)).json()
-        guilds = (await client.get("https://discord.com/api/users/@me/guilds", headers=headers)).json()
+        if token_resp.status_code != 200:
+            raise HTTPException(status_code=400, detail="فشل تبادل رمز Discord")
+        access_token = token_resp.json().get("access_token", "")
+        me_resp = await client.get(
+            "https://discord.com/api/users/@me",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        if me_resp.status_code != 200:
+            raise HTTPException(status_code=400, detail="فشل جلب بيانات المستخدم من Discord")
+        discord_user = me_resp.json()
 
-    uid = str(user["id"])
-    session_data = {
-        "user_id": uid,
-        "username": user.get("username"),
-        "avatar": user.get("avatar"),
-        "in_guild": any(str(g.get("id")) == str(GUILD_ID) for g in guilds) if isinstance(guilds, list) else False,
-        "is_admin": uid in ADMIN_IDS,
-        "exp": int(time.time()) + 86400 * 7,
-    }
-    is_https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
-    resp = RedirectResponse("/")
+        guilds_cache: list[dict[str, Any]] = []
+        g_resp = await client.get(
+            "https://discord.com/api/users/@me/guilds",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        if g_resp.status_code == 200:
+            bot_guild_ids: set[str] = set()
+            if DISCORD_BOT_TOKEN:
+                br = await client.get(
+                    "https://discord.com/api/users/@me/guilds",
+                    headers={"Authorization": f"Bot {DISCORD_BOT_TOKEN}"},
+                )
+                if br.status_code == 200:
+                    bot_guild_ids = {str(g.get("id")) for g in br.json()}
+            for g in g_resp.json():
+                try:
+                    perms = int(g.get("permissions", 0))
+                except (TypeError, ValueError):
+                    perms = 0
+                is_owner = bool(g.get("owner"))
+                if not (is_owner or bool(perms & ADMINISTRATOR) or bool(perms & MANAGE_GUILD)):
+                    continue
+                gid = str(g["id"])
+                role_label = "مالك السيرفر 👑" if is_owner else ("إدارة عليا 🛡️" if (perms & ADMINISTRATOR) else "إدارة ⚙️")
+                guilds_cache.append(
+                    {
+                        "id": gid,
+                        "name": str(g.get("name") or gid),
+                        "icon": g.get("icon"),
+                        "owner": is_owner,
+                        "role_label": role_label,
+                        "bot_present": (gid in bot_guild_ids) if DISCORD_BOT_TOKEN else None,
+                    }
+                )
+            guilds_cache.sort(key=lambda x: (not x["owner"], x["name"]))
+
+    user_id = str(discord_user["id"])
+    username = str(discord_user.get("global_name") or discord_user.get("username") or "Discord User")
+    avatar = str(discord_user.get("avatar") or "")
+    now = utc_now_iso()
+
+    with get_db() as conn:
+        existing = conn.execute("SELECT user_id FROM users WHERE user_id = ?", (user_id,)).fetchone()
+        if existing:
+            conn.execute(
+                "UPDATE users SET username = ?, avatar = ?, guilds_cache_json = ?, updated_at = ? WHERE user_id = ?",
+                (username, avatar, json.dumps(guilds_cache, ensure_ascii=False), now, user_id),
+            )
+        else:
+            conn.execute(
+                "INSERT INTO users (user_id, username, avatar, guilds_cache_json, updated_at) VALUES (?, ?, ?, ?, ?)",
+                (user_id, username, avatar, json.dumps(guilds_cache, ensure_ascii=False), now),
+            )
+        log_action(conn, user_id, username, "login", "Discord OAuth")
+        conn.commit()
+
+    target = FRONTEND_URL or "/"
+    resp = RedirectResponse(target)
+    secure_cookie = request.url.scheme == "https"
     resp.set_cookie(
-        "orina_session",
-        sign_session(session_data),
+        key=SESSION_COOKIE,
+        value=sign_session(user_id),
         httponly=True,
-        secure=is_https,
         samesite="lax",
+        secure=secure_cookie,
+        max_age=60 * 60 * 24 * 7,
         path="/",
-        max_age=86400 * 7,
     )
+    if access_token:
+        resp.set_cookie(
+            key=TOKEN_COOKIE,
+            value=sign_oauth_token(access_token),
+            httponly=True,
+            samesite="lax",
+            secure=secure_cookie,
+            max_age=60 * 60 * 24 * 7,
+            path="/",
+        )
     return resp
 
 
+@app.post("/auth/logout")
+def logout(response: Response, user: dict[str, Any] | None = Depends(get_current_user)) -> dict[str, bool]:
+    if user:
+        with get_db() as conn:
+            log_action(conn, user["user_id"], user["username"], "logout", "Session closed")
+            conn.commit()
+    response.delete_cookie(SESSION_COOKIE, path="/")
+    response.delete_cookie(TOKEN_COOKIE, path="/")
+    return {"ok": True}
+
+
 @app.get("/auth/me")
-def auth_me(request: Request) -> dict[str, Any]:
-    session = verify_session(request.cookies.get("orina_session"))
-    if not session:
-        return {"authenticated": False, "is_admin": False}
-    uid = str(session["user_id"])
-    return {"authenticated": True, **session, "is_admin": uid in ADMIN_IDS}
-
-
-@app.get("/api/dashboard/status")
-def dashboard_status(tier: str = Query(default="standard")) -> dict[str, Any]:
-    t = (tier or "standard").strip().lower()
-    with _LOCK:
-        bot_info = _BOT_STATS.get(t) or next(iter(_BOT_STATS.values()), None)
-        guilds = _GUILDS_BY_TIER.get(t) or [g for lst in _GUILDS_BY_TIER.values() for g in lst]
-        queue_len = len(_QUEUES.get(t, ()))
-    return {
-        "ok": True,
-        "tier": t,
-        "bot": bot_info,
-        "guilds": guilds,
-        "queue_length": queue_len,
-    }
-
-
-@app.post("/api/dashboard/dispatch")
-def dispatch_command(payload: DispatchPayload, session: dict[str, Any] = Depends(require_auth)) -> dict[str, Any]:
-    tier = (payload.tier or "standard").strip().lower()
-    cmd_id = f"cmd_{int(time.time() * 1000)}_{os.urandom(3).hex()}"
-    item = {
-        "id": cmd_id,
-        "guild_id": str(payload.guild_id).strip(),
-        "command": payload.command.strip(),
-        "channel_id": str(payload.channel_id or "").strip(),
-        "data": payload.data or {},
-        "requested_by": str(session["user_id"]),
-        "created_at": time.time(),
-    }
-    with _LOCK:
-        _QUEUES[tier].append(item)
-    return {"ok": True, "id": cmd_id, "tier": tier}
-
-
-@app.get("/api/dashboard/responses")
-def get_responses(guild_id: str = Query(default=""), session: dict[str, Any] = Depends(require_auth)) -> dict[str, Any]:
-    gid = guild_id.strip()
-    with _LOCK:
-        rows = list(_RESPONSES.get(gid, [])) if gid else [r for lst in _RESPONSES.values() for r in lst]
-    return {"responses": rows[-50:]}
-
-
-@app.post("/api/bot/stats", dependencies=[Depends(_verify_bot_secret)])
-def bot_stats(payload: BotStatsPayload) -> dict[str, Any]:
-    tier = (payload.bot_tier or "standard").strip().lower()
-    with _LOCK:
-        _BOT_STATS[tier] = {
-            "bot_name": payload.bot_name,
-            "bot_tier": tier,
-            "guilds_count": payload.guilds_count,
-            "members_count": payload.members_count,
-            "updated_at": time.time(),
+def auth_me(user: dict[str, Any] | None = Depends(get_current_user)) -> dict[str, Any]:
+    if not user:
+        return {
+            "authenticated": False,
+            "is_admin": False,
+            "maintenance": True,
+            "status_text": "صيانة للداشبورد 🤖",
+            "client_id": DISCORD_CLIENT_ID,
         }
-        if payload.guilds:
-            _GUILDS_BY_TIER[tier] = payload.guilds[:200]
-    return {"ok": True}
-
-
-@app.get("/api/bot/poll", dependencies=[Depends(_verify_bot_secret)])
-def bot_poll(tier: str = Query(default="standard"), limit: int = Query(default=20, ge=1, le=50)) -> dict[str, Any]:
-    t = (tier or "standard").strip().lower()
-    pulled: list[dict[str, Any]] = []
-    with _LOCK:
-        q = _QUEUES[t]
-        while q and len(pulled) < limit:
-            item = q.popleft()
-            _INFLIGHT[item["id"]] = item
-            pulled.append(item)
-    return {"commands": pulled}
-
-
-@app.post("/api/bot/respond", dependencies=[Depends(_verify_bot_secret)])
-def bot_respond(payload: BotRespondPayload) -> dict[str, Any]:
-    rec = {
-        "command_id": payload.command_id,
-        "guild_id": payload.guild_id,
-        "command": payload.command,
-        "ok": payload.ok,
-        "message": payload.message,
-        "ts": time.time(),
+    return {
+        "authenticated": True,
+        "maintenance": True,
+        "client_id": DISCORD_CLIENT_ID,
+        "bot_token_set": bool(DISCORD_BOT_TOKEN),
+        **user,
     }
-    gid = payload.guild_id.strip()
-    with _LOCK:
-        _RESPONSES[gid].append(rec)
-        _RESPONSES[gid] = _RESPONSES[gid][-100:]
+
+
+@app.get("/api/discord/guilds")
+async def discord_guilds(request: Request, user: dict[str, Any] = Depends(require_auth)) -> dict[str, Any]:
+    oauth_token = verify_oauth_token(request.cookies.get(TOKEN_COOKIE))
+    if oauth_token:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            r = await client.get(
+                "https://discord.com/api/users/@me/guilds",
+                headers={"Authorization": f"Bearer {oauth_token}"},
+            )
+            if r.status_code == 200:
+                raw_guilds = r.json()
+                bot_guild_ids: set[str] = set()
+                if DISCORD_BOT_TOKEN:
+                    br = await client.get(
+                        "https://discord.com/api/users/@me/guilds",
+                        headers={"Authorization": f"Bot {DISCORD_BOT_TOKEN}"},
+                    )
+                    if br.status_code == 200:
+                        bot_guild_ids = {str(g.get("id")) for g in br.json()}
+                guilds = []
+                for g in raw_guilds:
+                    try:
+                        perms = int(g.get("permissions", 0))
+                    except (TypeError, ValueError):
+                        perms = 0
+                    is_owner = bool(g.get("owner"))
+                    if not (is_owner or bool(perms & ADMINISTRATOR) or bool(perms & MANAGE_GUILD)):
+                        continue
+                    gid = str(g["id"])
+                    role_label = "مالك السيرفر 👑" if is_owner else ("إدارة عليا 🛡️" if (perms & ADMINISTRATOR) else "إدارة ⚙️")
+                    guilds.append(
+                        {
+                            "id": gid,
+                            "name": str(g.get("name") or gid),
+                            "icon": g.get("icon"),
+                            "owner": is_owner,
+                            "role_label": role_label,
+                            "bot_present": (gid in bot_guild_ids) if DISCORD_BOT_TOKEN else None,
+                        }
+                    )
+                guilds.sort(key=lambda x: (not x["owner"], x["name"]))
+                with get_db() as conn:
+                    conn.execute(
+                        "UPDATE users SET guilds_cache_json = ?, updated_at = ? WHERE user_id = ?",
+                        (json.dumps(guilds, ensure_ascii=False), utc_now_iso(), user["user_id"]),
+                    )
+                    conn.commit()
+                return {"guilds": guilds, "from_cache": False, "needs_relogin": False}
+
+    with get_db() as conn:
+        row = conn.execute("SELECT guilds_cache_json FROM users WHERE user_id = ?", (user["user_id"],)).fetchone()
+    cached = json.loads(row["guilds_cache_json"]) if row and row["guilds_cache_json"] else []
+    return {"guilds": cached, "from_cache": True, "needs_relogin": len(cached) == 0}
+
+
+@app.get("/api/discord/guilds/{guild_id}/resources")
+async def discord_guild_resources(
+    guild_id: str,
+    refresh: int = Query(default=0),
+    user: dict[str, Any] = Depends(require_auth),
+) -> dict[str, Any]:
+    gid = guild_id.strip()
+    if not gid:
+        raise HTTPException(status_code=400, detail="معرف السيرفر مطلوب")
+
+    if not DISCORD_BOT_TOKEN:
+        return {
+            "bot_configured": False,
+            "categories": [],
+            "channels": [],
+            "roles": [],
+            "error": "DISCORD_BOT_TOKEN غير مضبوط في Render",
+            "from_cache": False,
+        }
+
+    if not refresh:
+        with get_db() as conn:
+            cached = conn.execute(
+                "SELECT channels_json, roles_json FROM guild_resources_cache WHERE guild_id = ?",
+                (gid,),
+            ).fetchone()
+        if cached:
+            ch_list = json.loads(cached["channels_json"] or "[]")
+            rl_list = json.loads(cached["roles_json"] or "[]")
+            categories = [c for c in ch_list if c.get("type") == 4]
+            channels = [c for c in ch_list if c.get("type") != 4]
+            if categories or channels or rl_list:
+                return {
+                    "bot_configured": True,
+                    "categories": categories,
+                    "channels": channels,
+                    "roles": rl_list,
+                    "error": None,
+                    "from_cache": True,
+                }
+
+    headers = {"Authorization": f"Bot {DISCORD_BOT_TOKEN}"}
+    categories: list[dict[str, Any]] = []
+    channels: list[dict[str, Any]] = []
+    roles: list[dict[str, Any]] = []
+    error: str | None = None
+
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        ch_resp = await client.get(f"https://discord.com/api/guilds/{gid}/channels", headers=headers)
+        if ch_resp.status_code == 200:
+            for ch in ch_resp.json():
+                ctype = ch.get("type")
+                if ctype == 4:
+                    categories.append(
+                        {
+                            "id": str(ch["id"]),
+                            "name": f"📁 {ch.get('name') or ch['id']}".strip(),
+                            "type": ctype,
+                            "position": ch.get("position", 0),
+                        }
+                    )
+                else:
+                    prefix = "#" if ctype in (0, 5, 15) else ("🔊 " if ctype in (2, 13) else "💬 ")
+                    channels.append(
+                        {
+                            "id": str(ch["id"]),
+                            "name": f"{prefix}{ch.get('name') or ch['id']}".strip(),
+                            "type": ctype,
+                            "position": ch.get("position", 0),
+                        }
+                    )
+            categories.sort(key=lambda x: (x["position"], x["name"]))
+            channels.sort(key=lambda x: (x["position"], x["name"]))
+        else:
+            detail_ch = (ch_resp.json() or {}).get("message", "") if ch_resp.content else ch_resp.text[:120]
+            error = f"Discord channels HTTP {ch_resp.status_code}: {detail_ch}"
+
+        role_resp = await client.get(f"https://discord.com/api/guilds/{gid}/roles", headers=headers)
+        if role_resp.status_code == 200:
+            for rl in role_resp.json():
+                if str(rl.get("id")) == gid:
+                    continue
+                roles.append(
+                    {
+                        "id": str(rl["id"]),
+                        "name": str(rl.get("name") or rl["id"]),
+                        "position": rl.get("position", 0),
+                    }
+                )
+            roles.sort(key=lambda x: (-x["position"], x["name"]))
+        else:
+            detail_rl = (role_resp.json() or {}).get("message", "") if role_resp.content else role_resp.text[:120]
+            err_r = f"Discord roles HTTP {role_resp.status_code}: {detail_rl}"
+            error = f"{error} | {err_r}" if error else err_r
+
+    all_ch = categories + channels
+    if all_ch or roles:
+        with get_db() as conn:
+            conn.execute(
+                """
+                INSERT INTO guild_resources_cache (guild_id, channels_json, roles_json, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(guild_id) DO UPDATE SET
+                    channels_json = excluded.channels_json,
+                    roles_json = excluded.roles_json,
+                    updated_at = excluded.updated_at
+                """,
+                (gid, json.dumps(all_ch, ensure_ascii=False), json.dumps(roles, ensure_ascii=False), utc_now_iso()),
+            )
+            conn.commit()
+
+    return {
+        "bot_configured": True,
+        "categories": categories,
+        "channels": channels,
+        "roles": roles,
+        "error": error,
+        "from_cache": False,
+    }
+
+
+@app.get("/api/commands")
+def list_commands() -> dict[str, Any]:
+    return {"commands": COMMANDS_CATALOG}
+
+
+@app.get("/api/commands/{command_id}/config")
+def get_command_config(
+    command_id: str,
+    guild_id: str = Query(default="default"),
+    user: dict[str, Any] = Depends(require_auth),
+) -> dict[str, Any]:
+    if command_id not in {c["id"] for c in COMMANDS_CATALOG}:
+        raise HTTPException(status_code=404, detail="أمر غير موجود")
+    gid = guild_id.strip() or "default"
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT config_json, updated_at FROM guild_command_configs WHERE guild_id = ? AND command_id = ?",
+            (gid, command_id),
+        ).fetchone()
+    return {
+        "command_id": command_id,
+        "guild_id": gid,
+        "config": json.loads(row["config_json"]) if row else {},
+        "updated_at": row["updated_at"] if row else None,
+    }
+
+
+@app.post("/api/commands/{command_id}/config")
+def save_command_config(
+    command_id: str,
+    payload: dict[str, Any] = Body(...),
+    user: dict[str, Any] = Depends(require_auth),
+) -> dict[str, Any]:
+    if command_id not in {c["id"] for c in COMMANDS_CATALOG}:
+        raise HTTPException(status_code=404, detail="أمر غير موجود")
+    guild_id = str(payload.get("guild_id") or "").strip()
+    if not guild_id:
+        raise HTTPException(status_code=400, detail="اختر السيرفر أولاً")
+    config_data = payload.get("config") if isinstance(payload.get("config"), dict) else {}
+    now = utc_now_iso()
+    with get_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO guild_command_configs (guild_id, command_id, config_json, updated_by, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(guild_id, command_id) DO UPDATE SET
+                config_json = excluded.config_json,
+                updated_by = excluded.updated_by,
+                updated_at = excluded.updated_at
+            """,
+            (guild_id, command_id, json.dumps(config_data, ensure_ascii=False), user["user_id"], now),
+        )
+        log_action(conn, user["user_id"], user["username"], "save_config", f"{command_id} @ {guild_id}")
+        conn.commit()
+    return {"ok": True, "updated_at": now}
+
+
+@app.post("/api/commands/{command_id}/dispatch")
+async def dispatch_command(
+    command_id: str,
+    payload: dict[str, Any] = Body(...),
+    user: dict[str, Any] = Depends(require_auth),
+) -> dict[str, Any]:
+    if command_id not in {c["id"] for c in COMMANDS_CATALOG}:
+        raise HTTPException(status_code=404, detail="أمر غير موجود")
+    guild_id = str(payload.get("guild_id") or "").strip()
+    if not guild_id:
+        raise HTTPException(status_code=400, detail="اختر السيرفر أولاً")
+    action = str(payload.get("action") or "send_panel").strip()
+    target_channel_id = str(payload.get("target_channel_id") or "").strip()
+    config_data = payload.get("config") if isinstance(payload.get("config"), dict) else {}
+
+    now = utc_now_iso()
+    with get_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO guild_command_configs (guild_id, command_id, config_json, updated_by, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(guild_id, command_id) DO UPDATE SET
+                config_json = excluded.config_json,
+                updated_by = excluded.updated_by,
+                updated_at = excluded.updated_at
+            """,
+            (guild_id, command_id, json.dumps(config_data, ensure_ascii=False), user["user_id"], now),
+        )
+        cur = conn.execute(
+            """
+            INSERT INTO dispatch_queue (
+                guild_id, command_id, action, target_channel_id, payload_json,
+                status, error_message, requested_by, created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, 'pending', '', ?, ?, ?)
+            """,
+            (
+                guild_id,
+                command_id,
+                action,
+                target_channel_id,
+                json.dumps(config_data, ensure_ascii=False),
+                user["user_id"],
+                now,
+                now,
+            ),
+        )
+        log_action(conn, user["user_id"], user["username"], f"dispatch:{action}", f"{command_id} -> {target_channel_id} (pending)")
+        conn.commit()
+
+    return {"ok": True, "queue_id": cur.lastrowid, "status": "pending", "sent_discord": False}
+
+
+@app.get("/api/commands/{command_id}/status")
+def command_queue_status(
+    command_id: str,
+    guild_id: str = Query(...),
+    user: dict[str, Any] = Depends(require_auth),
+) -> dict[str, Any]:
+    with get_db() as conn:
+        row = conn.execute(
+            """
+            SELECT id, action, target_channel_id, status, error_message, created_at, updated_at
+            FROM dispatch_queue
+            WHERE guild_id = ? AND command_id = ?
+            ORDER BY id DESC LIMIT 1
+            """,
+            (guild_id.strip(), command_id),
+        ).fetchone()
+    return {"latest": dict(row) if row else None}
+
+
+@app.get("/api/auto-replies")
+def list_auto_replies(guild_id: str = Query(...), user: dict[str, Any] = Depends(require_auth)) -> dict[str, Any]:
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT id, guild_id, trigger_text, reply_text, role_id, created_at FROM auto_replies WHERE guild_id = ? ORDER BY id DESC",
+            (guild_id.strip(),),
+        ).fetchall()
+    return {"items": [dict(r) for r in rows]}
+
+
+@app.post("/api/auto-replies")
+def add_auto_reply(payload: dict[str, Any] = Body(...), user: dict[str, Any] = Depends(require_auth)) -> dict[str, Any]:
+    guild_id = str(payload.get("guild_id") or "").strip()
+    trigger_text = str(payload.get("trigger_text") or "").strip()
+    reply_text = str(payload.get("reply_text") or "").strip()
+    role_id = str(payload.get("role_id") or "").strip()
+    if not guild_id or not trigger_text or not reply_text or not role_id:
+        raise HTTPException(status_code=400, detail="السيرفر والاختصار والرد والرتبة إلزامية")
+    now = utc_now_iso()
+    with get_db() as conn:
+        cur = conn.execute(
+            "INSERT INTO auto_replies (guild_id, trigger_text, reply_text, role_id, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (guild_id, trigger_text, reply_text, role_id, user["user_id"], now),
+        )
+        conn.execute(
+            """
+            INSERT INTO dispatch_queue (
+                guild_id, command_id, action, target_channel_id, payload_json,
+                status, error_message, requested_by, created_at, updated_at
+            )
+            VALUES (?, 'auto_reply', 'sync_auto_reply', '', ?, 'pending', '', ?, ?, ?)
+            """,
+            (
+                guild_id,
+                json.dumps({"trigger_text": trigger_text, "reply_text": reply_text, "role_id": role_id}, ensure_ascii=False),
+                user["user_id"],
+                now,
+                now,
+            ),
+        )
+        log_action(conn, user["user_id"], user["username"], "auto_reply_add", f"{trigger_text} @ {guild_id}")
+        conn.commit()
+    return {"ok": True, "id": cur.lastrowid}
+
+
+@app.delete("/api/auto-replies/{reply_id}")
+def delete_auto_reply(reply_id: int, user: dict[str, Any] = Depends(require_auth)) -> dict[str, Any]:
+    now = utc_now_iso()
+    with get_db() as conn:
+        row = conn.execute("SELECT id, trigger_text, guild_id FROM auto_replies WHERE id = ?", (reply_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="الرد غير موجود")
+        conn.execute("DELETE FROM auto_replies WHERE id = ?", (reply_id,))
+        conn.execute(
+            """
+            INSERT INTO dispatch_queue (
+                guild_id, command_id, action, target_channel_id, payload_json,
+                status, error_message, requested_by, created_at, updated_at
+            )
+            VALUES (?, 'auto_reply', 'delete_auto_reply', '', ?, 'pending', '', ?, ?, ?)
+            """,
+            (
+                row["guild_id"],
+                json.dumps({"trigger_text": row["trigger_text"]}, ensure_ascii=False),
+                user["user_id"],
+                now,
+                now,
+            ),
+        )
+        log_action(conn, user["user_id"], user["username"], "auto_reply_del", f"{row['trigger_text']} @ {row['guild_id']}")
+        conn.commit()
     return {"ok": True}
 
 
-@app.post("/api/bot/ack", dependencies=[Depends(_verify_bot_secret)])
-def bot_ack(payload: BotAckPayload) -> dict[str, Any]:
-    with _LOCK:
-        for cid in payload.ids:
-            _INFLIGHT.pop(cid, None)
-    return {"ok": True, "acked": len(payload.ids)}
+@app.post("/api/feedback")
+def submit_feedback(payload: dict[str, Any] = Body(...), user: dict[str, Any] = Depends(require_auth)) -> dict[str, Any]:
+    kind = str(payload.get("kind") or "rating").strip()
+    if kind not in {"rating", "issue", "suggestion"}:
+        raise HTTPException(status_code=400, detail="نوع غير صالح")
+    message = str(payload.get("message") or "").strip()
+    if len(message) < 2:
+        raise HTTPException(status_code=400, detail="اكتب رسالة أطول قليلاً")
+    rating = payload.get("rating")
+    if kind == "rating":
+        try:
+            rating = int(rating)
+            if rating < 1 or rating > 5:
+                raise ValueError
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="التقييم يجب أن يكون بين 1 و 5")
+    else:
+        rating = None
+
+    with get_db() as conn:
+        conn.execute(
+            "INSERT INTO feedback (user_id, username, kind, rating, message, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (user["user_id"], user["username"], kind, rating, message, utc_now_iso()),
+        )
+        log_action(conn, user["user_id"], user["username"], "feedback", kind)
+        conn.commit()
+    return {"ok": True}
 
 
-@app.get("/", response_class=HTMLResponse)
-def index() -> str:
-    html_path = Path("index.html")
-    if html_path.exists():
-        return html_path.read_text(encoding="utf-8")
-    return "<h1>ORINA BOT Backend Running</h1>"
+@app.get("/api/admin/stats")
+def admin_stats(user: dict[str, Any] = Depends(require_admin)) -> dict[str, int]:
+    with get_db() as conn:
+        users_count = conn.execute("SELECT COUNT(*) AS c FROM users").fetchone()["c"]
+        feedback_count = conn.execute("SELECT COUNT(*) AS c FROM feedback").fetchone()["c"]
+        configured_count = conn.execute("SELECT COUNT(*) AS c FROM guild_command_configs").fetchone()["c"]
+        dispatched_count = conn.execute("SELECT COUNT(*) AS c FROM dispatch_queue").fetchone()["c"]
+    return {
+        "users": users_count,
+        "feedback": feedback_count,
+        "configured_commands": configured_count,
+        "dispatched": dispatched_count,
+    }
+
+
+@app.get("/api/admin/users")
+def admin_users(user: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT user_id, username, updated_at FROM users ORDER BY updated_at DESC LIMIT 200"
+        ).fetchall()
+    return {"users": [dict(r) for r in rows]}
+
+
+@app.get("/api/admin/feedback")
+def admin_feedback(user: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
+    with get_db() as conn:
+        ratings = conn.execute(
+            "SELECT id, user_id, username, rating, message, created_at FROM feedback WHERE kind = 'rating' ORDER BY id DESC LIMIT 200"
+        ).fetchall()
+        issues = conn.execute(
+            "SELECT id, user_id, username, message, created_at FROM feedback WHERE kind = 'issue' ORDER BY id DESC LIMIT 200"
+        ).fetchall()
+        suggestions = conn.execute(
+            "SELECT id, user_id, username, message, created_at FROM feedback WHERE kind = 'suggestion' ORDER BY id DESC LIMIT 200"
+        ).fetchall()
+    return {
+        "ratings": [dict(r) for r in ratings],
+        "issues": [dict(r) for r in issues],
+        "suggestions": [dict(r) for r in suggestions],
+    }
+
+
+@app.get("/api/bot/queue")
+def bot_get_queue(
+    request: Request,
+    guild_id: str | None = Query(default=None),
+    limit: int = Query(default=25, ge=1, le=100),
+) -> dict[str, Any]:
+    verify_bot_auth(request)
+    with get_db() as conn:
+        if guild_id:
+            rows = conn.execute(
+                "SELECT * FROM dispatch_queue WHERE status = 'pending' AND guild_id = ? ORDER BY id ASC LIMIT ?",
+                (guild_id.strip(), limit),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM dispatch_queue WHERE status = 'pending' ORDER BY id ASC LIMIT ?",
+                (limit,),
+            ).fetchall()
+    items = []
+    for r in rows:
+        d = dict(r)
+        try:
+            d["config"] = json.loads(d.get("payload_json") or "{}")
+        except Exception:
+            d["config"] = {}
+        items.append(d)
+    return {"items": items}
+
+
+@app.post("/api/bot/queue/{queue_id}/claim")
+def bot_claim_queue(queue_id: int, request: Request) -> dict[str, Any]:
+    verify_bot_auth(request)
+    now = utc_now_iso()
+    with get_db() as conn:
+        cur = conn.execute(
+            "UPDATE dispatch_queue SET status = 'processing', updated_at = ? WHERE id = ? AND status = 'pending'",
+            (now, queue_id),
+        )
+        conn.commit()
+        if cur.rowcount == 0:
+            return {"ok": False, "claimed": False}
+    return {"ok": True, "claimed": True, "id": queue_id}
+
+
+@app.post("/api/bot/queue/{queue_id}/ack")
+def bot_ack_queue(
+    queue_id: int,
+    request: Request,
+    payload: dict[str, Any] = Body(default={}),
+) -> dict[str, Any]:
+    verify_bot_auth(request)
+    status = str(payload.get("status") or "done").strip()
+    if status not in {"done", "failed", "processing"}:
+        status = "done"
+    err = str(payload.get("error") or "")[:300]
+    now = utc_now_iso()
+    with get_db() as conn:
+        row = conn.execute("SELECT id FROM dispatch_queue WHERE id = ?", (queue_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="غير موجود")
+        conn.execute(
+            "UPDATE dispatch_queue SET status = ?, error_message = ?, updated_at = ? WHERE id = ?",
+            (status, err, now, queue_id),
+        )
+        conn.commit()
+    return {"ok": True, "id": queue_id, "status": status}
+
+
+@app.get("/api/admin/logs")
+def admin_logs(user: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT actor_name, actor_id, action, detail, created_at FROM audit_logs ORDER BY id DESC LIMIT 100"
+        ).fetchall()
+    return {"logs": [dict(r) for r in rows]}
 
 
 if __name__ == "__main__":
