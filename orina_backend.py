@@ -4,9 +4,10 @@ import hashlib
 import hmac
 import json
 import os
+from pathlib import Path
 import threading
 import time
-from typing import Any, Literal
+from typing import Any
 from urllib.parse import urlencode
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
@@ -16,7 +17,7 @@ import httpx
 from pydantic import BaseModel, Field
 import uvicorn
 
-APP_NAME = "ORINA BOT Dashboard Backend"
+APP_NAME = "ORINA BOT Backend"
 BOT_SYNC_SECRET = (os.getenv("BOT_SYNC_SECRET") or "").strip()
 SESSION_SECRET = (os.getenv("SESSION_SECRET") or "change-me-in-production").encode("utf-8")
 
@@ -52,6 +53,7 @@ _QUEUES: dict[str, deque[dict[str, Any]]] = defaultdict(deque)
 _INFLIGHT: dict[str, dict[str, Any]] = {}
 _RESPONSES: dict[str, list[dict[str, Any]]] = defaultdict(list)
 _BOT_STATS: dict[str, dict[str, Any]] = {}
+_GUILDS_BY_TIER: dict[str, list[dict[str, Any]]] = defaultdict(list)
 
 
 def _verify_bot_secret(
@@ -111,6 +113,7 @@ class BotStatsPayload(BaseModel):
     bot_tier: str = "standard"
     guilds_count: int = 0
     members_count: int = 0
+    guilds: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class BotRespondPayload(BaseModel):
@@ -203,6 +206,22 @@ def auth_me(request: Request) -> dict[str, Any]:
     return {"authenticated": True, **session, "is_admin": uid in ADMIN_IDS}
 
 
+@app.get("/api/dashboard/status")
+def dashboard_status(tier: str = Query(default="standard")) -> dict[str, Any]:
+    t = (tier or "standard").strip().lower()
+    with _LOCK:
+        bot_info = _BOT_STATS.get(t) or next(iter(_BOT_STATS.values()), None)
+        guilds = _GUILDS_BY_TIER.get(t) or [g for lst in _GUILDS_BY_TIER.values() for g in lst]
+        queue_len = len(_QUEUES.get(t, ()))
+    return {
+        "ok": True,
+        "tier": t,
+        "bot": bot_info,
+        "guilds": guilds,
+        "queue_length": queue_len,
+    }
+
+
 @app.post("/api/dashboard/dispatch")
 def dispatch_command(payload: DispatchPayload, session: dict[str, Any] = Depends(require_auth)) -> dict[str, Any]:
     tier = (payload.tier or "standard").strip().lower()
@@ -240,6 +259,8 @@ def bot_stats(payload: BotStatsPayload) -> dict[str, Any]:
             "members_count": payload.members_count,
             "updated_at": time.time(),
         }
+        if payload.guilds:
+            _GUILDS_BY_TIER[tier] = payload.guilds[:200]
     return {"ok": True}
 
 
@@ -266,9 +287,10 @@ def bot_respond(payload: BotRespondPayload) -> dict[str, Any]:
         "message": payload.message,
         "ts": time.time(),
     }
+    gid = payload.guild_id.strip()
     with _LOCK:
-        _RESPONSES[payload.guild_id].append(rec)
-        _RESPONSES[payload.guild_id] = _RESPONSES[payload.guild_id][-100:]
+        _RESPONSES[gid].append(rec)
+        _RESPONSES[gid] = _RESPONSES[gid][-100:]
     return {"ok": True}
 
 
@@ -282,7 +304,10 @@ def bot_ack(payload: BotAckPayload) -> dict[str, Any]:
 
 @app.get("/", response_class=HTMLResponse)
 def index() -> str:
-    return "<h1>ORINA BOT Dashboard Backend Running</h1>"
+    html_path = Path("index.html")
+    if html_path.exists():
+        return html_path.read_text(encoding="utf-8")
+    return "<h1>ORINA BOT Backend Running</h1>"
 
 
 if __name__ == "__main__":
