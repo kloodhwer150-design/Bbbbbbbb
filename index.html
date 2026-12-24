@@ -112,6 +112,12 @@
     </div>
     <button id="drawerEditionBtn" class="btn btn-dark" type="button" style="margin-bottom:10px;">تغيير النسخة (مجانية / بريميوم)</button>
     <div class="stack" id="drawerCmds"></div>
+    <div class="group-lbl">الدعم والتقييم</div>
+    <div class="stack">
+      <button class="cmd-item" data-fb="rating" type="button"><span>⭐ تقييم البوت</span><span>←</span></button>
+      <button class="cmd-item" data-fb="issue" type="button"><span>⚠️ مشاكل البوت</span><span>←</span></button>
+      <button class="cmd-item" data-fb="suggestion" type="button"><span>💡 اقتراحاتكم</span><span>←</span></button>
+    </div>
     <div id="adminMenu" class="hidden">
       <div class="group-lbl">قائمة أبو سعد 👑</div>
       <div class="stack">
@@ -199,7 +205,7 @@
     </div>
 
     <div id="feedbackView" class="card hidden">
-      <h2 id="fbTitle" class="section-title">تقييم الموقع</h2>
+      <h2 id="fbTitle" class="section-title">تقييم البوت</h2>
       <div class="field">
         <label>النوع</label>
         <select id="fbKind">
@@ -240,39 +246,15 @@
 
   <script>
     const FALLBACK_COMMANDS = [
-      { id: "themes", num: 1, title: "الثيمات", icon: "🌐", premium: false },
-      { id: "emojis", num: 2, title: "الإيموجيات", icon: "🎨", premium: false },
-      { id: "language", num: 3, title: "اللغة", icon: "🌍", premium: false },
-      { id: "stats", num: 4, title: "الإحصائيات", icon: "📈", premium: false },
-      { id: "erlc_logs", num: 5, title: "لوق الأوامر ERLC", icon: "👑", premium: true },
-      { id: "server_status", num: 6, title: "حالة السيرفر", icon: "📡", premium: false },
-      { id: "vehicles", num: 7, title: "المركبات", icon: "🚗", premium: false },
-      { id: "weapons", num: 8, title: "الأسلحة", icon: "👑", premium: true },
-      { id: "craft_weapons", num: 9, title: "تصنيع الأسلحة", icon: "⚙️", premium: false },
-      { id: "inventory", num: 10, title: "الحقيبة", "icon": "🎒", premium: false },
-      { id: "traffic", num: 11, title: "المرور", icon: "🚓", premium: false },
-      { id: "staff_points", num: 12, title: "نقاط الإدارة", icon: "👑", premium: true },
-      { id: "points_setup", num: 13, title: "تسطيب نظام النقاط", icon: "📊", premium: false },
-      { id: "staff_status", num: 14, title: "حالة الإدارة", icon: "👑", premium: true },
-      { id: "warnings", num: 15, title: "التحذيرات", icon: "⚠️", premium: true },
-      { id: "bank", num: 16, title: "البنك", icon: "🏦", premium: false },
-      { id: "justice", num: 17, title: "وزارة العدل", icon: "⚖️", premium: false },
-      { id: "reports", num: 18, title: "المحاضر", icon: "📝", premium: false },
-      { id: "tickets", num: 19, title: "التذاكر", icon: "🎫", premium: false },
-      { id: "applications", num: 20, title: "التقديمات", icon: "✍️", premium: false },
-      { id: "verify", num: 21, title: "التفعيل", icon: "✅", premium: false },
-      { id: "welcome", num: 22, title: "الترحيب والمغادرة", icon: "👋", premium: false },
-      { id: "auto_role", num: 23, title: "الرتبة التلقائية", icon: "🏷️", premium: false },
-      { id: "auto_reply", num: 24, title: "الردود التلقائية", icon: "AR", premium: false },
-      { id: "shortcuts", num: 25, title: "الاختصارات", icon: "SC", premium: false },
-      { id: "log_system", num: 26, title: "LOG", icon: "📋", premium: false },
-      { id: "logs", num: 27, title: "اللوقات", icon: "🧾", premium: false },
-      { id: "adhkar", num: 28, title: "الأذكار", icon: "🔎", premium: false },
-      { id: "levels", num: 29, title: "المستويات", icon: "👑", premium: true },
-      { id: "security", num: 30, title: "أنظمة الحماية", icon: "👑", premium: true },
-      { id: "bad_words", num: 31, title: "الكلمات المحظورة", icon: "BW", premium: false },
-      { id: "site_rating", num: 32, title: "تقييم الموقع", icon: "⭐", premium: false },
-      { id: "reviews", num: 33, title: "التقييمات", icon: "💬", premium: false },
+      { id: "verify", num: 1, title: "التفعيل", icon: "✅", premium: false },
+      { id: "auto_id", num: 2, title: "الهوية التلقائية", icon: "🪪", premium: false },
+      { id: "welcome", num: 3, title: "الترحيب", icon: "🎉", premium: false },
+      { id: "tickets", num: 4, title: "التذاكر", icon: "🎟️", premium: false },
+      { id: "bank", num: 5, title: "البنك", icon: "🏦", premium: false },
+      { id: "interior", num: 6, title: "شؤون الداخلية", icon: "🚨", premium: false },
+      { id: "phone", num: 7, title: "الجوال", icon: "📱", premium: false },
+      { id: "broadcast", num: 8, title: "أرسل إعلانك", icon: "📢", premium: true },
+      { id: "avatar", num: 9, title: "صورة البوت", icon: "💎", premium: true },
     ];
     const $ = (id) => document.getElementById(id);
     let auth = { authenticated: false, is_admin: false, prime_active: false };
@@ -323,26 +305,18 @@
       $("cmdGrid").innerHTML = list.map((c) => `
         <button class="tile ${c.premium ? "vip" : ""}" data-cmd="${c.id}" type="button">
           <span class="ico">${c.icon}</span>
-          <span class="lbl">${c.title}</span>
+          <span class="lbl">${c.num}. ${c.title}</span>
         </button>
       `).join("");
       $("drawerCmds").innerHTML = list.map((c) => `
         <button class="cmd-item" data-cmd="${c.id}" type="button">
-          <span>${c.icon} ${c.title}</span><span>←</span>
+          <span>${c.num}. ${c.icon} ${c.title}</span><span>←</span>
         </button>
       `).join("");
       document.querySelectorAll("[data-cmd]").forEach((btn) => {
         btn.onclick = () => {
           const cmd = commandsCache.find((x) => x.id === btn.dataset.cmd);
-          if (!cmd) return;
-          if (cmd.id === "site_rating" || cmd.id === "reviews") {
-            $("fbKind").value = "rating";
-            $("fbRatingWrap").classList.remove("hidden");
-            $("fbTitle").textContent = cmd.title;
-            $("fbMsg").textContent = "";
-            return showView("feedbackView");
-          }
-          openCommand(cmd);
+          if (cmd) openCommand(cmd);
         };
       });
     }
@@ -410,7 +384,7 @@
     async function openCommand(cmd) {
       if (!auth.authenticated) return showView("loginView");
       activeCmd = cmd;
-      $("cmdTitle").textContent = `${cmd.icon} ${cmd.title} (${edition === "premium" ? "بريميوم" : "مجانية"})`;
+      $("cmdTitle").textContent = `${cmd.num}. ${cmd.icon} ${cmd.title} (${edition === "premium" ? "بريميوم" : "مجانية"})`;
       $("cmdMsg").textContent = "";
       showView("cmdView");
       if (!guildsCache.length) await loadGuilds();
@@ -442,6 +416,18 @@
       $("cmdMsg").textContent = res.ok ? "تم حفظ الإعدادات ✅" : (data.detail || "فشل الحفظ");
       $("cmdMsg").className = "msg " + (res.ok ? "ok" : "err");
     };
+
+    document.querySelectorAll("[data-fb]").forEach((btn) => {
+      btn.onclick = () => {
+        const kind = btn.dataset.fb || "rating";
+        $("fbKind").value = kind;
+        $("fbRatingWrap").classList.toggle("hidden", kind !== "rating");
+        $("fbTitle").textContent = btn.textContent.replace("←", "").trim();
+        $("fbMsg").textContent = "";
+        showView("feedbackView");
+      };
+    });
+    $("fbKind").onchange = () => $("fbRatingWrap").classList.toggle("hidden", $("fbKind").value !== "rating");
 
     $("sendFbBtn").onclick = async () => {
       const kind = $("fbKind").value;
