@@ -641,72 +641,6 @@ def save_command_config(
     return {"ok": True, "updated_at": now}
 
 
-def _build_discord_panel_payload(command_id: str, action: str, title: str, guild_id: str, config_data: dict[str, Any]) -> dict[str, Any]:
-    cmd_meta = next((c for c in COMMANDS_CATALOG if c["id"] == command_id), None)
-    cmd_label = f"{cmd_meta['icon']} {cmd_meta['title']}" if cmd_meta else title
-
-    desc_map = {
-        "verify": "اضغط على زر التفعيل لاستلام رتبة التفعيل تلقائياً.",
-        "auto_id": "نظام الهوية التلقائية جاهز للتحقق وإصدار الهويات.",
-        "welcome": str(config_data.get("welcome_text") or "مرحباً بك في السيرفر!").strip(),
-        "optional_roles": "اختر الرتب الاختيارية المناسبة لك من الأزرار بالأسفل.",
-        "tickets": str(config_data.get("welcome_msg") or "اختر القسم المناسب لفتح تذكرة دعم.").strip(),
-        "bank": "خدمات البنك الراجحي — اختر الخدمة المطلوبة.",
-        "interior": "نظام شؤون الداخلية — رصد وسداد المخالفات.",
-        "phone": "خدمات الجوال — إدارة الأرقام والرسائل.",
-        "auto_reply": "تم تحديث نظام الرد التلقائي.",
-        "broadcast": "نظام نشر الإعلانات جاهز.",
-    }
-    fields: list[dict[str, Any]] = []
-    for k, v in config_data.items():
-        if not v or k == "extra_roles_count":
-            continue
-        val_s = str(v).strip()
-        if val_s.startswith("data:"):
-            continue
-        if k.endswith("_channel") or k in (
-            "verify_channel", "welcome_channel", "loan_channel", "log_channel",
-            "admin_panel_channel", "fine_channel", "pay_channel", "phone_channel", "ads_channel",
-        ):
-            fields.append({"name": k, "value": f"<#{val_s}>", "inline": True})
-        elif k == "ticket_category":
-            fields.append({"name": "الكتاقوري", "value": f"<#{val_s}>", "inline": True})
-        elif k.endswith("_role") or k.startswith(("role_", "opt_role_", "fine_role_")) or k in (
-            "auto_role", "staff_role", "welcome_role", "ar_role",
-        ):
-            fields.append({"name": k, "value": f"<@&{val_s}>", "inline": True})
-        else:
-            fields.append({"name": k, "value": val_s[:200], "inline": False})
-
-    embed_obj: dict[str, Any] = {
-        "title": cmd_label,
-        "description": desc_map.get(command_id, "تم تجهيز الأمر من لوحة أورينا."),
-        "color": 0x2563EB,
-        "fields": fields[:12],
-        "footer": {"text": "ORINA BOT • لوحة التحكم"},
-    }
-    img_url = str(config_data.get("welcome_image") or "").strip()
-    if img_url.startswith(("http://", "https://")):
-        embed_obj["image"] = {"url": img_url}
-
-    msg_payload: dict[str, Any] = {"embeds": [embed_obj]}
-    btn_label = "تفعيل ✅" if command_id == "verify" else ("فتح تذكرة 🎫" if command_id == "tickets" else "تنفيذ الأمر ⚡")
-    msg_payload["components"] = [
-        {
-            "type": 1,
-            "components": [
-                {
-                    "type": 2,
-                    "style": 1,
-                    "label": btn_label,
-                    "custom_id": f"orina:{command_id}:{action}:{guild_id}",
-                }
-            ],
-        }
-    ]
-    return msg_payload
-
-
 @app.post("/api/commands/{command_id}/dispatch")
 async def dispatch_command(
     command_id: str,
@@ -723,28 +657,8 @@ async def dispatch_command(
     config_data = payload.get("config") if isinstance(payload.get("config"), dict) else {}
 
     now = utc_now_iso()
-    sent_discord = False
-    discord_error = None
-
-    if target_channel_id and DISCORD_BOT_TOKEN:
-        title = str(payload.get("title") or command_id)
-        msg_payload = _build_discord_panel_payload(command_id, action, title, guild_id, config_data)
-        async with httpx.AsyncClient(timeout=12.0) as client:
-            r = await client.post(
-                f"https://discord.com/api/channels/{target_channel_id}/messages",
-                headers={"Authorization": f"Bot {DISCORD_BOT_TOKEN}", "Content-Type": "application/json"},
-                json=msg_payload,
-            )
-            if r.status_code in (200, 201):
-                sent_discord = True
-            else:
-                try:
-                    err_body = (r.json() or {}).get("message", "")
-                except Exception:
-                    err_body = r.text[:120]
-                discord_error = f"HTTP {r.status_code}: {err_body}"
-
-    status = "sent" if sent_discord else "pending"
+    # لا نرسل Embed من راس اللوحة للديسكورد؛ نترك البوت (bot.py) يسحب الطابور وينفّذ بانله الأصلي
+    status = "pending"
     with get_db() as conn:
         conn.execute(
             """
@@ -757,7 +671,7 @@ async def dispatch_command(
             """,
             (guild_id, command_id, json.dumps(config_data, ensure_ascii=False), user["user_id"], now),
         )
-        conn.execute(
+        cur = conn.execute(
             """
             INSERT INTO dispatch_queue (guild_id, command_id, action, target_channel_id, payload_json, status, requested_by, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -767,7 +681,7 @@ async def dispatch_command(
         log_action(conn, user["user_id"], user["username"], f"dispatch:{action}", f"{command_id} -> {target_channel_id} ({status})")
         conn.commit()
 
-    return {"ok": True, "status": status, "sent_discord": sent_discord, "discord_error": discord_error}
+    return {"ok": True, "queue_id": cur.lastrowid, "status": status, "sent_discord": False}
 
 
 @app.get("/api/auto-replies")
