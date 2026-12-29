@@ -51,6 +51,7 @@ COMMANDS_CATALOG = [
     {"id": "auto_reply", "num": 9, "title": "الرد التلقائي", "icon": "💬"},
     {"id": "broadcast", "num": 10, "title": "انشر إعلانك", "icon": "📣"},
 ]
+VALID_COMMAND_IDS = {c["id"] for c in COMMANDS_CATALOG}
 
 app = FastAPI(title=APP_NAME)
 
@@ -219,13 +220,26 @@ def verify_oauth_token(token: str | None) -> str | None:
     return _verify_value("tok", token)
 
 
+def _constant_eq(a: str, b: str) -> bool:
+    if not a or not b:
+        return False
+    return hmac.compare_digest(a.encode("utf-8"), b.encode("utf-8"))
+
+
 def verify_bot_auth(request: Request) -> None:
     if not BOT_QUEUE_SECRET:
         return
-    auth_hdr = request.headers.get("Authorization", "")
-    x_sec = request.headers.get("X-Bot-Secret", "")
-    if auth_hdr != f"Bearer {BOT_QUEUE_SECRET}" and x_sec != BOT_QUEUE_SECRET:
-        raise HTTPException(status_code=401, detail="Unauthorized bot")
+    auth_hdr = request.headers.get("Authorization", "").strip()
+    bearer_val = auth_hdr[7:].strip() if auth_hdr.lower().startswith("bearer ") else ""
+    candidates = [
+        bearer_val,
+        request.headers.get("X-Bot-Secret", "").strip(),
+        request.headers.get("X-Queue-Secret", "").strip(),
+        request.headers.get("X-Bot-Token", "").strip(),
+    ]
+    if any(_constant_eq(c, BOT_QUEUE_SECRET) for c in candidates):
+        return
+    raise HTTPException(status_code=401, detail="Unauthorized bot")
 
 
 def get_current_user(request: Request) -> dict[str, Any] | None:
@@ -274,9 +288,9 @@ def health() -> dict[str, Any]:
 
 @app.get("/")
 def serve_index() -> Response:
-    index_path = Path("index.html")
-    if index_path.exists():
-        return FileResponse(index_path)
+    for candidate in (Path("index.html"), Path("Index.html")):
+        if candidate.exists():
+            return FileResponse(candidate)
     return JSONResponse({"ok": True, "service": APP_NAME, "status": "online"})
 
 
@@ -624,7 +638,7 @@ def get_command_config(
     guild_id: str = Query(default="default"),
     user: dict[str, Any] = Depends(require_auth),
 ) -> dict[str, Any]:
-    if command_id not in {c["id"] for c in COMMANDS_CATALOG}:
+    if command_id not in VALID_COMMAND_IDS:
         raise HTTPException(status_code=404, detail="أمر غير موجود")
     gid = guild_id.strip() or "default"
     with get_db() as conn:
@@ -646,7 +660,7 @@ async def dispatch_command(
     payload: dict[str, Any] = Body(...),
     user: dict[str, Any] = Depends(require_auth),
 ) -> dict[str, Any]:
-    if command_id not in {c["id"] for c in COMMANDS_CATALOG}:
+    if command_id not in VALID_COMMAND_IDS:
         raise HTTPException(status_code=404, detail="أمر غير موجود")
     guild_id = str(payload.get("guild_id") or "").strip()
     if not guild_id:
@@ -655,8 +669,18 @@ async def dispatch_command(
     target_channel_id = str(payload.get("target_channel_id") or "").strip()
     config_data = payload.get("config") if isinstance(payload.get("config"), dict) else {}
 
+    # إرفاق الردود التلقائية الحالية عند مزامنة auto_reply
+    auto_replies_list: list[dict[str, Any]] = []
     now = utc_now_iso()
     with get_db() as conn:
+        if command_id == "auto_reply":
+            rows = conn.execute(
+                "SELECT id, trigger_text, reply_text, role_id FROM auto_replies WHERE guild_id = ? ORDER BY id ASC",
+                (guild_id,),
+            ).fetchall()
+            auto_replies_list = [dict(r) for r in rows]
+        enriched_config = {**config_data, "auto_replies": auto_replies_list} if command_id == "auto_reply" else config_data
+
         conn.execute(
             """
             INSERT INTO guild_command_configs (guild_id, command_id, config_json, updated_by, updated_at)
@@ -681,7 +705,7 @@ async def dispatch_command(
                 command_id,
                 action,
                 target_channel_id,
-                json.dumps(config_data, ensure_ascii=False),
+                json.dumps(enriched_config, ensure_ascii=False),
                 user["user_id"],
                 now,
                 now,
@@ -736,6 +760,13 @@ def add_auto_reply(payload: dict[str, Any] = Body(...), user: dict[str, Any] = D
             "INSERT INTO auto_replies (guild_id, trigger_text, reply_text, role_id, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)",
             (guild_id, trigger_text, reply_text, role_id, user["user_id"], now),
         )
+        all_replies = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT id, trigger_text, reply_text, role_id FROM auto_replies WHERE guild_id = ? ORDER BY id ASC",
+                (guild_id,),
+            ).fetchall()
+        ]
         conn.execute(
             """
             INSERT INTO dispatch_queue (
@@ -746,7 +777,15 @@ def add_auto_reply(payload: dict[str, Any] = Body(...), user: dict[str, Any] = D
             """,
             (
                 guild_id,
-                json.dumps({"trigger_text": trigger_text, "reply_text": reply_text, "role_id": role_id}, ensure_ascii=False),
+                json.dumps(
+                    {
+                        "trigger_text": trigger_text,
+                        "reply_text": reply_text,
+                        "role_id": role_id,
+                        "auto_replies": all_replies,
+                    },
+                    ensure_ascii=False,
+                ),
                 user["user_id"],
                 now,
                 now,
@@ -764,7 +803,15 @@ def delete_auto_reply(reply_id: int, user: dict[str, Any] = Depends(require_auth
         row = conn.execute("SELECT id, trigger_text, guild_id FROM auto_replies WHERE id = ?", (reply_id,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="الرد غير موجود")
+        gid = row["guild_id"]
         conn.execute("DELETE FROM auto_replies WHERE id = ?", (reply_id,))
+        remaining = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT id, trigger_text, reply_text, role_id FROM auto_replies WHERE guild_id = ? ORDER BY id ASC",
+                (gid,),
+            ).fetchall()
+        ]
         conn.execute(
             """
             INSERT INTO dispatch_queue (
@@ -774,14 +821,14 @@ def delete_auto_reply(reply_id: int, user: dict[str, Any] = Depends(require_auth
             VALUES (?, 'auto_reply', 'delete_auto_reply', '', ?, 'pending', '', ?, ?, ?)
             """,
             (
-                row["guild_id"],
-                json.dumps({"trigger_text": row["trigger_text"]}, ensure_ascii=False),
+                gid,
+                json.dumps({"trigger_text": row["trigger_text"], "auto_replies": remaining}, ensure_ascii=False),
                 user["user_id"],
                 now,
                 now,
             ),
         )
-        log_action(conn, user["user_id"], user["username"], "auto_reply_del", f"{row['trigger_text']} @ {row['guild_id']}")
+        log_action(conn, user["user_id"], user["username"], "auto_reply_del", f"{row['trigger_text']} @ {gid}")
         conn.commit()
     return {"ok": True}
 
