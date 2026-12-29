@@ -508,7 +508,7 @@ async def discord_guild_resources(
             "categories": [],
             "channels": [],
             "roles": [],
-            "error": "DISCORD_BOT_TOKEN غير مضبوط في Render",
+            "error": "DISCORD_BOT_TOKEN غير مضبوط في متغيرات البيئة",
             "from_cache": False,
         }
 
