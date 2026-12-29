@@ -45,22 +45,16 @@
     .hero { text-align: center; padding: 20px 14px; }
     .hero h1 { margin: 8px 0 4px; font-size: 28px; }
     .hero p { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
+    .owners-grid {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
+      margin-bottom: 14px;
+    }
     .owner-box {
       background: #080e1a; border: 1px solid rgba(245,158,11,.35);
-      border-radius: 14px; padding: 12px; margin-bottom: 14px;
+      border-radius: 14px; padding: 12px;
     }
-    .owner-box .lbl { color: #fbbf24; font-size: 13px; font-weight: 700; }
-    .owner-box .val { font-size: 20px; font-weight: 800; }
-    .maintenance-box {
-      background: rgba(37, 99, 235, 0.14);
-      border: 1px solid rgba(96, 165, 250, 0.4);
-      color: #dbeafe;
-      border-radius: 12px;
-      padding: 13px 14px;
-      font-weight: 800;
-      font-size: 15px;
-      text-align: center;
-    }
+    .owner-box .lbl { color: #fbbf24; font-size: 12px; font-weight: 700; margin-bottom: 4px; }
+    .owner-box .val { font-size: 16px; font-weight: 800; line-height: 1.35; }
     .stack { display: flex; flex-direction: column; gap: 10px; }
     .btn {
       width: 100%; border: none; border-radius: 12px; padding: 13px 14px;
@@ -129,9 +123,10 @@
       background: rgba(37,99,235,.28); border-color: #60a5fa; color: #fff; font-weight: 800;
     }
     .note { font-size: 12px; color: #fbbf24; margin-bottom: 10px; }
-    .msg { font-size: 13px; margin-top: 8px; min-height: 18px; }
+    .msg { font-size: 13px; margin-top: 8px; min-height: 18px; line-height: 1.5; }
     .ok { color: var(--ok); }
     .err { color: var(--err); }
+    .wait { color: #93c5fd; }
     .hidden { display: none; }
     .reply-row {
       display: flex; justify-content: space-between; align-items: center; gap: 8px;
@@ -163,7 +158,7 @@
       <button class="cmd-item" data-fb="suggestion" type="button"><span>💡 اقتراح</span><span>←</span></button>
     </div>
     <div id="adminMenu" class="hidden">
-      <div class="group-lbl">قائمة ابو سعد 👑</div>
+      <div class="group-lbl">قائمة الملاك 👑</div>
       <div class="stack">
         <button class="cmd-item" data-admin="stats" type="button"><span>📊 إحصائيات البوت</span><span>←</span></button>
         <button class="cmd-item" data-admin="users" type="button"><span>👥 الأعضاء المسجلين</span><span>←</span></button>
@@ -178,7 +173,7 @@
     <div class="topbar">
       <div style="min-width:0;">
         <div class="brand-mini">ORINA BOT</div>
-        <div id="sessionText" class="sub-mini">صيانة للداشبورد 🤖</div>
+        <div id="sessionText" class="sub-mini">متصل وجاهز ⚡</div>
       </div>
       <div style="display:flex;gap:8px;">
         <button id="homeBtn" class="icon-btn" type="button">🏠</button>
@@ -191,14 +186,19 @@
         <div style="font-size:44px;">🤖</div>
         <h1>ORINA BOT</h1>
         <p>البداية — وش تنتظر دخل البوت أولاه 🔥</p>
-        <div class="owner-box">
-          <div class="lbl">مالك البوت 👑</div>
-          <div class="val">ابو سعد</div>
+        <div class="owners-grid">
+          <div class="owner-box">
+            <div class="lbl">مالك البوت 👑</div>
+            <div class="val">ابـو سـعـد</div>
+          </div>
+          <div class="owner-box">
+            <div class="lbl">مالك ثاني 👑</div>
+            <div class="val">بدبد قائد الشله المدرسيه 🤪</div>
+          </div>
         </div>
         <div class="stack">
-          <div class="maintenance-box">صيانة للداشبورد 🤖</div>
-          <a id="loginDiscordBtn" class="btn btn-dark" href="/auth/discord/login">تسجيل الدخول عبر Discord 🔐</a>
-          <a id="inviteBotLink" class="btn btn-blue" href="https://discord.com/oauth2/authorize" target="_blank" rel="noreferrer">اضافه البوت 🤖</a>
+          <a id="loginDiscordBtn" class="btn btn-blue" href="/auth/discord/login">تسجيل الدخول عبر Discord 🔐</a>
+          <a id="inviteBotLink" class="btn btn-dark" href="https://discord.com/oauth2/authorize" target="_blank" rel="noreferrer">اضافه البوت 🤖</a>
         </div>
       </div>
 
@@ -228,6 +228,7 @@
       </div>
       <div id="dynamicFields"></div>
       <div id="cmdMsg" class="msg"></div>
+      <button id="retryQueueBtn" class="btn btn-dark hidden" type="button" style="margin-top:8px;">إعادة إرسال الأمر للطابور 🔁</button>
     </div>
 
     <div id="feedbackView" class="card hidden">
@@ -248,7 +249,7 @@
     </div>
 
     <div id="adminView" class="card hidden">
-      <h2 id="adminTitle" class="section-title">لوحة ابو سعد</h2>
+      <h2 id="adminTitle" class="section-title">لوحة الملاك 👑</h2>
       <div id="statsBox" class="hidden"></div>
       <div id="feedbackAllBox" class="hidden"></div>
       <div id="tableBox" style="overflow-x:auto;margin-top:10px;"></div>
@@ -275,6 +276,15 @@
     let guildsCache = [];
     let resCache = { categories: [], channels: [], roles: [] };
     let currentConfig = {};
+    let pollTimer = null;
+    let lastDispatch = null;
+
+    function stopPolling() {
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    }
 
     function openDrawer(open) {
       $("drawer").classList.toggle("open", open);
@@ -290,11 +300,13 @@
       }
       $(name).classList.remove("hidden");
       openDrawer(false);
+      if (name !== "cmdView") stopPolling();
     }
 
     $("homeBtn").onclick = () => showView(auth.authenticated ? "dashboardView" : "loginView");
     $("drawerHome").onclick = () => showView(auth.authenticated ? "dashboardView" : "loginView");
     $("logoutBtn").onclick = async () => {
+      stopPolling();
       await fetch("/auth/logout", { method: "POST", credentials: "include" });
       await init();
     };
@@ -348,15 +360,9 @@
         </div>`;
     }
 
-    function chField(key, label, tag, val) {
-      return pickerHtml(key, label, "تحديد الروم", tag, resCache.channels, val);
-    }
-    function catField(key, label, tag, val) {
-      return pickerHtml(key, label, "تحديد الكتاقوري", tag, resCache.categories, val);
-    }
-    function roleField(key, label, tag, val) {
-      return pickerHtml(key, label, "تحديد الرتبه", tag, resCache.roles, val);
-    }
+    function chField(key, label, tag, val) { return pickerHtml(key, label, "تحديد الروم", tag, resCache.channels, val); }
+    function catField(key, label, tag, val) { return pickerHtml(key, label, "تحديد الكتاقوري", tag, resCache.categories, val); }
+    function roleField(key, label, tag, val) { return pickerHtml(key, label, "تحديد الرتبه", tag, resCache.roles, val); }
     function txtField(key, label, placeholder, tag, val) {
       return `<div class="field"><label>${label} ${tag}</label><input data-k="${key}" value="${esc(val || "")}" placeholder="${esc(placeholder)}" /></div>`;
     }
@@ -560,11 +566,53 @@
       return cfg;
     }
 
-    async function dispatchAction(action, chKey) {
+    function setCmdMsg(text, mode = "ok") {
+      $("cmdMsg").textContent = text;
+      $("cmdMsg").className = "msg " + mode;
+    }
+
+    async function pollQueueStatus(queueId, attempts = 0) {
+      stopPolling();
+      const check = async () => {
+        attempts += 1;
+        try {
+          const r = await fetch(`/api/bot/queue/status/${queueId}`, { credentials: "include" });
+          if (!r.ok) return;
+          const d = await r.json();
+          if (d.status === "done") {
+            $("retryQueueBtn").classList.add("hidden");
+            setCmdMsg(`تم تنفيذ الأمر (#${queueId}) بواسطة bot.py بنجاح ✅`, "ok");
+            return true;
+          }
+          if (d.status === "failed") {
+            $("retryQueueBtn").classList.remove("hidden");
+            setCmdMsg(`فشل تنفيذ الأمر (#${queueId}): ${d.error_message || "خطأ غير معروف"} ❌`, "err");
+            return true;
+          }
+          if (d.status === "processing") {
+            setCmdMsg(`البوت جاري تنفيذ الأمر (#${queueId}) الآن... ⚙️`, "wait");
+          } else if (attempts >= 8) {
+            $("retryQueueBtn").classList.remove("hidden");
+            setCmdMsg(`الأمر (#${queueId}) لا يزال معلقاً — تأكد أن bot.py شغال ويسحب من /api/bot/queue ⏳`, "err");
+            return true;
+          }
+        } catch {}
+        return false;
+      };
+      if (await check()) return;
+      pollTimer = setInterval(async () => {
+        if (await check()) stopPolling();
+      }, 2500);
+    }
+
+    async function dispatchAction(action, chKey, overrideCfg = null) {
       const guildId = $("cfgGuildSelect").value;
-      if (!guildId) return setCmdMsg("اختر السيرفر أولاً", false);
-      const cfg = collectFormConfig();
+      if (!guildId) return setCmdMsg("اختر السيرفر أولاً", "err");
+      const cfg = overrideCfg || collectFormConfig();
       const targetCh = (chKey && cfg[chKey]) ? cfg[chKey] : (cfg.panel_channel || "");
+      lastDispatch = { action, chKey, cfg: { ...cfg } };
+      $("retryQueueBtn").classList.add("hidden");
+
       const res = await fetch(`/api/commands/${activeCmd.id}/dispatch`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -580,16 +628,16 @@
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        setCmdMsg(`تم إرسال الأمر لطابور البوت (#${data.queue_id}) — جاري تنفيذ البوت لبنله الأصلي ✅`, true);
+        setCmdMsg(`تم إرسال الأمر لطابور البوت (#${data.queue_id}) — بانتظار استجابة bot.py... ⏳`, "wait");
+        pollQueueStatus(data.queue_id);
       } else {
-        setCmdMsg(data.detail || "فشل التنفيذ", false);
+        setCmdMsg(data.detail || "فشل التنفيذ", "err");
       }
     }
 
-    function setCmdMsg(text, ok) {
-      $("cmdMsg").textContent = text;
-      $("cmdMsg").className = "msg " + (ok ? "ok" : "err");
-    }
+    $("retryQueueBtn").onclick = () => {
+      if (lastDispatch) dispatchAction(lastDispatch.action, lastDispatch.chKey, lastDispatch.cfg);
+    };
 
     async function loadAutoReplies() {
       const guildId = $("cfgGuildSelect").value;
@@ -613,7 +661,7 @@
         btn.onclick = async () => {
           const r = await fetch(`/api/auto-replies/${btn.dataset.delReply}`, { method: "DELETE", credentials: "include" });
           if (r.ok) {
-            setCmdMsg("تم تأكيد الحذف ومزامنته مع البوت ✅", true);
+            setCmdMsg("تم تأكيد الحذف ومزامنته مع البوت ✅", "ok");
             await loadAutoReplies();
           }
         };
@@ -636,10 +684,10 @@
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        setCmdMsg("تم تأكيد إضافة الرد التلقائي ومزامنته مع البوت ✅", true);
+        setCmdMsg("تم تأكيد إضافة الرد التلقائي ومزامنته مع البوت ✅", "ok");
         await loadAutoReplies();
       } else {
-        setCmdMsg(data.detail || "أكمل الحقول الإلزامية", false);
+        setCmdMsg(data.detail || "أكمل الحقول الإلزامية", "err");
       }
     }
 
@@ -700,9 +748,12 @@
       if (stRes.ok) {
         const st = (await stRes.json()).latest;
         if (st && st.status === "failed" && st.error_message) {
-          setCmdMsg(`فشل آخر تنفيذ من البوت: ${st.error_message}`, false);
+          setCmdMsg(`فشل آخر تنفيذ من البوت: ${st.error_message}`, "err");
         } else if (st && st.status === "done") {
-          setCmdMsg(`آخر تنفيذ من البوت تم بنجاح ✅`, true);
+          setCmdMsg(`آخر تنفيذ من البوت تم بنجاح ✅`, "ok");
+        } else if (st && st.status === "pending") {
+          setCmdMsg(`آخر أمر (#${st.id}) بانتظار سحب bot.py ⏳`, "wait");
+          pollQueueStatus(st.id);
         }
       }
     }
@@ -714,7 +765,8 @@
       if (!auth.authenticated) return showView("loginView");
       activeCmd = cmd;
       $("cmdTitle").textContent = `${cmd.num}. ${cmd.icon} ${cmd.title}`;
-      setCmdMsg("", true);
+      $("retryQueueBtn").classList.add("hidden");
+      setCmdMsg("", "ok");
       showView("cmdView");
       if (!guildsCache.length) await loadGuilds();
       await loadActiveCommandData(false);
@@ -749,7 +801,7 @@
         body: JSON.stringify({ kind, rating: kind === "rating" ? Number($("fbRating").value) : null, message: $("fbMessage").value.trim() }),
       });
       const data = await res.json().catch(() => ({}));
-      $("fbMsg").textContent = res.ok ? "تم الإرسال ✅" : (data.detail || "صيانة للداشبورد 🤖");
+      $("fbMsg").textContent = res.ok ? "تم الإرسال ✅" : (data.detail || "تعذر الإرسال");
       $("fbMsg").className = "msg " + (res.ok ? "ok" : "err");
       if (res.ok) $("fbMessage").value = "";
     };
@@ -830,7 +882,7 @@
         showView("dashboardView");
       } else {
         guildsCache = [];
-        $("sessionText").textContent = "صيانة للداشبورد 🤖";
+        $("sessionText").textContent = "متصل وجاهز ⚡";
         $("adminMenu").classList.add("hidden");
         $("logoutBtn").classList.add("hidden");
         showView("loginView");
