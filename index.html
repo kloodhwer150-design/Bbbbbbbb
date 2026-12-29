@@ -392,6 +392,7 @@
             box.querySelectorAll("[data-pick-val]").forEach((o) => o.classList.toggle("selected", o === opt));
             box.classList.add("hidden");
           }
+          currentConfig[key] = val;
         };
       });
     }
@@ -593,7 +594,7 @@
             setCmdMsg(`البوت جاري تنفيذ الأمر (#${queueId}) الآن... ⚙️`, "wait");
           } else if (attempts >= 8) {
             $("retryQueueBtn").classList.remove("hidden");
-            setCmdMsg(`الأمر (#${queueId}) لا يزال معلقاً — تأكد أن bot.py شغال ويسحب من /api/bot/queue ⏳`, "err");
+            setCmdMsg(`الأمر (#${queueId}) لا يزال معلقاً — تأكد أن bot.py شغال ويسحب من /api/bot/queue مع نفس BOT_QUEUE_SECRET ⏳`, "err");
             return true;
           }
         } catch {}
