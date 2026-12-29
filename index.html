@@ -344,7 +344,7 @@
             <button class="picker-opt ${String(it.id) === selVal ? "selected" : ""}" type="button"
               data-pick-key="${key}" data-pick-val="${esc(it.id)}" data-pick-name="${esc(it.name)}">${esc(it.name)}</button>
           `).join("")
-        : `<div style="color:var(--muted);font-size:12px;padding:6px;">لا توجد عناصر — تأكد من إضافة البوت للسيرفر وضبط DISCORD_BOT_TOKEN في Render ثم اضغط تحديث 🔄</div>`;
+        : `<div style="color:var(--muted);font-size:12px;padding:6px;">لا توجد عناصر — تأكد من إضافة البوت للسيرفر وضبط التوكن في متغيرات البيئة ثم اضغط تحديث 🔄</div>`;
       return `
         <div class="field">
           <label>${label} ${tag}</label>
@@ -577,7 +577,7 @@
         attempts += 1;
         try {
           const r = await fetch(`/api/bot/queue/status/${queueId}`, { credentials: "include" });
-          if (!r.ok) return;
+          if (!r.ok) return false;
           const d = await r.json();
           if (d.status === "done") {
             $("retryQueueBtn").classList.add("hidden");
@@ -724,7 +724,7 @@
         $("guildNote").textContent = data.error;
         $("guildNote").classList.remove("hidden");
       } else if (data.bot_configured === false) {
-        $("guildNote").textContent = "التوكن غير واصل للبايثون في Render — تأكد من حفظه في Environment ثم Manual Deploy";
+        $("guildNote").textContent = "توكن البوت غير مضبوط في متغيرات البيئة";
         $("guildNote").classList.remove("hidden");
       } else {
         $("guildNote").classList.add("hidden");
