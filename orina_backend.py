@@ -29,7 +29,7 @@ DISCORD_BOT_TOKEN = (
     or os.getenv("DISCORD_TOKEN")
     or ""
 ).strip()
-BOT_QUEUE_SECRET = os.getenv("BOT_QUEUE_SECRET", "").strip()
+BOT_QUEUE_SECRET = (os.getenv("BOT_QUEUE_SECRET") or os.getenv("BOT_SYNC_SECRET") or "").strip()
 SESSION_SECRET = os.getenv("SESSION_SECRET", "change-me-in-render-env").strip()
 FRONTEND_URL = os.getenv("FRONTEND_URL", "").strip()
 
@@ -88,9 +88,6 @@ def init_db() -> None:
             )
             """
         )
-        cols = {r["name"] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
-        if "guilds_cache_json" not in cols:
-            conn.execute("ALTER TABLE users ADD COLUMN guilds_cache_json TEXT NOT NULL DEFAULT '[]'")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS guild_resources_cache (
@@ -156,11 +153,6 @@ def init_db() -> None:
             )
             """
         )
-        q_cols = {r["name"] for r in conn.execute("PRAGMA table_info(dispatch_queue)").fetchall()}
-        if "error_message" not in q_cols:
-            conn.execute("ALTER TABLE dispatch_queue ADD COLUMN error_message TEXT NOT NULL DEFAULT ''")
-        if "updated_at" not in q_cols:
-            conn.execute("ALTER TABLE dispatch_queue ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS audit_logs (
@@ -231,7 +223,8 @@ def verify_bot_auth(request: Request) -> None:
     if not BOT_QUEUE_SECRET:
         return
     auth_hdr = request.headers.get("Authorization", "")
-    if auth_hdr != f"Bearer {BOT_QUEUE_SECRET}":
+    x_sec = request.headers.get("X-Bot-Secret", "")
+    if auth_hdr != f"Bearer {BOT_QUEUE_SECRET}" and x_sec != BOT_QUEUE_SECRET:
         raise HTTPException(status_code=401, detail="Unauthorized bot")
 
 
@@ -389,7 +382,7 @@ async def discord_callback(request: Request, code: str = "") -> RedirectResponse
 
     target = FRONTEND_URL or "/"
     resp = RedirectResponse(target)
-    secure_cookie = request.url.scheme == "https"
+    secure_cookie = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
     resp.set_cookie(
         key=SESSION_COOKIE,
         value=sign_session(user_id),
@@ -645,36 +638,6 @@ def get_command_config(
     }
 
 
-@app.post("/api/commands/{command_id}/config")
-def save_command_config(
-    command_id: str,
-    payload: dict[str, Any] = Body(...),
-    user: dict[str, Any] = Depends(require_auth),
-) -> dict[str, Any]:
-    if command_id not in {c["id"] for c in COMMANDS_CATALOG}:
-        raise HTTPException(status_code=404, detail="أمر غير موجود")
-    guild_id = str(payload.get("guild_id") or "").strip()
-    if not guild_id:
-        raise HTTPException(status_code=400, detail="اختر السيرفر أولاً")
-    config_data = payload.get("config") if isinstance(payload.get("config"), dict) else {}
-    now = utc_now_iso()
-    with get_db() as conn:
-        conn.execute(
-            """
-            INSERT INTO guild_command_configs (guild_id, command_id, config_json, updated_by, updated_at)
-            VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT(guild_id, command_id) DO UPDATE SET
-                config_json = excluded.config_json,
-                updated_by = excluded.updated_by,
-                updated_at = excluded.updated_at
-            """,
-            (guild_id, command_id, json.dumps(config_data, ensure_ascii=False), user["user_id"], now),
-        )
-        log_action(conn, user["user_id"], user["username"], "save_config", f"{command_id} @ {guild_id}")
-        conn.commit()
-    return {"ok": True, "updated_at": now}
-
-
 @app.post("/api/commands/{command_id}/dispatch")
 async def dispatch_command(
     command_id: str,
@@ -722,10 +685,10 @@ async def dispatch_command(
                 now,
             ),
         )
-        log_action(conn, user["user_id"], user["username"], f"dispatch:{action}", f"{command_id} -> {target_channel_id} (pending)")
+        log_action(conn, user["user_id"], user["username"], f"dispatch:{action}", f"{command_id} -> {target_channel_id}")
         conn.commit()
 
-    return {"ok": True, "queue_id": cur.lastrowid, "status": "pending", "sent_discord": False}
+    return {"ok": True, "queue_id": cur.lastrowid, "status": "pending"}
 
 
 @app.get("/api/commands/{command_id}/status")
