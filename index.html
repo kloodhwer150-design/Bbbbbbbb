@@ -602,7 +602,7 @@
             setCmdMsg(`البوت جاري تنفيذ الأمر (#${queueId}) الآن... ⚙️`, "wait");
           } else if (attempts >= 8) {
             $("retryQueueBtn").classList.remove("hidden");
-            setCmdMsg(`الأمر (#${queueId}) لا يزال معلقاً — تأكد أن bot.py شغال ويسحب من /api/bot/queue مع نفس BOT_QUEUE_SECRET ⏳`, "err");
+            setCmdMsg(`الأمر (#${queueId}) لا يزال معلقاً — تأكد أن bot.py شغال على الاستضافة ⏳`, "err");
             return true;
           }
         } catch {}
