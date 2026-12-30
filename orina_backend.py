@@ -669,7 +669,6 @@ async def dispatch_command(
     target_channel_id = str(payload.get("target_channel_id") or "").strip()
     config_data = payload.get("config") if isinstance(payload.get("config"), dict) else {}
 
-    # إرفاق الردود التلقائية الحالية عند مزامنة auto_reply
     auto_replies_list: list[dict[str, Any]] = []
     now = utc_now_iso()
     with get_db() as conn:
@@ -926,8 +925,9 @@ def bot_get_queue(
     items = []
     for r in rows:
         d = dict(r)
+        raw_payload = d.pop("payload_json", "{}")
         try:
-            d["config"] = json.loads(d.get("payload_json") or "{}")
+            d["config"] = json.loads(raw_payload or "{}")
         except Exception:
             d["config"] = {}
         items.append(d)
@@ -970,7 +970,7 @@ def bot_ack_queue(
     verify_bot_auth(request)
     status = str(payload.get("status") or "done").strip()
     if status not in {"done", "failed", "processing", "pending"}:
-        status = "done"
+        raise HTTPException(status_code=400, detail="حالة غير صالحة")
     err = str(payload.get("error") or payload.get("error_message") or "")[:300]
     now = utc_now_iso()
     with get_db() as conn:
