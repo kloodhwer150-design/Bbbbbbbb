@@ -277,6 +277,7 @@
     let resCache = { categories: [], channels: [], roles: [] };
     let currentConfig = {};
     let pollTimer = null;
+    let pollInFlight = false;
     let lastDispatch = null;
 
     function stopPolling() {
@@ -284,6 +285,7 @@
         clearInterval(pollTimer);
         pollTimer = null;
       }
+      pollInFlight = false;
     }
 
     function openDrawer(open) {
@@ -307,8 +309,8 @@
     $("drawerHome").onclick = () => showView(auth.authenticated ? "dashboardView" : "loginView");
     $("logoutBtn").onclick = async () => {
       stopPolling();
-      await fetch("/auth/logout", { method: "POST", credentials: "include" });
-      await init();
+      const res = await fetch("/auth/logout", { method: "POST", credentials: "include" });
+      if (res.ok) await init();
     };
 
     function renderCommands() {
@@ -332,7 +334,11 @@
     }
 
     function esc(s) {
-      return String(s).replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
+      return String(s ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;");
     }
 
     function pickerHtml(key, label, placeholder, tag, items, selected) {
@@ -575,6 +581,8 @@
     async function pollQueueStatus(queueId, attempts = 0) {
       stopPolling();
       const check = async () => {
+        if (pollInFlight) return false;
+        pollInFlight = true;
         attempts += 1;
         try {
           const r = await fetch(`/api/bot/queue/status/${queueId}`, { credentials: "include" });
@@ -598,6 +606,9 @@
             return true;
           }
         } catch {}
+        finally {
+          pollInFlight = false;
+        }
         return false;
       };
       if (await check()) return;
@@ -621,7 +632,7 @@
         body: JSON.stringify({
           guild_id: guildId,
           action,
-          target_channel_id: targetCh,
+          target_channel_id: String(targetCh || ""),
           title: `${activeCmd.icon} ${activeCmd.title}`,
           message: cfg.welcome_text || cfg.welcome_msg || "",
           config: cfg,
@@ -655,15 +666,18 @@
       wrap.innerHTML = items.map((it) => `
         <div class="reply-row">
           <div><strong>الرد:</strong> ${esc(it.trigger_text)} ← ${esc(it.reply_text)}</div>
-          <button class="icon-btn" data-del-reply="${it.id}" type="button">حذف 🗑️</button>
+          <button class="icon-btn" data-del-reply="${esc(it.id)}" type="button">حذف 🗑️</button>
         </div>
       `).join("");
       wrap.querySelectorAll("[data-del-reply]").forEach((btn) => {
         btn.onclick = async () => {
-          const r = await fetch(`/api/auto-replies/${btn.dataset.delReply}`, { method: "DELETE", credentials: "include" });
+          const r = await fetch(`/api/auto-replies/${encodeURIComponent(btn.dataset.delReply)}`, { method: "DELETE", credentials: "include" });
           if (r.ok) {
             setCmdMsg("تم تأكيد الحذف ومزامنته مع البوت ✅", "ok");
             await loadAutoReplies();
+          } else {
+            const err = await r.json().catch(() => ({}));
+            setCmdMsg(err.detail || "تعذر حذف الرد", "err");
           }
         };
       });
@@ -705,7 +719,7 @@
       }
       sel.innerHTML = guildsCache.map((g) => {
         const tag = g.bot_present === false ? " (البوت غير مضاف)" : "";
-        return `<option value="${g.id}">${esc(g.name)} — ${esc(g.role_label)}${tag}</option>`;
+        return `<option value="${esc(g.id)}">${esc(g.name)} — ${esc(g.role_label)}${tag}</option>`;
       }).join("");
     }
 
@@ -734,6 +748,7 @@
 
     async function loadActiveCommandData(forceRefresh = false) {
       if (!activeCmd) return;
+      stopPolling();
       const guildId = $("cfgGuildSelect").value;
       if (!guildId) {
         buildCommandForm(activeCmd.id, {});
@@ -814,7 +829,7 @@
       return `<div class="sub-card"><div class="sub-title">${title} (${items.length})</div>${
         items.map((it) => `
           <div class="fb-entry">
-            <div>${showRating ? `⭐ ${it.rating || 5}/5 — ` : ""}${esc(it.message)}</div>
+            <div>${showRating ? `⭐ ${esc(it.rating || 5)}/5 — ` : ""}${esc(it.message)}</div>
             <div class="fb-meta">${esc(it.username || it.user_id)} • ${esc(String(it.created_at || "").slice(0, 19))}</div>
           </div>
         `).join("")
@@ -833,9 +848,9 @@
           const r = await fetch("/api/admin/stats", { credentials: "include" });
           if (r.ok) {
             const s = await r.json();
-            $("statsBox").innerHTML = `<div class="tile"><div class="ico">${s.users}</div><div class="lbl">الأعضاء المسجلين</div></div>
-              <div class="tile" style="margin-top:8px;"><div class="ico">${s.configured_commands}</div><div class="lbl">الأوامر المضبوطة</div></div>
-              <div class="tile" style="margin-top:8px;"><div class="ico">${s.dispatched}</div><div class="lbl">العمليات المنفذة</div></div>`;
+            $("statsBox").innerHTML = `<div class="tile"><div class="ico">${esc(s.users)}</div><div class="lbl">الأعضاء المسجلين</div></div>
+              <div class="tile" style="margin-top:8px;"><div class="ico">${esc(s.configured_commands)}</div><div class="lbl">الأوامر المضبوطة</div></div>
+              <div class="tile" style="margin-top:8px;"><div class="ico">${esc(s.dispatched)}</div><div class="lbl">العمليات المنفذة</div></div>`;
           }
         } else if (mode === "feedback_all") {
           const r = await fetch("/api/admin/feedback", { credentials: "include" });
