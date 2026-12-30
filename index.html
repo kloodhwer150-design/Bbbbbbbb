@@ -4,16 +4,19 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>ORINA BOT — Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800;900&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg: #070d19;
-      --card: #0e192e;
-      --card-2: #13223d;
-      --line: rgba(96, 165, 250, 0.22);
-      --text: #f3f7ff;
-      --muted: #9fb2d0;
-      --blue: #2563eb;
-      --blue-2: #3b82f6;
+      --bg: #030916;
+      --card: #08142b;
+      --card-2: #0d2042;
+      --line: rgba(56, 189, 248, 0.24);
+      --text: #f3f8ff;
+      --muted: #93b0d8;
+      --blue: #1d4ed8;
+      --blue-2: #38bdf8;
       --gold: #f59e0b;
       --ok: #10b981;
       --err: #ef4444;
@@ -21,80 +24,137 @@
     * { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; overflow-x: hidden; }
     body {
-      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
-      background: radial-gradient(circle at top, #102140 0%, var(--bg) 60%);
+      font-family: "Cairo", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+      background:
+        radial-gradient(circle at 50% -10%, rgba(29, 78, 216, 0.45) 0%, rgba(8, 20, 43, 0.92) 42%, var(--bg) 78%),
+        var(--bg);
       color: var(--text);
       min-height: 100dvh;
     }
+
+    @keyframes floatEmoji {
+      0%, 100% { transform: translateY(0px) rotate(0deg) scale(1); }
+      50% { transform: translateY(-6px) rotate(4deg) scale(1.06); }
+    }
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.22), 0 14px 34px rgba(2, 10, 28, 0.65); }
+      50% { box-shadow: 0 0 26px 2px rgba(56, 189, 248, 0.24), 0 16px 38px rgba(2, 10, 28, 0.78); }
+    }
+    @keyframes shimmerSweep {
+      0% { transform: translateX(140%) skewX(-18deg); }
+      100% { transform: translateX(-220%) skewX(-18deg); }
+    }
+
+    .anim-emoji { display: inline-block; animation: floatEmoji 2.8s ease-in-out infinite; }
+    .anim-emoji-delay { display: inline-block; animation: floatEmoji 3.2s ease-in-out 0.6s infinite; }
+
     .app { width: 100%; max-width: 540px; margin: 0 auto; padding: 12px 12px 48px; }
     .topbar {
       display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      background: var(--card); border: 1px solid var(--line); border-radius: 16px;
-      padding: 12px 14px; position: sticky; top: 8px; z-index: 20; backdrop-filter: blur(8px);
+      background: linear-gradient(180deg, rgba(13, 32, 66, 0.92), rgba(6, 16, 36, 0.94));
+      border: 1px solid var(--line); border-radius: 18px;
+      padding: 12px 14px; position: sticky; top: 8px; z-index: 20; backdrop-filter: blur(12px);
+      box-shadow: 0 10px 28px rgba(1, 7, 20, 0.65);
     }
-    .brand-mini { font-weight: 800; font-size: 15px; }
+    .brand-mini { font-weight: 900; font-size: 16px; letter-spacing: 0.3px; color: #e0f2fe; }
     .sub-mini { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
     .icon-btn {
       background: var(--card-2); color: var(--text); border: 1px solid var(--line);
-      border-radius: 11px; padding: 8px 12px; font-weight: 700; cursor: pointer; flex-shrink: 0;
+      border-radius: 12px; padding: 8px 12px; font-family: inherit; font-weight: 700; cursor: pointer; flex-shrink: 0;
+      transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
     }
+    .icon-btn:hover { transform: translateY(-1px); border-color: var(--blue-2); }
+
     .card {
-      margin-top: 12px; background: var(--card); border: 1px solid var(--line);
-      border-radius: 18px; padding: 16px;
+      margin-top: 12px;
+      background: linear-gradient(165deg, rgba(13, 33, 69, 0.94), rgba(6, 15, 34, 0.96));
+      border: 1px solid var(--line); border-radius: 22px; padding: 16px;
+      box-shadow: 0 14px 36px rgba(2, 10, 28, 0.62);
     }
-    .hero { text-align: center; padding: 20px 14px; }
-    .hero h1 { margin: 8px 0 4px; font-size: 28px; }
-    .hero p { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
+    .hero {
+      text-align: center; padding: 24px 16px; position: relative; overflow: hidden;
+      animation: pulseGlow 4.5s ease-in-out infinite;
+    }
+    .hero::before {
+      content: ""; position: absolute; inset: 0; pointer-events: none;
+      background: radial-gradient(circle at 50% 0%, rgba(56, 189, 248, 0.18), transparent 65%);
+    }
+    .version-badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: rgba(29, 78, 216, 0.28); border: 1px solid rgba(56, 189, 248, 0.45);
+      color: #bae6fd; font-size: 12px; font-weight: 800; padding: 5px 14px; border-radius: 999px;
+      margin-bottom: 6px; position: relative;
+    }
+    .hero h1 { margin: 8px 0 6px; font-size: 31px; font-weight: 900; letter-spacing: 0.5px; color: #ffffff; position: relative; }
+    .hero p { margin: 0 0 16px; color: var(--muted); font-size: 14px; position: relative; }
+
     .owners-grid {
       display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
-      margin-bottom: 14px;
+      margin-bottom: 16px; position: relative;
     }
     .owner-box {
-      background: #080e1a; border: 1px solid rgba(245,158,11,.35);
-      border-radius: 14px; padding: 12px;
+      background: linear-gradient(180deg, rgba(6, 17, 39, 0.95), rgba(4, 11, 26, 0.98));
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 16px; padding: 13px 10px;
     }
-    .owner-box .lbl { color: #fbbf24; font-size: 12px; font-weight: 700; margin-bottom: 4px; }
-    .owner-box .val { font-size: 16px; font-weight: 800; line-height: 1.35; }
-    .stack { display: flex; flex-direction: column; gap: 10px; }
+    .owner-box .lbl { color: #7dd3fc; font-size: 12px; font-weight: 800; margin-bottom: 5px; }
+    .owner-box .val { font-size: 15px; font-weight: 900; line-height: 1.45; color: #f8fafc; }
+
+    .stack { display: flex; flex-direction: column; gap: 10px; position: relative; }
     .btn {
-      width: 100%; border: none; border-radius: 12px; padding: 13px 14px;
-      font: inherit; font-weight: 800; cursor: pointer; text-decoration: none;
+      width: 100%; border: none; border-radius: 14px; padding: 13px 14px;
+      font-family: inherit; font-weight: 800; cursor: pointer; text-decoration: none;
       display: inline-flex; justify-content: center; align-items: center; gap: 8px;
+      position: relative; overflow: hidden; transition: transform 0.16s ease, filter 0.16s ease;
     }
-    .btn-blue { background: linear-gradient(180deg, var(--blue-2), var(--blue)); color: #fff; }
+    .btn:hover { transform: translateY(-1px); filter: brightness(1.06); }
+    .btn-blue {
+      background: linear-gradient(135deg, #0284c7 0%, #1d4ed8 55%, #1e3a8a 100%);
+      color: #fff; box-shadow: 0 8px 22px rgba(29, 78, 216, 0.45);
+    }
+    .btn-blue::after {
+      content: ""; position: absolute; top: 0; bottom: 0; width: 45%;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.25), transparent);
+      animation: shimmerSweep 3.8s ease-in-out infinite;
+    }
     .btn-dark { background: var(--card-2); color: var(--text); border: 1px solid var(--line); }
     .btn-red { background: rgba(239,68,68,.18); color: #fecaca; border: 1px solid rgba(239,68,68,.45); }
-    .section-title { text-align: center; font-size: 18px; font-weight: 800; margin: 0 0 12px; }
+
+    .section-title { text-align: center; font-size: 19px; font-weight: 900; margin: 0 0 12px; color: #e0f2fe; }
     .feat {
-      background: #080f1d; border: 1px solid var(--line); border-radius: 14px;
-      padding: 13px; text-align: center; margin-bottom: 10px;
+      background: linear-gradient(180deg, rgba(7, 19, 44, 0.95), rgba(4, 11, 26, 0.98));
+      border: 1px solid rgba(56, 189, 248, 0.26); border-radius: 16px;
+      padding: 14px; text-align: center; margin-bottom: 10px;
     }
-    .feat .k { color: #60a5fa; font-size: 21px; font-weight: 900; }
-    .feat .t { font-weight: 800; margin-top: 3px; }
-    .feat .d { color: var(--muted); font-size: 13px; }
+    .feat .k { color: #38bdf8; font-size: 22px; font-weight: 900; }
+    .feat .t { font-weight: 800; margin-top: 3px; color: #f8fafc; }
+    .feat .d { color: var(--muted); font-size: 13px; margin-top: 2px; }
+
     .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     .tile {
       background: #080f1d; border: 1px solid var(--line); border-radius: 14px;
-      padding: 14px 10px; color: var(--text); font: inherit; font-weight: 800;
+      padding: 14px 10px; color: var(--text); font-family: inherit; font-weight: 800;
       cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 6px;
       text-align: center; min-width: 0;
     }
     .tile:hover { border-color: var(--blue-2); background: var(--card-2); }
     .tile .ico { font-size: 20px; }
     .tile .lbl { font-size: 13px; }
-    .drawer-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.65); z-index: 40; display: none; }
+
+    .drawer-backdrop { position: fixed; inset: 0; background: rgba(1, 6, 18, 0.72); backdrop-filter: blur(4px); z-index: 40; display: none; }
     .drawer {
       position: fixed; top: 0; right: 0; width: min(340px, 88vw); height: 100dvh;
-      background: var(--card); border-left: 1px solid var(--line); z-index: 50;
-      padding: 14px; overflow-y: auto; transform: translateX(100%); transition: transform .2s ease;
+      background: linear-gradient(180deg, #091836 0%, #040c1d 100%);
+      border-left: 1px solid var(--line); z-index: 50;
+      padding: 14px; overflow-y: auto; transform: translateX(100%); transition: transform .22s ease;
     }
     .drawer.open { transform: translateX(0); }
     .drawer-backdrop.open { display: block; }
-    .group-lbl { color: #fbbf24; font-weight: 800; font-size: 13px; margin: 14px 0 8px; }
+    .group-lbl { color: #7dd3fc; font-weight: 800; font-size: 13px; margin: 14px 0 8px; }
     .cmd-item {
       width: 100%; display: flex; justify-content: space-between; align-items: center;
-      background: #080f1d; border: 1px solid var(--line); border-radius: 12px;
-      padding: 11px 12px; color: var(--text); font: inherit; font-weight: 700; cursor: pointer;
+      background: #061229; border: 1px solid var(--line); border-radius: 12px;
+      padding: 11px 12px; color: var(--text); font-family: inherit; font-weight: 700; cursor: pointer;
     }
     .sub-card {
       background: #080f1d; border: 1px solid var(--line); border-radius: 14px;
@@ -107,7 +167,7 @@
     .opt { color: var(--muted); font-size: 12px; }
     input, select, textarea {
       width: 100%; max-width: 100%; background: #0d1729; color: var(--text); border: 1px solid var(--line);
-      border-radius: 11px; padding: 10px 12px; font: inherit;
+      border-radius: 11px; padding: 10px 12px; font-family: inherit;
     }
     textarea { min-height: 82px; resize: vertical; }
     .picker-box {
@@ -117,7 +177,7 @@
     .picker-opt {
       width: 100%; text-align: right; background: #080f1d; color: var(--text);
       border: 1px solid rgba(96,165,250,.15); border-radius: 8px; padding: 9px 10px;
-      font: inherit; font-size: 13px; cursor: pointer;
+      font-family: inherit; font-size: 13px; cursor: pointer;
     }
     .picker-opt.selected {
       background: rgba(37,99,235,.28); border-color: #60a5fa; color: #fff; font-weight: 800;
@@ -172,7 +232,7 @@
   <div class="app">
     <div class="topbar">
       <div style="min-width:0;">
-        <div class="brand-mini">ORINA BOT</div>
+        <div class="brand-mini">ORINA BOT <span class="anim-emoji">🤖</span></div>
         <div id="sessionText" class="sub-mini">متصل وجاهز ⚡</div>
       </div>
       <div style="display:flex;gap:8px;">
@@ -183,17 +243,18 @@
 
     <div id="loginView">
       <div class="card hero">
-        <div style="font-size:44px;">🤖</div>
+        <div class="version-badge">الإصدار <span class="anim-emoji">🤖</span> 1.4</div>
+        <div style="font-size:46px;position:relative;"><span class="anim-emoji">🤖</span></div>
         <h1>ORINA BOT</h1>
-        <p>البداية — وش تنتظر دخل البوت أولاه 🔥</p>
+        <p>البداية — وش تنتظر دخل البوت أولاه <span class="anim-emoji-delay">🔥</span></p>
         <div class="owners-grid">
           <div class="owner-box">
-            <div class="lbl">مالك البوت 👑</div>
+            <div class="lbl">مالك البوت <span class="anim-emoji">👑</span></div>
             <div class="val">ابـو سـعـد</div>
           </div>
           <div class="owner-box">
-            <div class="lbl">مالك ثاني 👑</div>
-            <div class="val">بدبد قائد الشله المدرسيه 🤪</div>
+            <div class="lbl">المطور <span class="anim-emoji-delay">🤖</span></div>
+            <div class="val">بدبد قائد الشله المدرسيه <span class="anim-emoji">😎</span></div>
           </div>
         </div>
         <div class="stack">
@@ -203,10 +264,11 @@
       </div>
 
       <div class="card">
-        <h2 class="section-title">وش يميز اوريـنـا 🤖</h2>
-        <p style="text-align:center;color:var(--muted);margin:0 0 12px;font-size:13px;">اوامر فخمه في البوت 🔥</p>
-        <div class="feat"><div class="k">24/7</div><div class="t">خدمه البوت 24 ساعه ⏰</div><div class="d">استقرار مستمر بدون توقف</div></div>
-        <div class="feat"><div class="k">1 ث</div><div class="t">استجابه الاوامر 🤖</div><div class="d">تنفيذ فوري للأوامر والبانلات</div></div>
+        <h2 class="section-title">وش يميز اوريـنـا <span class="anim-emoji">🤖</span></h2>
+        <p style="text-align:center;color:var(--muted);margin:0 0 12px;font-size:13px;">مميزات البوت وأوامره الفخمة <span class="anim-emoji-delay">🔥</span></p>
+        <div class="feat"><div class="k">24/7</div><div class="t">خدمه البوت 24 ساعه <span class="anim-emoji">⏰</span></div><div class="d">استقرار مستمر بدون توقف ومزامنة فورية</div></div>
+        <div class="feat"><div class="k">1 ث</div><div class="t">استجابه الاوامر <span class="anim-emoji-delay">⚡</span></div><div class="d">تنفيذ فوري للأوامر والبانلات والردود التلقائية</div></div>
+        <div class="feat"><div class="k">10+</div><div class="t">أنظمة متكاملة <span class="anim-emoji">🛡️</span></div><div class="d">تفعيل، هوية، ترحيب، تكت، بنك، داخلية، جوال، وإعلانات</div></div>
       </div>
     </div>
 
