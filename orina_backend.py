@@ -29,7 +29,12 @@ DISCORD_BOT_TOKEN = (
     or os.getenv("DISCORD_TOKEN")
     or ""
 ).strip()
-BOT_QUEUE_SECRET = (os.getenv("BOT_QUEUE_SECRET") or os.getenv("BOT_SYNC_SECRET") or "").strip()
+BOT_QUEUE_SECRET = (
+    os.getenv("BOT_QUEUE_SECRET")
+    or os.getenv("BOT_SYNC_SECRET")
+    or os.getenv("QUEUE_SECRET")
+    or ""
+).strip()
 SESSION_SECRET = os.getenv("SESSION_SECRET", "change-me-in-render-env").strip()
 FRONTEND_URL = os.getenv("FRONTEND_URL", "").strip()
 
@@ -231,11 +236,13 @@ def verify_bot_auth(request: Request) -> None:
         return
     auth_hdr = request.headers.get("Authorization", "").strip()
     bearer_val = auth_hdr[7:].strip() if auth_hdr.lower().startswith("bearer ") else ""
+    query_secret = request.query_params.get("secret", "").strip()
     candidates = [
         bearer_val,
         request.headers.get("X-Bot-Secret", "").strip(),
         request.headers.get("X-Queue-Secret", "").strip(),
         request.headers.get("X-Bot-Token", "").strip(),
+        query_secret,
     ]
     if any(_constant_eq(c, BOT_QUEUE_SECRET) for c in candidates):
         return
